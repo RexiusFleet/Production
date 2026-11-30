@@ -758,6 +758,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
       </div>
     </div>
 
+    <div id="shopStatus" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div>
     <div class="tiles" id="intakeTiles" style="margin-bottom:12px"></div>
 
     <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
@@ -6570,6 +6571,8 @@ function editOrder(id, prefill){
     ...(id? [{label:'Delete', cls:'danger', onClick:()=>{
       if(!confirm('Delete this order?')) return;
       logActivity('cancelled', o);
+      { const gone = orderById(id);            // a web order deleted here on purpose must not come straight back from Shopify
+        if(gone && gone.shopifyId){ const d = (DB.settings.shopDropped = DB.settings.shopDropped || []); d.push(gone.shopifyId); if(d.length > 300) d.splice(0, d.length - 300); } }
       DB.orders = DB.orders.filter(x=>x.id!==id);
       afterOrderChange(); closeModal();
     }}] : []),
@@ -7682,6 +7685,11 @@ function editTruck(id){
 function renderIntake(){
   const rows = arrivals();
   const tb = $('#arrivalsTable tbody'); if(!tb) return;
+  const ss = $('#shopStatus');
+  if(ss) ss.innerHTML = ShopFeed.statusHtml() + ((DB.shopSkipped||[]).length
+    ? `<details style="flex-basis:100%"><summary class="small muted" style="cursor:pointer">${DB.shopSkipped.length} recent web order${DB.shopSkipped.length>1?'s':''} had nothing for the bulk trucks and ${DB.shopSkipped.length>1?'were':'was'} left out</summary>
+        <div class="small muted" style="padding:6px 0 0 14px">${DB.shopSkipped.map(x=>`${esc(x.name)}: ${esc(x.items.join(', '))}`).join('<br>')}
+        <br>If one of these is a bulk product, add it on the Products tab with the same name as in Shopify and it will come in.</div></details>` : '');
   const risky = rows.map(o=>({o, r:arrivalRisk(o)}));
   const bad = risky.filter(x=>x.r.level==='bad').length;
   const ok  = risky.filter(x=>x.r.level==='ok').length;
@@ -8470,6 +8478,159 @@ async function fetchDriveTimes(){
     runDay(UI.date); renderSchedule(); updatePills();
   }catch(e){ toast('Drive-time fetch failed: '+e.message, 5200); }
 }
+
+/* -------------------------------------------------------------- shopify (live web orders)
+ * Shopify sends every order to our "shopify-orders" function, which stores it in dispatch.shopify_orders.
+ * This reads that table and turns each bulk-delivery line into an arrival on the Intake tab:
+ * one delivery per product line, with the day and window the customer picked at checkout.
+ * Lines that are not one of our bulk products (bagged goods, fees) are left out and listed, never guessed. */
+const ShopFeed = {
+  get on(){ return !!(sbUrl() && sbKey() && (!Auth.required || Auth.token)); },
+  _headers(){ const h = {apikey: sbKey(), 'Accept-Profile':'dispatch'}; if(Auth.token) h.Authorization = 'Bearer ' + Auth.token; return h; },
+  norm(x){ return String(x||'').toLowerCase().replace(/[™®©]/g,'').replace(/&/g,'and').replace(/[^a-z0-9]+/g,' ').trim(); },
+  product(li){
+    const pid = String(li.product_id||''), t = this.norm(li.title);
+    const live = (DB.products||[]).filter(p=>p.active !== false && !p.internalOnly);
+    return live.find(p=>p.shopifyId && String(p.shopifyId) === pid)
+        || live.find(p=>this.norm(p.name) === t)
+        || live.find(p=>{ const n = this.norm(p.name); return n.length >= 6 && (t.includes(n) || n.includes(t) && t.length >= 6); })
+        || null;
+  },
+  /** Cubic yards on a line: the variant is the yardage ("3.0", "3 Cubic Yards"), times the quantity. */
+  yards(li){
+    const pick = txt=>{ const m = String(txt||'').match(/(\d+(?:\.\d+)?)\s*(?:cu(?:bic)?\.?\s*)?(?:yd|yds|yard|yards)?\b/i); return m ? num(m[1],0) : 0; };
+    const per = pick(li.variant_title) || pick((li.properties||[]).filter(x=>/yard|volume|quantity/i.test(x.name)).map(x=>x.value)[0]) || 0;
+    return per > 0 && per <= 60 ? r1(per * Math.max(1, num(li.quantity,1))) : 0;
+  },
+  /** A date written almost any way a checkout app writes it → YYYY-MM-DD, else null. */
+  date(v){
+    const t = String(v||'').trim(); if(!t) return null;
+    let m = t.match(/\b(20\d\d)[-\/.](\d{1,2})[-\/.](\d{1,2})\b/);
+    if(m) return `${m[1]}-${String(m[2]).padStart(2,'0')}-${String(m[3]).padStart(2,'0')}`;
+    m = t.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d\d)\b/);
+    if(m) return `${m[3]}-${String(m[1]).padStart(2,'0')}-${String(m[2]).padStart(2,'0')}`;
+    m = t.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d\d)\b/i)
+     || (x=>x && [x[0], x[2], x[1], x[3]])(t.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(20\d\d)\b/i));
+    if(m){ const mo = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(String(m[1]).slice(0,3).toLowerCase())/3 + 1;
+      return `${m[3]}-${String(mo).padStart(2,'0')}-${String(m[2]).padStart(2,'0')}`; }
+    return null;
+  },
+  window(v){
+    const t = String(v||'').toLowerCase(); if(!t) return null;
+    if(/morning|\bam\b.*\bam\b|^\s*am\s*$/.test(t)) return 'am';
+    if(/afternoon|evening|^\s*pm\s*$/.test(t)) return 'pm';
+    const m = t.match(/(\d{1,2})(?::(\d\d))?\s*(am|pm)?/);
+    if(m){ let h = num(m[1],0); if(m[3] === 'pm' && h < 12) h += 12; if(m[3] === 'am' && h === 12) h = 0;
+      if(!m[3] && h < 7) h += 12; return h < 12 ? 'am' : 'pm'; }
+    return null;
+  },
+  /** What the customer picked at checkout: looked for in the order's attributes, line properties, tags and note. */
+  picked(pl){
+    const fields = [].concat((pl.note_attributes||[]).map(x=>({k:x.name, v:x.value})),
+      ...(pl.line_items||[]).map(li=>(li.properties||[]).map(x=>({k:x.name, v:x.value}))));
+    let day = null, win = null, raw = [];
+    fields.forEach(f=>{ const k = String(f.k||'');
+      if(/time|window|slot|hour/i.test(k)){ win = win || this.window(f.v); raw.push(`${k}: ${f.v}`); }
+      if(/date|day|deliver|schedul|pickeasy/i.test(k)){ const d = this.date(f.v); if(d){ day = day || d; if(!/time|window|slot/i.test(k)) raw.push(`${k}: ${f.v}`); } }
+    });
+    if(!day) fields.forEach(f=>{ const d = this.date(f.v); if(d && !day){ day = d; raw.push(`${f.k}: ${f.v}`); } });
+    if(!day) day = this.date(pl.tags) || this.date(pl.note);
+    if(!win) win = /\bmorning\b/i.test(pl.tags||'') ? 'am' : (/\bafternoon\b/i.test(pl.tags||'') ? 'pm' : null);
+    return {day, win, raw};
+  },
+  /** One Shopify order → the deliveries it holds. */
+  convert(row){
+    const pl = row.payload || {}, a = pl.shipping_address || null;
+    const out = {orders:[], skipped:[], why:''};
+    const lines = (pl.line_items||[]).filter(li=>num(li.current_quantity ?? li.quantity, 1) > 0 && !li.gift_card);
+    const pk = this.picked(pl);
+    lines.forEach(li=>{
+      const prod = this.product(li), yd = prod ? this.yards(li) : 0;
+      if(!prod){ out.skipped.push(`${li.title}${li.variant_title ? ' — ' + li.variant_title : ''}`); return; }
+      if(!a){ out.why = 'no delivery address (pickup?)'; return; }
+      const street = [a.address1, a.address2].filter(Boolean).join(' ').trim();
+      const address = [street, a.city, [a.province_code || a.province, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+      out.orders.push({
+        id: uid('o'), shopifyId: `${row.order_id}:${li.id}`, shopOrder: row.order_name || '', shop: row.shop,
+        channel:'online', source:'shopify', kind:'delivery',
+        customer: (a.name || [a.first_name, a.last_name].filter(Boolean).join(' ') ||
+                   [pl.customer && pl.customer.first_name, pl.customer && pl.customer.last_name].filter(Boolean).join(' ') || 'Web order').trim(),
+        phone: a.phone || pl.phone || (pl.customer && pl.customer.phone) || '', email: pl.email || pl.contact_email || '',
+        address, zip: String(a.zip||'').slice(0,5), city: a.city || '',
+        lat: a.latitude != null ? num(a.latitude, null) : null, lng: a.longitude != null ? num(a.longitude, null) : null,
+        productId: prod.id, yards: yd, yardsUnknown: !yd,
+        requestedDate: pk.day, window: pk.win || 'any', firmTime:'10:00', earliest: pk.day || null,
+        schedDate: null, pinTruck: null, slotTime: null, driverId: null, slotSpan: 1,
+        notes: [row.order_name ? 'Web order ' + row.order_name : 'Web order', pl.test ? 'TEST ORDER' : '',
+                pk.raw.length ? 'Customer picked — ' + pk.raw.join('; ') : 'No delivery day found on the order',
+                !yd ? `Check the quantity: “${li.variant_title || li.title}” × ${li.quantity}` : '',
+                pl.note ? 'Customer note: ' + String(pl.note).slice(0,300) : ''].filter(Boolean).join(' · '),
+        status:'pending', createdAt: pl.created_at || new Date().toISOString()
+      });
+    });
+    return out;
+  },
+  async pull(){
+    if(!this.on) return {added:0, cancelled:0};
+    const since = new Date(Date.now() - 45*86400000).toISOString();
+    const res = await fetch(`${sbUrl().replace(/\/+$/,'')}/rest/v1/shopify_orders?select=shop,order_id,order_name,payload,cancelled_at,received_at&received_at=gte.${encodeURIComponent(since)}&order=received_at.desc&limit=300`,
+      {headers:this._headers()});
+    if(res.status === 404 || res.status === 406){ DB.shopState = 'off'; return {added:0, cancelled:0}; }       // table not there yet
+    if(!res.ok){ const t = await res.text(); if(/PGRST205|42P01|schema cache/i.test(t)){ DB.shopState = 'off'; return {added:0, cancelled:0}; }
+      throw new Error(res.status === 401 || res.status === 403 ? 'this sign-in isn’t allowed to see web orders' : 'web orders answered ' + res.status); }
+    const rows = await res.json();
+    DB.shopState = 'on'; DB.shopPulledAt = new Date().toISOString();
+    DB.shopLast = rows[0] ? {name: rows[0].order_name || '', at: rows[0].received_at, shop: rows[0].shop} : null;
+    const have = new Set((DB.orders||[]).map(o=>String(o.shopifyId||'')).filter(Boolean));
+    const dropped = DB.settings.shopDropped || [];                // orders someone deleted here on purpose stay gone
+    let added = 0, cancelled = 0; const skipped = [];
+    rows.slice().reverse().forEach(row=>{
+      const dead = !!row.cancelled_at || ['voided','refunded'].includes(String((row.payload||{}).financial_status||''));
+      if(dead){
+        (DB.orders||[]).forEach(o=>{
+          if(String(o.shopifyId||'').split(':')[0] !== String(row.order_id) || o.status === 'cancelled' || o.status === 'delivered') return;
+          const was = o.schedDate; if(isWaveBooking(o)) unbookWave(o); else if(o.slotTime) unbookOrder(o);
+          o.status = 'cancelled'; logActivity('cancelled', o, 'cancelled in Shopify' + (was ? ` — was booked ${prettyDate(was)}` : '')); cancelled++;
+        });
+        return;
+      }
+      const c = this.convert(row);
+      c.orders.forEach(o=>{ if(have.has(o.shopifyId) || dropped.includes(o.shopifyId)) return;
+        DB.orders.push(o); have.add(o.shopifyId); logActivity('added', o, 'from Shopify ' + (row.order_name||'')); added++; });
+      if(c.skipped.length && !c.orders.length && !(DB.orders||[]).some(o=>String(o.shopifyId||'').startsWith(row.order_id + ':')))
+        skipped.push({name: row.order_name || String(row.order_id), items: c.skipped, at: row.received_at});
+    });
+    DB.shopSkipped = skipped.slice(-12).reverse();
+    if(added || cancelled){ try{ Undo.rebase(); }catch(e){}      // arriving orders are not something to 'undo'
+      Store.save(); try{ afterOrderChange(); }catch(e){ renderOrders(); } }
+    return {added, cancelled};
+  },
+  /** Pull, redraw the Intake tab and say what arrived. Never throws. */
+  async refresh(quiet){
+    try{
+      const r = await this.pull(); DB.shopError = null;
+      try{ renderIntake(); markTabCounts(); }catch(e){}
+      if(r.added) toast(`${r.added} new web order${r.added>1?'s':''} — see Intake`, 6000);
+      if(r.cancelled) toast(`${r.cancelled} web order${r.cancelled>1?'s were':' was'} cancelled in Shopify and taken off the schedule`, 8000);
+      return r;
+    }catch(e){ DB.shopError = e.message; console.warn('shopify feed', e.message); try{ renderIntake(); }catch(_){}
+      if(!quiet) toast('Couldn’t read web orders — ' + e.message, 6000); return {added:0, cancelled:0}; }
+  },
+  start(){
+    if(this._t) return;
+    this.refresh(true);
+    this._t = setInterval(()=>{ if(!document.hidden) this.refresh(true); }, 120000);
+    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) this.refresh(true); });
+  },
+  statusHtml(){
+    if(DB.shopError) return `<span class="chip late">Shopify</span> <span class="small" style="color:var(--crit)">couldn’t read web orders — ${esc(DB.shopError)}</span>`;
+    if(DB.shopState !== 'on') return `<span class="chip">Shopify</span> <span class="small muted">not connected yet</span>`;
+    const l = DB.shopLast;
+    return `<span class="chip ok">Shopify connected</span> <span class="small muted">${l
+      ? `last order received: ${esc(l.name || '')} · ${esc(new Date(l.at).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}))}${/myshopify/.test(l.shop||'') ? ' · ' + esc(l.shop) : ''}`
+      : 'waiting for the first order'} · checked ${esc(new Date(DB.shopPulledAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}))}</span>`;
+  }
+};
 
 /* -------------------------------------------------------------- shopify */
 async function shopifyPull(kind){
@@ -10217,6 +10378,7 @@ function wire(){
   $('#orderStatusFilter').onchange = renderOrders;
   $('#btnImport').onclick = openImport;
   $('#btnShopify').onclick = ()=>shopifyPull('orders');
+  { const rb = $('#btnRecheckArrivals'); if(rb) rb.addEventListener('click', ()=>ShopFeed.refresh(false)); }
   $('#btnShopifyProducts').onclick = ()=>shopifyPull('products');
   $('#btnGeocodeAll').onclick = geocodeMissing;
   $('#btnReqPull').onclick = pullTrackerNow;
@@ -10350,6 +10512,7 @@ async function boot(refresh){
     showApp();
     stampWhoami();
     Auth.keepAlive();
+    setTimeout(()=>ShopFeed.start(), 1500);
   }
   if(!DB.settings.workDays) DB.settings.workDays = '1,2,3,4,5';
   if(!DB.drivers || !DB.drivers.length) DB.drivers = deep(DEFAULT_DRIVERS);
