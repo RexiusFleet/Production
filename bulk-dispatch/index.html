@@ -444,6 +444,10 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .scell.booked:hover{box-shadow:inset 0 0 0 2px rgba(22,24,26,.25)}
 .scell .cust{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .scell .sub{color:var(--ink-2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scell .sub.back{color:#6b4514}
+.scell .sub.when{font-size:10.5px;color:var(--ink-muted)}
+.scell .sub.when.bad{color:var(--crit);font-weight:600}
+.warnline{color:var(--crit);font-weight:600}
 .scell .chips{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-top:2px}
 .chip{font-size:10px;padding:1px 6px;border-radius:3px;background:#eaeae3;color:#42454a;
   font-weight:600;letter-spacing:.02em}
@@ -2838,6 +2842,25 @@ function productCategory(p){
   if(/soil|loam|turf|mix|opus|potting|bio-tope|planting/.test(n)) return 'Soil & Planting Mixes';
   return 'Other';
 }
+/* The short name shown on the schedule. A product keeps the one typed on the Products tab; one with none
+ * gets the shorthand the Blower Scheduler uses for the same product, or its name with the trimmings off. */
+const SHORT_NAMES = [
+  [/hemlock/i, 'Hemlock'], [/beauti\s*bark/i, 'BeautiBark'], [/econo-?\s*bark/i, 'Econo-Bark'], [/ultra\s*kote/i, 'UltraKote'],
+  [/deco\s*bark/i, 'DecoBark Nuggets'], [/fiberex/i, 'Fiberex'], [/alder sawdust/i, 'Alder Sawdust'], [/fresh sawdust/i, 'Fresh Sawdust'],
+  [/love food/i, 'LFNW Compost'], [/worm castings/i, 'GVO w/Worm Castings'], [/organic compost/i, 'GVO Compost'], [/garden compost/i, 'Garden Compost'],
+  [/steer plus/i, 'Steer Plus'], [/flower-?\s*n-?\s*garden/i, 'Flower-n-Garden'], [/turf start/i, 'Turf Start'], [/pro-?\s*mix/i, 'Pro-Mix'],
+  [/bio-?\s*tope/i, 'Opus Bio Tope'], [/opus.*#\s*(\d)/i, 'Opus #$1'], [/primary planting/i, 'Primary Planting Soil'], [/patio potting/i, 'Patio Potting Soil'],
+  [/terraseed/i, 'Terraseed'], [/yard debris/i, 'Yard Debris'],
+  [/^\s*([\d\s\/]+?)\s*in\.?\s*minus/i, '$1" Minus'], [/^\s*([\d\s\/]+?)\s*in\.?\s*open quarry/i, '$1" Open Quarry'],
+  [/^\s*([\d\s\/]+?)\s*in\.?\s*round rock/i, '$1" Round Rock']
+];
+function productShort(p){
+  if(!p) return '';
+  if(p.short && String(p.short).trim()) return String(p.short).trim();
+  const n = String(p.name||'');
+  for(const [re, out] of SHORT_NAMES){ const m = n.match(re); if(m) return out.replace('$1', (m[1]||'').trim()); }
+  return n.replace(/[™®©]/g,'').replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s+/g,' ').trim();
+}
 /** <option>s for a product picker, grouped by category and A–Z inside each. */
 function productOptions(selId, filter){
   const list = (DB.products||[]).filter(p=>(!filter || filter(p)) || p.id === selId);
@@ -4258,17 +4281,20 @@ function renderSchedule(){
       if(o){
         const prod = productOf(o);
         const s = arrivalOf[o.id];
-        let chip = '';
-        if(o.status==='delivered') chip = `<span class="chip done">delivered</span>`;
-        else if(s){
-          const d = s.drift||0;
-          const tol = num(DB.settings.lateTol, 30);
-          chip = Math.abs(d) <= 10
-            ? `<span class="chip ok">${min2hm(s.arriveMin)}</span>`
-            : (d > tol ? `<span class="chip late">${min2hm(s.arriveMin)} +${d}m</span>`
-                       : `<span class="chip early">${min2hm(s.arriveMin)} ${d>0?'+':''}${d}m</span>`);
-        }
+        // No tags on the card: who, then what and how much, then one plain line for time and anything that needs attention.
         const inter = isInternal(o);
+        const isBack = jobKind(o) === 'debris' && o.back;
+        const what = [inter ? jobRoute(o) : cityOf(o), prod ? productShort(prod) : '',
+          num(o.yards) ? (isBack ? uTxt(o.yards) : num(o.yards) + ' yd') : ''].filter(Boolean).join(' · ');
+        const backTxt = o.back && !isBack ? `↩ ${o.back.label} ${uTxt(o.back.yards)} back`
+          : (jobKind(o) === 'yard-haul' && !o.back && dutyOn(iso, t.id) ? '↩ debris back' : '');
+        let when = '', whenCls = '';
+        if(o.status === 'delivered'){ when = 'delivered'; whenCls = 'muted'; }
+        else if(s){
+          const d = Math.round(s.drift||0), tol = num(DB.settings.lateTol, 30);
+          when = 'arrives ' + min2hm(s.arriveMin) + (Math.abs(d) <= 10 ? '' : (d > 0 ? ` · ${d} min late` : ` · ${-d} min early`));
+          whenCls = d > tol ? 'bad' : '';
+        }
         html += `<div class="scell booked ${inter?'internal':''}" style="${pos};background:${hexRgba(c,.07)};
                         box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}"
                       data-book="${esc(o.id)}" title="${esc(jobLabel(o))} — click to open">
@@ -4276,15 +4302,9 @@ function renderSchedule(){
           <input type="checkbox" class="del" data-del="${esc(o.id)}" ${o.status==='delivered'?'checked':''}
                  title="Delivered" onclick="event.stopPropagation()">
           <div class="cust">${esc(jobLabel(o))}</div>
-          <div class="sub">${esc(inter? jobRoute(o) : cityOf(o))}${prod? ' · '+esc(prod.name):''}</div>
-          <div class="chips">${orderNoDriver(o)? '<span class="chip late" title="Nobody is assigned to this truck or this order">⚠ no driver</span>':''}${inter? `<span class="chip kind">${esc(JOB_KINDS[jobKind(o)].short)}</span>`:''}${
-            o.back && jobKind(o) !== 'debris' ? `<span class="chip kind" title="Brings this back to Coburg on the same trip">↩ ${esc(o.back.label)} ${esc(uTxt(o.back.yards))}</span>` : ''}${
-            jobKind(o) === 'yard-haul' && !o.back && dutyOn(iso, t.id) ? '<span class="chip duty" title="On a debris day this run brings debris back; it is counted with the day’s loads">↩ debris back</span>' : ''}${
-            isNewOrder(o)? '<span class="chip new">new</span>':''}${
-            num(o.slotSpan,1) > 1? `<span class="chip">${num(o.slotSpan)} slots</span>`:''}${
-            num(o.yards)? `<span class="chip">${jobKind(o) === 'debris' && o.back ? esc(uTxt(o.yards)) : num(o.yards) + ' yd'}</span>`:''}${
-            s && s.boxLabels && s.boxLabels.length
-              ? `<span class="chip">${esc(s.boxLabels.join('+'))}</span>` : ''}${chip}</div>
+          <div class="sub">${esc(what)}</div>
+          ${backTxt ? `<div class="sub back">${esc(backTxt)}</div>` : ''}
+          ${when || orderNoDriver(o) ? `<div class="sub when ${whenCls}">${orderNoDriver(o) ? '<b class="warnline" title="Nobody is assigned to this truck or this order">⚠ no driver</b>' + (when ? ' · ' : '') : ''}${esc(when)}</div>` : ''}
         </div>`;
       } else if(blocked.includes(time)){
         html += `<div class="scell blocked" style="${pos}" data-slot="${esc(t.id)}|${esc(time)}">Don't schedule</div>`;
@@ -4376,22 +4396,23 @@ function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
       const overdue = isToday && !done && st.arriveMin + num(st.serviceMin,0) < nowM;
       const named = o.customer && !/^unnamed$/i.test(String(o.customer).trim());
       const who = jobKind(o) === 'delivery' ? (named ? o.customer : streetOf(o)) : jobLabel(o);
-      const flag = done ? '<span class="chip done">delivered</span>'
-        : st.commit === 'firm'
-          ? `<span class="chip ${Math.abs(st.drift||0) <= num(DB.settings.firmTol,30) ? 'ok':'late'}">firm ${esc(o.firmTime||'')}</span>`
-          : (late ? `<span class="chip late">${st.lateBy} min late for the window</span>`
-                  : (overdue ? '<span class="chip warn" title="The plan had this delivered by now and it is not ticked off">due — not marked delivered</span>' : ''));
+      const notes = [];
+      if(done) notes.push('<span class="muted">delivered</span>');
+      else {
+        if(orderNoDriver(o)) notes.push('<b class="warnline">⚠ no driver</b>');
+        if(st.commit === 'firm') notes.push(`<span${Math.abs(st.drift||0) <= num(DB.settings.firmTol,30) ? '' : ' class="warnline"'}>firm appointment ${esc(o.firmTime||'')}</span>`);
+        if(late) notes.push(`<b class="warnline">${st.lateBy} min late for the window</b>`);
+        else if(overdue) notes.push('<span class="warnline" title="The plan had this delivered by now and it is not ticked off">due — not marked delivered</span>');
+        if(o.groupId) notes.push(`<span class="muted" title="${esc(groupLabel(o))}">part ${num(o.groupPart,0)} of ${num(o.groupOf,0)}</span>`);
+      }
+      const prodO = productOf(o);
       return `<div class="wstop${done ? ' isdone' : ''}" data-book="${esc(st.orderId)}" data-bookday="${esc(iso)}" title="Click to open this order">
         <span class="wseq">${k+1}</span>
         <span class="weta${late ? ' late' : ''}" title="Expected arrival${st.estimated ? ' (drive time is an estimate)' : ''}">${min2hm(st.arriveMin)}</span>
         <span class="wbody">
-          <span class="wwho">${esc(who)} <span class="wqty">· ${st.yards} yd</span></span>
-          <span class="wsub">${named && jobKind(o) === 'delivery' ? esc(streetOf(o)) + ' · ' : ''}unloaded by ${min2hm(st.arriveMin + num(st.serviceMin,0))}${
-            (st.boxLabels||[]).length ? ' · in the ' + esc(st.boxLabels.join(' + ')) + ' box' : ''}</span>
-          <span class="wchips">${o.groupId? `<span class="chip" title="${esc(groupLabel(o))}">${
-            num(o.groupPart,0)}/${num(o.groupOf,0)}</span>`:''}${
-          st.commit !== 'soft' && st.commit !== 'firm' ? `<span class="chip kind">${esc(COMMIT[st.commit].short)}</span>`:''}${
-          orderNoDriver(o) ? '<span class="chip late">⚠ no driver</span>' : ''}${flag}</span>
+          <span class="wwho">${esc(who)} <span class="wqty">· ${st.yards} yd${prodO ? ' ' + esc(productShort(prodO)) : ''}</span></span>
+          <span class="wsub">${named && jobKind(o) === 'delivery' ? esc(streetOf(o)) + ' · ' : ''}unloaded by ${min2hm(st.arriveMin + num(st.serviceMin,0))}</span>
+          ${notes.length ? `<span class="wsub">${notes.join(' · ')}</span>` : ''}
         </span></div>`;
     }).join('');
     const depot = depotPoints()[tr.depot] || depotPoints().home;
@@ -4404,12 +4425,12 @@ function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
                background:${hexRgba(c,.07)};box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}">
       <div class="wload-head">
         <b>Load ${loads.indexOf(tr)+1}</b>
-        <span>${esc(tr.productName)}</span>
+        <span>${esc(productShort(byId(DB.products, tr.productId)) || tr.productName)}</span>
         <span class="muted" style="margin-left:auto">${tr.yards}/${tr.capacity} yd · ${Math.round(tr.fill*100)}%</span>
       </div>
       <div class="wload-times"><span>Leaves ${esc(tr.depotName)} <b>${min2hm(tr.loadDoneMin)}</b></span>
         <span class="muted">· ${tr.stops.length} stop${tr.stops.length>1?'s':''}${backMin != null ? ' · back about ' + min2hm(backMin) : ''}</span>
-        ${behind ? '<span class="chip warn" title="The plan has this load on the road already">should have left</span>' : ''}</div>
+        ${behind ? '<span class="warnline" title="The plan has this load on the road already">· should have left</span>' : ''}</div>
       ${binBar(t, tr, c)}${stops}</div>`;
   }
   return html;
@@ -5393,7 +5414,7 @@ function closeoutItems(withToday){
       kind: k === 'delivery' ? 'Customer delivery' : (k === 'yard-haul' ? 'Retail Yard delivery' : 'Haul back'),
       chip: k === 'delivery' ? '' : 'kind',
       what: k === 'delivery' ? (o.customer || '—') + (cityOf(o) ? ' · ' + cityOf(o) : '') : jobLabel(o),
-      load: k === 'debris' && o.back ? uTxt(o.yards) + ' ' + o.back.label : `${num(o.yards)} yd${prod ? ' ' + prod.name : ''}`,
+      load: k === 'debris' && o.back ? uTxt(o.yards) + ' ' + o.back.label : `${num(o.yards)} yd${prod ? ' ' + productShort(prod) : ''}`,
       back: k !== 'debris' && o.back ? o.back : null});
   });
   debrisDuty().forEach(d=>{
@@ -8367,6 +8388,8 @@ function editProduct(id){
   const dp = depotPoints();
   const body = `
     <label class="field">Name<input type="text" name="name" value="${esc(p.name)}"></label>
+    <label class="field">Short name <span class="muted">(what shows on the schedule — leave blank to use “${esc(productShort({...p, short:''}))}”)</span>
+      <input type="text" name="short" maxlength="30" value="${esc(p.short||'')}"></label>
     <label class="field">Category <span class="muted">(how it is grouped when picking a product)</span>
       <select name="category">${PRODUCT_CATS.map(c=>`<option ${productCategory(p) === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
     <div class="two">
@@ -8392,7 +8415,7 @@ function editProduct(id){
     {label:'Cancel',cls:'ghost',onClick:closeModal},
     {label:'Save',cls:'primary',onClick:m=>{
       const depots=[]; if(val(m,'d_home')) depots.push('home'); if(val(m,'d_reload')) depots.push('reload');
-      const rec={id:p.id||uid('p'), name:val(m,'name')||'Product', category:val(m,'category')||undefined, lbsPerYard:num(val(m,'lbsPerYard')),
+      const rec={id:p.id||uid('p'), name:val(m,'name')||'Product', category:val(m,'category')||undefined, short:val(m,'short').trim()||undefined, lbsPerYard:num(val(m,'lbsPerYard')),
         maxYardsPerLoad:num(val(m,'maxYardsPerLoad')), depots, active:val(m,'active'),
         sizes: String(val(m,'sizes')||'').split(',').map(x=>num(x,0)).filter(x=>x>0).sort((a,b)=>a-b),
         needsReview: val(m,'needsReview'), maxSource: p.maxSource};
