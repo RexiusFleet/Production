@@ -495,6 +495,13 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .qsec .qtitle .dir{font-size:12px;opacity:.92}
 .qsec .qtitle .btn{margin-left:auto}
 .qsec.back .qplace{background:#8a5a1c}
+.dutybar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px}
+.dutybar.on{padding:4px 6px;border-radius:3px;background:rgba(138,90,28,.12)}
+.chip.duty{background:#8a5a1c;color:#fff;border-color:#8a5a1c}
+.scell.open.duty{background:repeating-linear-gradient(135deg,#faf5ec,#faf5ec 10px,#f3e7d2 10px,#f3e7d2 20px)}
+.scell.open.duty:hover{box-shadow:inset 0 0 0 2px #8a5a1c}
+.scell.open.duty .dutylabel{display:flex;flex-direction:column;gap:1px;padding:6px 8px;font-size:12px;font-weight:700;color:#6b4514;pointer-events:none}
+.scell.open.duty .dutylabel small{font-weight:400;font-size:10.5px}
 .qsec .qtitle{cursor:pointer;user-select:none}
 .qsec .qtitle .qchev{width:12px;font-size:12px}
 .qsec .qtitle .qsum{font-size:12px;opacity:.92;margin-left:auto}
@@ -1855,11 +1862,14 @@ const Undo = {
     const keep = {}; this.KEEP_SETTINGS.forEach(f=>{ if(DB.settings[f] !== undefined) keep[f] = DB.settings[f]; });
     // an outside haul Retail Yard already has as hauled stays hauled
     const doneNow = {}; ((DB.settings||{}).extHauls||[]).forEach(x=>{ if(x.done) doneNow[x.eventId] = true; });
+    const dutyDone = {}; ((DB.settings||{}).debrisDuty||[]).forEach(d=>{ if(d.done) dutyDone[d.id] = d; });      // loads already recorded at Retail Yard stay recorded
     this.busy = true;
     try{
       this.KEYS.forEach(k=>{ if(prev[k] !== undefined) DB[k] = prev[k]; });
       Object.assign(DB.settings, keep);
       (DB.settings.extHauls||[]).forEach(x=>{ if(doneNow[x.eventId]) x.done = true; });
+      (DB.settings.debrisDuty||[]).forEach(d=>{ const k = dutyDone[d.id]; if(k) Object.assign(d, {done:true, loads:k.loads, yards:k.yards, eventId:k.eventId}); });
+      Object.values(dutyDone).forEach(k=>{ if(!(DB.settings.debrisDuty||[]).some(d=>d.id === k.id)) (DB.settings.debrisDuty = DB.settings.debrisDuty || []).push(k); });
       DB.plans = {};
       UI.placeReq = null; UI.placeBack = null;
       try{ closeModal(); }catch(e){}
@@ -2546,6 +2556,22 @@ function backfillTrucks(iso){
 }
 function isYardTruck(t){
   return String(DB.settings.yardTrucks || 't85,t98,t65').split(',').map(s=>s.trim()).includes(t.id);
+}
+
+/* ---- Debris duty -------------------------------------------------------------
+ * Trucks 85, 98 and 65 mostly haul yard debris back from Retail Yard. Kevin puts a
+ * truck "on debris" for a day (or a run of days) in one step; the column then shows
+ * as debris all day. A product haul dropped onto that day is just a job inside it —
+ * the truck goes back to debris afterwards, with nothing else to schedule.
+ * The pile only changes when Kevin records the loads actually hauled. */
+function debrisDuty(){ return (DB.settings.debrisDuty = DB.settings.debrisDuty || []); }
+function dutyOn(iso, truckId){ return debrisDuty().find(d=>d.date === iso && d.truckId === truckId) || null; }
+function dutyCovers(d, time){ const m = hm2min(time); return !!d && m >= hm2min(d.start) && m < hm2min(d.end); }
+function dutyTrucks(){ return activeTrucks().filter(t=>!isWindowTruck(t) && isYardTruck(t)); }
+/** Product jobs sitting inside a debris day, in time order. */
+function dutyJobs(d){
+  return (DB.orders||[]).filter(o=>o.schedDate === d.date && o.pinTruck === d.truckId && o.slotTime && o.status !== 'cancelled')
+    .sort((a,b)=>hm2min(a.slotTime) - hm2min(b.slotTime));
 }
 
 /** The order a request becomes once Kevin schedules it. */
@@ -4181,7 +4207,17 @@ function renderSchedule(){
         ${pt && pt.loads? `<span>${pt.loads} loads · ${pt.yards} yd</span>`:''}
         ${books.filter(isNewOrder).length? `<span class="mnew">${books.filter(isNewOrder).length} new</span>`:''}
         <button class="icon-btn" data-truckmenu="${esc(t.id)}" title="Open or block the whole day">&#8942;</button>
-      </div></div>`;
+      </div>${(()=>{
+        if(isWindowTruck(t) || !isYardTruck(t)) return '';
+        const d = dutyOn(iso, t.id);
+        if(!d) return `<div class="dutybar"><button class="btn sm" data-dutyadd="${esc(t.id)}" title="Book this truck onto debris backhaul for the day, or a run of days">Put on debris</button></div>`;
+        const jobs = dutyJobs(d).length;
+        return `<div class="dutybar on"><span class="chip duty">${d.done ? 'debris — ' + (d.loads ? d.loads + ' load' + (d.loads===1?'':'s') + ' recorded' : 'none hauled') : 'on debris'}</span>
+          <span class="small">${min2hm(hm2min(d.start))}–${min2hm(hm2min(d.end))}${jobs ? ` · ${jobs} other haul${jobs>1?'s':''}` : ''}</span>
+          ${d.done ? '' : `<button class="btn sm" data-dutyjob="${esc(d.id)}" title="Add a product haul inside this debris day">+ Haul</button>
+          <button class="btn sm" data-dutyloads="${esc(d.id)}" title="Record the debris loads actually hauled">Record loads</button>
+          <button class="btn sm ghost" data-dutyoff="${esc(d.id)}" title="Take this truck off debris for the day">✕</button>`}</div>`;
+      })()}</div>`;
   });
 
   // time ticks
@@ -4243,6 +4279,7 @@ function renderSchedule(){
           <div class="sub">${esc(inter? jobRoute(o) : cityOf(o))}${prod? ' · '+esc(prod.name):''}</div>
           <div class="chips">${orderNoDriver(o)? '<span class="chip late" title="Nobody is assigned to this truck or this order">⚠ no driver</span>':''}${inter? `<span class="chip kind">${esc(JOB_KINDS[jobKind(o)].short)}</span>`:''}${
             o.back && jobKind(o) !== 'debris' ? `<span class="chip kind" title="Brings this back to Coburg on the same trip">↩ ${esc(o.back.label)} ${esc(uTxt(o.back.yards))}</span>` : ''}${
+            jobKind(o) === 'yard-haul' && !o.back && dutyOn(iso, t.id) ? '<span class="chip duty" title="On a debris day this run brings debris back; it is counted with the day’s loads">↩ debris back</span>' : ''}${
             isNewOrder(o)? '<span class="chip new">new</span>':''}${
             num(o.slotSpan,1) > 1? `<span class="chip">${num(o.slotSpan)} slots</span>`:''}${
             num(o.yards)? `<span class="chip">${jobKind(o) === 'debris' && o.back ? esc(uTxt(o.yards)) : num(o.yards) + ' yd'}</span>`:''}${
@@ -4252,7 +4289,12 @@ function renderSchedule(){
       } else if(blocked.includes(time)){
         html += `<div class="scell blocked" style="${pos}" data-slot="${esc(t.id)}|${esc(time)}">Don't schedule</div>`;
       } else {
-        html += `<div class="scell open" style="${pos}" data-slot="${esc(t.id)}|${esc(time)}"></div>`;
+        const duty = dutyOn(iso, t.id), inDuty = dutyCovers(duty, time);
+        const dSlots = truckSlotTimes(t);
+        const firstDuty = inDuty && !dSlots.slice(0, dSlots.indexOf(time)).some(x=>dutyCovers(duty, x) && !bookingCovering(iso, t.id, x) && !blocked.includes(x));
+        html += `<div class="scell open${inDuty ? ' duty' : ''}" style="${pos}" data-slot="${esc(t.id)}|${esc(time)}"${
+          inDuty ? ' title="On debris backhaul — click to put a product haul here"' : ''}>${
+          firstDuty ? '<span class="dutylabel">Debris backhaul<small>click a time to add a product haul</small></span>' : ''}</div>`;
       }
     }
   });
@@ -4771,6 +4813,12 @@ function renderReqQueue(){
           <div><button class="btn sm${on ? '' : (over ? ' primary' : '')}" data-pileback="pile:${esc(pl.id)}">${on ? 'Cancel' : 'Schedule a haul back'}</button>
             <button class="btn sm" data-extnew="${esc(pl.id)}" title="A hauler that is not one of our trucks">Outside hauler…</button></div>
         </div>
+        ${(()=>{ const up = debrisDuty().filter(d=>!d.done && d.date >= todayISO()).sort((a,b)=>a.date.localeCompare(b.date));
+          if(!up.length) return '';
+          const byT = {}; up.forEach(d=>{ (byT[d.truckId] = byT[d.truckId] || []).push(d.date); });
+          return `<div class="qhead qhead2"><b>Trucks on debris</b><span class="muted small">${Object.entries(byT).map(([tid, ds])=>
+            `${esc((truckById(tid)||{}).name||'truck')}: ${ds.length > 4 ? esc(prettyDate(ds[0])) + ' – ' + esc(prettyDate(ds[ds.length-1])) + ` (${ds.length} days)` : ds.map(x=>esc(prettyDate(x))).join(', ')}`).join(' · ')}
+            · the pile goes down when the loads are recorded</span></div>`; })()}
         <div class="qhead qhead2"><b>Hauls back scheduled</b>
           <span class="muted small">${log.rows.length ? `${log.rows.length} haul${log.rows.length>1?'s':''} · ${uTxt(log.rows.reduce((a,x)=>a+x.yards,0))} · pile after the last one: ${uTxt(log.end)}` : 'none booked'}</span></div>
         ${log.rows.length || log.other > 0.01 ? `<div class="qwrap"><table>
@@ -5139,6 +5187,101 @@ function openTagBack(orderId, backKey){
   wireBackFields(t, {skipOrderId:o.id, yards: had ? had.yards : 0, emptyNote:'Pick what the truck brings back.'});
 }
 
+/* --------------------------------------------- debris duty: book it, record it */
+function openDutyBooking(truckId, iso){
+  const pool = dutyTrucks(); if(!pool.length) return;
+  const t0 = truckById(truckId) || pool[0];
+  openModal('Put trucks on debris backhaul', `
+    <div class="small muted">The truck is on debris for the whole stretch. Product hauls can still be dropped onto the day; the truck goes back to debris afterwards.</div>
+    <div class="field" style="margin-top:10px">Trucks
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px;text-transform:none;letter-spacing:0;font-weight:400">${pool.map(t=>
+        `<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="dutyTruck" value="${esc(t.id)}" ${t.id === t0.id ? 'checked' : ''}> ${esc(t.name)}</label>`).join('')}</div></div>
+    <div class="two">
+      <label class="field">From<input type="date" id="dtFrom" value="${esc(iso)}"></label>
+      <label class="field">Through<input type="date" id="dtTo" value="${esc(iso)}"></label>
+    </div>
+    <div class="two">
+      <label class="field">Starts<input type="time" id="dtStart" step="900" value="${esc(t0.shiftStart || '08:00')}"></label>
+      <label class="field">Ends<input type="time" id="dtEnd" step="900" value="${esc(t0.shiftEnd || '17:00')}"></label>
+    </div>
+    <div class="small muted">Days we are closed are skipped.</div>
+    <div class="small" id="dtHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
+    {label:'Cancel', cls:'ghost', onClick:closeModal},
+    {label:'Put on debris', cls:'primary', onClick:m=>{
+      const hint = $('#dtHint'), ids = [...m.querySelectorAll('[name="dutyTruck"]:checked')].map(x=>x.value);
+      const from = $('#dtFrom').value, to = $('#dtTo').value || from, start = $('#dtStart').value, end = $('#dtEnd').value;
+      if(!ids.length){ hint.textContent = 'Tick at least one truck.'; return; }
+      if(!from || to < from){ hint.textContent = 'The “through” day can’t be before the “from” day.'; return; }
+      if(!start || !end || hm2min(end) <= hm2min(start)){ hint.textContent = 'The end time has to be after the start time.'; return; }
+      let days = 0, made = 0;
+      for(let d = from; d <= to && days < 62; d = addDays(d, 1), days++){
+        if(closedDaySet().has(dowOf(d))) continue;
+        ids.forEach(id=>{
+          const cur = dutyOn(d, id);
+          if(cur){ if(!cur.done){ cur.start = start; cur.end = end; } return; }
+          debrisDuty().push({id:uid('dd'), truckId:id, date:d, start, end, done:false, loads:null, yards:null, eventId:null}); made++;
+        });
+      }
+      Store.save(); closeModal(); renderSchedule(); renderReqQueue();
+      toast(made ? `${made} debris day${made>1?'s':''} booked` : 'Those days were already booked — times updated', 4500);
+    }}
+  ]);
+}
+function dutyRemove(id){
+  const d = debrisDuty().find(x=>x.id === id); if(!d || d.done) return;
+  DB.settings.debrisDuty = debrisDuty().filter(x=>x.id !== id);
+  Store.save(); renderSchedule(); renderReqQueue(); try{ renderConfirm(); }catch(e){}
+  toast(`${(truckById(d.truckId)||{}).name || 'Truck'} taken off debris for ${prettyDate(d.date)} — Undo puts it back`, 5000);
+}
+/** Record the debris a truck actually hauled on a debris day. This is the only thing that changes the pile. */
+function openDutyLoads(id){
+  const d = debrisDuty().find(x=>x.id === id); if(!d) return;
+  const t = truckById(d.truckId) || {name:'Truck'}, pl = groundPiles()[0];
+  if(!pl){ toast('The Ground Debris pile has not been read from Retail Yard yet'); return; }
+  if(!BackSync.on()){ toast('Turn on “send updates to Retail Yard” in Settings to record debris loads', 6000); return; }
+  const per = yd2u(backDefault(t, {key:'pile:' + pl.id, label:pl.name, pileId:pl.id, onHand:null}).max) || 1;
+  const yardRuns = dutyJobs(d).filter(o=>jobKind(o) === 'yard-haul' && !o.back).length;
+  const tagged = dutyJobs(d).filter(o=>o.back && o.back.pileId === pl.id).length;
+  openModal(`${t.name} — debris hauled ${prettyDate(d.date)}`, `
+    <div class="two">
+      <label class="field">Loads hauled back<input type="number" inputmode="numeric" id="dlLoads" min="0" step="1" placeholder="0"></label>
+      <label class="field">Units per load<input type="number" inputmode="decimal" id="dlPer" min="0.25" step="0.25" value="${per}"></label>
+    </div>
+    <div id="dlTotal" class="small" style="font-weight:600"></div>
+    <div class="small muted" style="margin-top:6px">${yardRuns ? `Count the ${yardRuns} return trip${yardRuns>1?'s':''} from product run${yardRuns>1?'s':''} to Retail Yard that day as loads too. ` : ''}${
+      tagged ? `Leave out the ${tagged} haul${tagged>1?'s':''} back already tagged on a delivery — ${tagged>1?'those are':'that is'} counted separately. ` : ''}One unit is ${unitYd()} yd. ${esc(pl.name)} is at ${esc(uTxt(pl.onHand))}.</div>
+    <div class="small" id="dlHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
+    {label:'Cancel', cls:'ghost', onClick:closeModal},
+    {label:'Record', cls:'primary', onClick: async m=>{
+      const hint = $('#dlHint'), loads = Math.round(num($('#dlLoads').value, -1)), perU = num($('#dlPer').value, 0);
+      if($('#dlLoads').value === '' || loads < 0){ hint.textContent = 'Enter the loads hauled — 0 if none.'; return; }
+      if(loads > 0 && !(perU > 0)){ hint.textContent = 'Enter the units per load.'; return; }
+      const yards = r1(u2yd(loads * perU));
+      if(loads > 60 || yards > 3000){ hint.textContent = 'That is more than a truck hauls in a day — check the numbers.'; return; }
+      const btn = m.querySelector('footer .btn.primary'); btn.disabled = true;
+      if(loads > 0){
+        let row = null;
+        try{
+          row = await BackSync._send('POST', '', {kind:'removal', bin_id:pl.id, qty_yd:yards, hauler:String(t.name).slice(0,60), loads,
+            happened_on:d.date, status:'scheduled', notes:`Debris duty (Bulk Dispatch) — ${loads} load${loads>1?'s':''}`});
+          if(!row || !row.id) throw new Error('Retail Yard did not confirm it');
+          d.eventId = String(row.id);
+          await BackSync._send('PATCH', `?id=eq.${encodeURIComponent(row.id)}&status=eq.scheduled`, {status:'done'});
+        }catch(e){
+          if(row && row.id){ try{ await BackSync._send('PATCH', `?id=eq.${encodeURIComponent(row.id)}&status=eq.scheduled`, {status:'cancelled'}); }catch(_){} d.eventId = null; }
+          hint.textContent = 'Not recorded — ' + e.message; btn.disabled = false; return;
+        }
+      }
+      d.done = true; d.loads = loads; d.yards = yards;
+      Store.save(); closeModal(); renderSchedule(); try{ renderConfirm(); }catch(e){} Piles.refresh();
+      toast(loads ? `${t.name}: ${loads} load${loads>1?'s':''}, ${uTxt(yards)} off the pile` : `${t.name}: no debris hauled that day`, 5000);
+    }}
+  ]);
+  const upd = ()=>{ const l = num($('#dlLoads').value, 0), u = num($('#dlPer').value, 0);
+    $('#dlTotal').textContent = l > 0 && u > 0 ? `${uTxt(u2yd(l*u))} (${r1(u2yd(l*u))} yd) comes off the pile` : ''; };
+  $('#dlLoads').oninput = upd; $('#dlPer').oninput = upd; $('#dlLoads').focus();
+}
+
 /* --------------------------------------------- hauls by an outside hauler
  * Not one of our trucks, so it never goes on the board. It is written straight
  * to Retail Yard as a removal off the pile: "scheduled" if it is still to come,
@@ -5253,6 +5396,13 @@ function closeoutItems(withToday){
       load: k === 'debris' && o.back ? uTxt(o.yards) + ' ' + o.back.label : `${num(o.yards)} yd${prod ? ' ' + prod.name : ''}`,
       back: k !== 'debris' && o.back ? o.back : null});
   });
+  debrisDuty().forEach(d=>{
+    if(d.done || !past(d.date)) return;
+    const jobs = dutyJobs(d).length;
+    out.push({type:'duty', id:d.id, date:d.date, when:`${min2hm(hm2min(d.start))}–${min2hm(hm2min(d.end))}`, sort:d.date + ' ' + d.start + ' z',
+      truck:(truckById(d.truckId)||{}).name || 'truck', kind:'Debris duty', chip:'duty',
+      what:'Debris backhaul from Retail Yard' + (jobs ? ` · ${jobs} other haul${jobs>1?'s':''} that day` : ''), load:'loads to enter', back:null});
+  });
   extOpen().forEach(x=>{
     if(!past(x.date)) return;
     out.push({type:'ext', id:x.id, date:x.date, when:x.time ? min2hm(hm2min(x.time)) : '', sort:x.date + ' ' + (x.time || '23:59'),
@@ -5291,7 +5441,7 @@ function renderConfirm(){
           <td>${i.back ? `<label style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap" title="Untick if the truck came back empty">
               <input type="checkbox" data-cfback checked> ${esc(uTxt(i.back.yards))} ${esc(i.back.label)}</label>` : '<span class="muted">—</span>'}</td>
           <td style="text-align:right;white-space:nowrap">
-            <button class="btn sm primary" data-cfyes>${i.type === 'ext' || i.kind === 'Haul back' ? 'Hauled' : 'Delivered'}</button>
+            <button class="btn sm primary" data-cfyes>${i.type === 'duty' ? 'Record loads' : (i.type === 'ext' || i.kind === 'Haul back' ? 'Hauled' : 'Delivered')}</button>
             <button class="btn sm" data-cfno>Didn’t happen…</button></td>
         </tr>`).join('')}</tbody></table></div></div>`;
   }).join('');
@@ -5299,10 +5449,20 @@ function renderConfirm(){
     const [type, id] = tr.dataset.cf.split('|');
     tr.querySelector('[data-cfyes]').onclick = ()=>{
       if(type === 'ext'){ extHaulFinish(id, 'done'); return; }
+      if(type === 'duty'){ openDutyLoads(id); return; }
       const cb = tr.querySelector('[data-cfback]');
       confirmDelivered(orderById(id), cb ? cb.checked : true); afterCloseout();
     };
-    tr.querySelector('[data-cfno]').onclick = ()=> type === 'ext' ? openExtMissed(id) : openDidntHappen(id);
+    tr.querySelector('[data-cfno]').onclick = ()=>{
+      if(type === 'duty'){
+        const d = debrisDuty().find(x=>x.id === id); if(!d) return;
+        openModal('Debris day didn’t happen?', `<p style="margin:0">${esc((truckById(d.truckId)||{}).name||'The truck')} was booked on debris ${esc(prettyDate(d.date))}. This closes the day with no debris hauled. Product hauls on that day are not changed.</p>`, [
+          {label:'Back', cls:'ghost', onClick:closeModal},
+          {label:'No debris hauled', cls:'primary', onClick:()=>{ d.done = true; d.loads = 0; d.yards = 0; Store.save(); closeModal(); renderSchedule(); renderConfirm(); }}]);
+        return;
+      }
+      type === 'ext' ? openExtMissed(id) : openDidntHappen(id);
+    };
   });
   $$('#cfBody [data-cfall]').forEach(b=>b.onclick = ()=>{
     const d = b.dataset.cfall;
@@ -5560,6 +5720,17 @@ function renderScheduleIssues(plan, iso){
 
 /* ------------------------------------------------------------- grid wiring */
 function wireGrid(){
+  $$('#sGrid [data-dutyadd]').forEach(b=>b.onclick = e=>{ e.stopPropagation(); openDutyBooking(b.dataset.dutyadd, UI.date); });
+  $$('#sGrid [data-dutyloads]').forEach(b=>b.onclick = e=>{ e.stopPropagation(); openDutyLoads(b.dataset.dutyloads); });
+  $$('#sGrid [data-dutyoff]').forEach(b=>b.onclick = e=>{ e.stopPropagation(); dutyRemove(b.dataset.dutyoff); });
+  $$('#sGrid [data-dutyjob]').forEach(b=>b.onclick = e=>{
+    e.stopPropagation();
+    const d = debrisDuty().find(x=>x.id === b.dataset.dutyjob); if(!d) return;
+    const t = truckById(d.truckId), n = new Date(), nowMin = n.getHours()*60 + n.getMinutes();
+    const free = truckSlotTimes(t).find(x=>dutyCovers(d, x) && !isBlocked(d.date, t.id, x) && !bookingCovering(d.date, t.id, x) && (d.date !== todayISO() || hm2min(x) >= nowMin - 30));
+    if(!free){ toast('No free time left on that truck in its debris hours'); return; }
+    openSlotBooking(t.id, free, d.date);
+  });
   $$('#sGrid [data-extlane]').forEach(el=>{ el.onclick = e=>{
     if(UI.dragJustFinished || UI.gridMode === 'avail') return;
     const c = e.target.closest('[data-extopen]');
