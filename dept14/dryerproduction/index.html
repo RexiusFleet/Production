@@ -131,7 +131,7 @@ async function loadSheet(){
   SHEET.crew=put(data.employees,'crew');SHEET.products=put(data.products,'product');SHEET.bins=put(data.bins,'bin');
 }
 const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
-const fresh=()=>({date:today(),crew:store.get('dryer.lastCrew',[]).filter(c=>SHEET.crew.includes(c)),product:'',yin:'',yout:'',hours:'',dest:'',bin:'',totes:'',notes:''});
+const fresh=()=>({date:today(),crew:store.get('dryer.lastCrew',[]).filter(c=>SHEET.crew.includes(c)),product:'',yin:'',yout:'',hours:'',dest:'',bin:'',toteSize:'',totes:'',notes:''});
 let F=fresh(),errors={};
 
 const stepper=(key,val,step=1,unit='',label='')=>`<div class="step"><button type="button" data-dec="${esc(key)}" data-step="${step}" aria-label="Less ${esc(label)}">−</button><input type="number" inputmode="decimal" min="0" step="${step}" data-k="${esc(key)}" value="${esc(val)}" aria-label="${esc(label)}" placeholder="0"><button type="button" data-inc="${esc(key)}" data-step="${step}" aria-label="More ${esc(label)}">+</button></div><span class="unit">${esc(unit)}</span>`;
@@ -147,6 +147,7 @@ function render(){
   ${q('yards','Yards',`<div class="rows">${row('Went in',stepper('yin',F.yin,.5,'yd','yards in'))}${row('Came out',stepper('yout',F.yout,.5,'yd','yards out'))}</div>`)}
   ${q('hours','How many hours did it take?',row('Hours',stepper('hours',F.hours,.5,'h','hours')))}
   ${q('dest','Where did it go?',`<div class="jobs" style="grid-template-columns:1fr 1fr">${['Totes','Bin'].map(x=>`<button type="button" class="chip" data-chip="dest" data-v="${x}" aria-pressed="${F.dest===x}">${x}</button>`).join('')}</div>`)}`;
+  if(F.dest==='Totes')h+=q('toteSize','What size totes?',chips('toteSize',TOTE_SIZES.map(x=>x+' cu yd'),F.toteSize?F.toteSize+' cu yd':'',false));
   if(F.dest==='Totes')h+=q('totes','How many totes?',`<input type="text" inputmode="decimal" data-k="totes" value="${esc(F.totes)}" autocomplete="off" aria-label="Number of totes">`);
   if(F.dest==='Bin')h+=q('bin','Which bin?',chips('bin',SHEET.bins,F.bin,false));
   h+=q('notes','Notes',`<textarea data-k="notes">${esc(F.notes)}</textarea>`);
@@ -155,7 +156,8 @@ function render(){
   $('#app').innerHTML=h;
 }
 
-const errFor={date:'date',crew:'crew',product:'product',yin:'yards',yout:'yards',hours:'hours',dest:'dest',totes:'totes',bin:'bin'};
+const TOTE_SIZES=['2','2.35','3'];
+const errFor={date:'date',crew:'crew',product:'product',yin:'yards',yout:'yards',hours:'hours',dest:'dest',toteSize:'toteSize',totes:'totes',bin:'bin'};
 function clearErr(k){const e=errFor[k];if(e&&errors[e]){delete errors[e];const el=$('#q-'+e);if(el){el.classList.remove('bad');el.querySelector('.err')?.remove()}if(!Object.keys(errors).length&&$('#formerr'))$('#formerr').textContent=''}}
 $('#app').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k||sending)return;F[k]=e.target.type==='number'?(e.target.value===''?'':+e.target.value):e.target.value;clearErr(k)});
 $('#app').addEventListener('click',e=>{
@@ -164,6 +166,7 @@ $('#app').addEventListener('click',e=>{
     F[k]=nv||'';b.parentElement.querySelector('input').value=nv||'';clearErr(k);return}
   if(b.dataset.chip){const g=b.dataset.chip,v=b.dataset.v;
     if(g==='crew'){const i=F.crew.indexOf(v);i<0?F.crew.push(v):F.crew.splice(i,1);b.setAttribute('aria-pressed',i<0);clearErr('crew');return}
+    if(g==='toteSize'){F.toteSize=v.replace(/ cu yd$/,'');clearErr('toteSize');render();return}
     F[g]=v;clearErr(g);render();return}
   if(b.id==='submit'){submit();return}
   if(b.id==='again'){F=fresh();BASE=snap();errors={};render();scrollTo(0,0)}
@@ -179,6 +182,7 @@ function validate(){
   else if(n(F.yout)>n(F.yin))e.yards='Yards out can’t be more than yards in.';
   if(!(n(F.hours)>0))e.hours='Enter how many hours it took.';else if(n(F.hours)>24)e.hours='Hours can’t be more than 24.';
   if(!F.dest)e.dest='Pick Totes or Bin.';
+  if(F.dest==='Totes'&&!TOTE_SIZES.includes(String(F.toteSize)))e.toteSize='Pick the tote size.';
   if(F.dest==='Totes'){const t=String(F.totes).trim();if(!t)e.totes='Enter how many totes.';else if(!/^\d*\.?\d+$/.test(t)||!(+t>0))e.totes='Enter a number, like 9 or 9.75.'}
   if(F.dest==='Bin'&&!F.bin)e.bin='Pick the bin.';
   return e;
@@ -191,7 +195,7 @@ async function submit(){
   const n=v=>+v||0;
   const payload={production_date:F.date,worker_ids:F.crew.map(c=>IDS.crew[c]),product_id:IDS.product[F.product],
     yards_in:n(F.yin),yards_out:n(F.yout),hours:n(F.hours),destination:F.dest.toLowerCase(),
-    bin_id:F.dest==='Bin'?IDS.bin[F.bin]:null,totes:F.dest==='Totes'?n(F.totes):null,notes:F.notes.trim()};
+    bin_id:F.dest==='Bin'?IDS.bin[F.bin]:null,totes:F.dest==='Totes'?n(F.totes):null,tote_size_yd:F.dest==='Totes'?+F.toteSize:null,notes:F.notes.trim()};
   const btn=$('#submit');sending=true;btn.disabled=true;btn.textContent='Sending…';$('#formerr').textContent='';
   try{
     const {error}=await sb.rpc('submit_dryer_run',{payload});

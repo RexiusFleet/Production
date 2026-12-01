@@ -1028,6 +1028,7 @@ const TABLES={
         {k:'dest',l:'Went to',t:'◉',get:r=>r.dest,fmt:v=>`<span class="pill ${v.toLowerCase()}">${v}</span>`},
         {k:'bin',l:'Bin',t:'A',get:r=>r.bin},
         {k:'totes',l:'Totes',t:'#',num:1,get:r=>r.totes||'',sum:1},
+        {k:'toteSize',l:'Tote size',t:'#',get:r=>r.dest==='Totes'&&r.toteSize?r.toteSize+' cu yd':''},
         {k:'crew',l:'Crew',t:'👥',get:r=>r.crew.join(', '),fmt:(v,r)=>tags(r.crew)},
         {k:'notes',l:'Notes',t:'¶',get:r=>r.notes},
       ]},
@@ -2708,7 +2709,7 @@ addEventListener('scroll',calMenuClose,true);
 const ORC_K=['dryer','pick','bag'],KNAME={dryer:'Dryer',pick:'Picker',bag:'Bagging',bio:'Production'};
 const CAL_HEAD={bio:['Job','Used','Made','Hours','Crew'],dryer:['Product','In','Out','Went to','Hours','Crew'],pick:['Material','Grates','Units','Yards','Hours'],bag:['Bagged from','Yards','Pallets','Hours']};
 const calRow=(k,r)=>({bio:()=>[jobPill(r.job),esc(summary(r,'in')),esc(summary(r,'out')),fmtN(r.hours,1),esc((r.crew||[]).join(', '))],
-  dryer:()=>[esc(r.product),fmtN(r.yardsIn,1),fmtN(r.yardsOut,1),esc(r.dest==='Bin'?r.bin:`Totes${r.totes?' · '+fmtN(r.totes,2):''}`),fmtN(r.hours,1),esc((r.crew||[]).join(', '))],
+  dryer:()=>[esc(r.product),fmtN(r.yardsIn,1),fmtN(r.yardsOut,1),esc(r.dest==='Bin'?r.bin:`Totes${r.totes?' · '+fmtN(r.totes,2):''}${r.toteSize?' × '+r.toteSize+' cu yd':''}`),fmtN(r.hours,1),esc((r.crew||[]).join(', '))],
   pick:()=>[esc(r.material),r.grate?`Profile ${r.grate}`:'',fmtN(r.units,1),fmtN(inputCalc(r).yards,1),fmtN(r.hours,1)],
   bag:()=>[esc(r.material),fmtN(r.yards,1),fmtN(r.pallets,0),fmtN(r.hours,1)]}[k]());
 function orcCalHTML(){
@@ -2774,7 +2775,7 @@ function openCalDay(k,ds){
   const title=dOf(ds).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});
   const head={bio:['Job','Used','Made','Hours','Crew'],dryer:['Product','In','Out','Went to','Hours','Crew'],pick:['Material','Grates','Units','Yards','Hours'],bag:['Bagged from','Yards','Pallets','Hours']}[k];
   const row=r=>({bio:()=>[jobPill(r.job),esc(summary(r,'in')),esc(summary(r,'out')),fmtN(r.hours,1),esc((r.crew||[]).join(', '))],
-    dryer:()=>[esc(r.product),fmtN(r.yardsIn,1),fmtN(r.yardsOut,1),esc(r.dest==='Bin'?r.bin:`Totes${r.totes?' · '+fmtN(r.totes,2):''}`),fmtN(r.hours,1),esc((r.crew||[]).join(', '))],
+    dryer:()=>[esc(r.product),fmtN(r.yardsIn,1),fmtN(r.yardsOut,1),esc(r.dest==='Bin'?r.bin:`Totes${r.totes?' · '+fmtN(r.totes,2):''}${r.toteSize?' × '+r.toteSize+' cu yd':''}`),fmtN(r.hours,1),esc((r.crew||[]).join(', '))],
     pick:()=>[esc(r.material),r.grate?`Profile ${r.grate}`:'',fmtN(r.units,1),fmtN(inputCalc(r).yards,1),fmtN(r.hours,1)],
     bag:()=>[esc(r.material),fmtN(r.yards,1),fmtN(r.pallets,0),fmtN(r.hours,1)]}[k]());
   let grates='';
@@ -2819,6 +2820,7 @@ function openOrchidForm(rec){
     <label class="field"><span>Went to</span><select name="dest">${opt(['Totes','Bin'],d.dest)}</select></label>
     <label class="field" id="binWrap" ${d.dest==='Bin'?'':'hidden'}><span>Bin</span><select name="bin"><option value="">—</option>${opt(bins,d.bin)}</select></label>
     <label class="field" id="totesWrap" ${d.dest==='Totes'?'':'hidden'}><span>Totes made</span><input type="number" name="totes" min="0" step="0.25" value="${d.dest==='Totes'?d.totes:''}"></label>
+    <label class="field" id="toteSizeWrap" ${d.dest==='Totes'?'':'hidden'}><span>Tote size</span><select name="toteSize"><option value="">—</option>${[2,2.35,3].map(x=>`<option value="${x}" ${+d.toteSize===x?'selected':''}>${x} cu yd</option>`).join('')}</select></label>
     <div class="field full"><span>Crew</span><div class="chk">${crewList.map(c=>`<label><input type="checkbox" name="crew" value="${esc(c)}" ${d.crew.includes(c)?'checked':''}><span>${esc(c)}</span></label>`).join('')}</div></div>
     <label class="field full"><span>Notes</span><textarea name="notes" rows="2">${esc(d.notes||'')}</textarea></label>
     ${isNew?'':`<label class="field"><span>Status</span><select name="status"><option value="active" ${d.status!=='void'?'selected':''}>Counts in totals</option><option value="void" ${d.status==='void'?'selected':''}>Voided</option></select></label>
@@ -2828,7 +2830,7 @@ function openOrchidForm(rec){
   const m=$('#modalRoot'),q=n=>m.querySelector(`[name="${n}"]`);
   const delBtn=$('#delRun');if(delBtn)delBtn.onclick=()=>{if(!confirm(`Delete this dryer run from ${fmtDate(rec.date)}? It's removed from every total. You can undo it with ⌘Z.`))return;
     DB.orc=DB.orc.filter(x=>x.id!==rec.id);saveDB();closeModal();render();toast('Dryer run deleted')};
-  q('dest').onchange=e=>{$('#binWrap').hidden=e.target.value!=='Bin';$('#totesWrap').hidden=e.target.value!=='Totes'};
+  q('dest').onchange=e=>{$('#binWrap').hidden=e.target.value!=='Bin';$('#totesWrap').hidden=e.target.value!=='Totes';$('#toteSizeWrap').hidden=e.target.value!=='Totes'};
   if(q('status'))q('status').onchange=e=>{$('#vrWrap').hidden=e.target.value!=='void'};
   $('#saveRun').onclick=()=>{
     const v=n=>(q(n)?q(n).value:'').trim();const num=n=>+v(n)||0;const err=t=>{$('#formErr').textContent=t};
@@ -2841,7 +2843,7 @@ function openOrchidForm(rec){
     if(!crew.length&&isNew)return err('Pick at least one crew member.');
     const status=isNew?'active':v('status');
     if(status==='void'&&!v('voidReason'))return err('Add a reason for voiding this run.');
-    const out={date:v('date'),product:v('product'),yardsIn:num('yin'),yardsOut:num('yout'),hours:num('hours'),dest:v('dest'),bin:v('dest')==='Bin'?v('bin'):'',totes:v('dest')==='Totes'?num('totes'):0,crew,notes:v('notes'),status,voidReason:status==='void'?v('voidReason'):''};
+    const out={date:v('date'),product:v('product'),yardsIn:num('yin'),yardsOut:num('yout'),hours:num('hours'),dest:v('dest'),bin:v('dest')==='Bin'?v('bin'):'',totes:v('dest')==='Totes'?num('totes'):0,toteSize:v('dest')==='Totes'&&v('toteSize')?+v('toteSize'):null,crew,notes:v('notes'),status,voidReason:status==='void'?v('voidReason'):''};
     let id;if(isNew){id=crypto.randomUUID();DB.orc.push({id,...out})}else{id=rec.id;Object.assign(rec,out)}
     UI.flash=id;saveDB();closeModal();render();UI.flash=null;toast(isNew?'Dryer run added':'Changes saved');
   };
@@ -3230,7 +3232,7 @@ Live.load=async function(){
     pendingTotes:(r.pending_totes||[]).map(p=>({key:keyOfLine(Live.item(p.item_id),p.custom_name),count:+p.count})),
     boxes:r.boxes??0,pallets:r.pallets??0,orders:r.order_refs||[],notes:r.notes||'',status:r.status,voidReason:r.void_reason||'',source:r.source}));
   DB.orc=dryer.map(r=>({id:r.id,date:r.production_date,product:bn(r.product_bin_id),yardsIn:+r.yards_in,yardsOut:+r.yards_out,hours:+r.hours,
-    dest:r.destination==='bin'?'Bin':'Totes',bin:r.bin_id?bn(r.bin_id):'',totes:r.totes!=null?+r.totes:0,crew:(r.dryer_run_workers||[]).map(w=>Live.empName(w.employee_id)).filter(Boolean),
+    dest:r.destination==='bin'?'Bin':'Totes',bin:r.bin_id?bn(r.bin_id):'',totes:r.totes!=null?+r.totes:0,toteSize:r.tote_size_yd!=null?+r.tote_size_yd:null,crew:(r.dryer_run_workers||[]).map(w=>Live.empName(w.employee_id)).filter(Boolean),
     notes:r.notes||'',status:r.status,voidReason:r.void_reason||'',source:r.source}));
   Live.hasGrates=picker.length?'small_pct' in picker[0]:!(await sb.from('picker_runs').select('small_pct').limit(1)).error;
   DB.oin=[...picker.map(p=>({id:p.id,type:'pick',date:p.production_date,material:bn(p.material_bin_id),units:+p.units,hours:+p.hours,yards:0,pallets:0,notes:p.notes||'',
@@ -3294,7 +3296,7 @@ const ROW={
     order_refs:r.orders||[],notes:r.notes||null,source:r.source==='form'||r.source==='import'?r.source:'dashboard',status:r.status||'active',void_reason:r.status==='void'?(r.voidReason||null):null,
     ...(Live.hasTotes?{pending_totes:(r.pendingTotes||[]).map(p=>{const it=itemOfKey(p.key);return {item_id:it.item_id,custom_name:it.custom_name||null,count:+p.count}})}:{})}),
   orc:r=>({id:r.id,production_date:r.date,product_bin_id:Live.binId(r.product),yards_in:+r.yardsIn,yards_out:+r.yardsOut,hours:+r.hours,destination:r.dest==='Bin'?'bin':'totes',
-    bin_id:r.dest==='Bin'?Live.binId(r.bin):null,totes:r.dest==='Totes'?(+r.totes||0):null,notes:r.notes||null,source:r.source==='form'||r.source==='import'?r.source:'dashboard',
+    bin_id:r.dest==='Bin'?Live.binId(r.bin):null,totes:r.dest==='Totes'?(+r.totes||0):null,tote_size_yd:r.dest==='Totes'&&[2,2.35,3].includes(+r.toteSize)?+r.toteSize:null,notes:r.notes||null,source:r.source==='form'||r.source==='import'?r.source:'dashboard',
     status:r.status||'active',void_reason:r.status==='void'?(r.voidReason||null):null}),
   pick:r=>({id:r.id,production_date:r.date,material_bin_id:Live.binId(r.material),units:+r.units,hours:+r.hours||0,notes:r.notes||null,
     ...(Live.hasGrates&&r.pct?{grate_profile:r.grate||1,small_pct:r.pct.small,medium_pct:r.pct.medium,lost_pct:r.pct.lost}:{})}),
