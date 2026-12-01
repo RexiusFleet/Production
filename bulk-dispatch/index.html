@@ -1181,7 +1181,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
 
 const LS_KEY = 'rexius_bulk_dispatch_v1';
 const SERIES = ['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300','#4a3aa7','#e34948'];
-const COLLECTIONS = ['settings','trucks','drivers','products','orders','requests','zones','plans','legs','geo','avail','driverAvail','activity'];
+const COLLECTIONS = ['settings','trucks','drivers','products','orders','requests','zones','plans','legs','geo','avail','driverAvail','dayDrivers','activity'];
 /* Truck colors carried over from the dispatch workbook: #1 cyan, #2 green,
    #3 orange, #4 purple. */
 const TRUCK_COLORS = ['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300','#4a3aa7','#e34948'];
@@ -1802,9 +1802,20 @@ const Store = {
    * The same merge runs every 20 seconds and whenever the tab comes back into view, so other
    * people's changes show up without a refresh. */
   _base:{}, _seen:{},
+  /** The same data always gives the same text, whatever order its fields happen to be in
+   *  (the database hands objects back with their fields re-ordered). */
+  canon(x){
+    const walk = v=>{
+      if(Array.isArray(v)) return v.map(walk);
+      if(v && typeof v === 'object'){ const o = {}; Object.keys(v).sort().forEach(k=>{ if(v[k] !== undefined) o[k] = walk(v[k]); }); return o; }
+      return v;
+    };
+    return JSON.stringify(walk(x));
+  },
+  _empty(c){ return ['settings','plans','legs','geo','avail','driverAvail','dayDrivers'].includes(c) ? {} : []; },
   _clean(c){
     let data = DB[c];
-    if(c === 'settings'){ data = {...DB.settings}; delete data.sbKey; delete data.mapsKey; }
+    if(c === 'settings'){ data = {...DB.settings}; delete data.sbKey; delete data.mapsKey; delete data.sbUrl; delete data.sbTable; }
     return data;
   },
   _adopt(c, data){
@@ -1815,8 +1826,8 @@ const Store = {
   },
   /** Three-way merge. `base` is what both sides started from. Whatever only one side changed is kept;
    *  when both changed the very same field, this page's value wins. */
-  merge3(base, local, remote){
-    const J = JSON.stringify, lj = J(local), bj = J(base), rj = J(remote);
+  merge3(base, local, remote, isLog){
+    const J = x=>this.canon(x), lj = J(local), bj = J(base), rj = J(remote);
     if(lj === rj || rj === bj) return local;
     if(lj === bj) return remote;
     const isRec = x=>x && typeof x === 'object' && !Array.isArray(x);
@@ -1845,7 +1856,7 @@ const Store = {
       });
       return out;
     }
-    if(Array.isArray(local) && Array.isArray(remote) && local.every(isRec) && remote.every(isRec)){   // a log (no ids): keep every line from both
+    if(isLog && Array.isArray(local) && Array.isArray(remote) && local.every(isRec) && remote.every(isRec)){   // the activity log (no ids): keep every line from both
       const seen = new Set(), out = [];
       local.concat(remote).forEach(x=>{ const k = J(x); if(!seen.has(k)){ seen.add(k); out.push(x); } });
       return out.sort((a,b)=>String(b.ts||'').localeCompare(String(a.ts||''))).slice(0, Math.max(local.length, remote.length, 400));
@@ -1862,10 +1873,19 @@ const Store = {
   async pull(){
     if(!this.configured) return false;
     const rows = await this._get('?select=collection,data,updated_at');
+    let ddShared = true; try{ ddShared = !!localStorage.getItem(LS_KEY+'_ddShared'); }catch(e){}
+    try{ localStorage.setItem(LS_KEY+'_ddShared', '1'); }catch(e){}
     for(const row of rows){
       if(!COLLECTIONS.includes(row.collection)) continue;
+      /* who drives which truck on which day used to stay on each computer. The first time this
+       * computer meets the shared copy, its own picks are added to it instead of being dropped. */
+      if(row.collection === 'dayDrivers' && !ddShared && DB.dayDrivers && Object.keys(DB.dayDrivers).length){
+        DB.dayDrivers = {...(row.data||{}), ...DB.dayDrivers};
+        this._base.dayDrivers = this.canon(row.data); this._seen.dayDrivers = row.updated_at;
+        continue;
+      }
       this._adopt(row.collection, row.data);
-      this._base[row.collection] = JSON.stringify(row.data);
+      this._base[row.collection] = this.canon(row.data);
       this._seen[row.collection] = row.updated_at;
     }
     UI.remote = true;
@@ -1886,14 +1906,24 @@ const Store = {
         if(stale.length){
           const rows = await this._get(`?select=collection,data,updated_at&collection=in.(${stale.map(encodeURIComponent).join(',')})`);
           for(const row of rows){
-            const c = row.collection, mine = this._clean(c);
-            const dirty = this._base[c] !== undefined && JSON.stringify(mine) !== this._base[c];
-            const merged = dirty ? this.merge3(JSON.parse(this._base[c]), JSON.parse(JSON.stringify(mine)), row.data) : row.data;
+            const c = row.collection, mine = this._clean(c), was = this.canon(mine);
+            // a collection this page has never seen on the server (first time it is shared): start from nothing, so both sides' entries are kept
+            const base = this._base[c] !== undefined ? JSON.parse(this._base[c]) : this._empty(c);
+            const dirty = was !== this.canon(base);
+            let merged = row.data;
+            if(dirty){
+              const local = JSON.parse(JSON.stringify(mine));
+              if(c === 'plans'){                        // worked out from the orders, never blended: a day is taken whole
+                merged = {...row.data};
+                Object.keys(local).forEach(d=>{ if(!(d in row.data) && !(d in base)) merged[d] = local[d]; });
+              } else merged = this.merge3(base, local, row.data, c === 'activity');
+            }
             this._adopt(c, merged);
-            this._base[c] = JSON.stringify(row.data); this._seen[c] = row.updated_at; pulled.add(c);
+            this._base[c] = this.canon(row.data); this._seen[c] = row.updated_at;
+            if(this.canon(this._clean(c)) !== was) pulled.add(c);
           }
         }
-        const dirty = COLLECTIONS.filter(c=>DB[c] !== undefined && JSON.stringify(this._clean(c)) !== this._base[c]);
+        const dirty = COLLECTIONS.filter(c=>DB[c] !== undefined && this.canon(this._clean(c)) !== this._base[c] && !(this._base[c] === undefined && this.canon(this._clean(c)) === this.canon(this._empty(c))));
         if(!dirty.length) break;
         let conflict = false;
         for(const c of dirty){
@@ -1910,7 +1940,7 @@ const Store = {
           if(res.status === 401 && Auth.required){ await Auth.refresh(); conflict = true; continue; }
           if(!res.ok){ this._failed = true; throw new Error('Supabase write '+res.status+' '+(await res.text()).slice(0,180)); }
           const back = await res.json();
-          if(Array.isArray(back) && back.length){ this._base[c] = body; this._seen[c] = back[0].updated_at; pushed.add(c); }
+          if(Array.isArray(back) && back.length){ this._base[c] = this.canon(data); this._seen[c] = back[0].updated_at; pushed.add(c); }
           else conflict = true;                         // somebody wrote this collection in between: merge and try again
         }
         if(!conflict) break;
@@ -1926,11 +1956,19 @@ const Store = {
   /** Other people's changes arrived: show them, without yanking a dialog out from under anyone. */
   _afterSync(r){
     if(!r || !r.pulled.length) return;
-    if(!r.pulled.some(c=>['orders','requests','trucks','drivers','products','zones','avail','driverAvail','dayDrivers','settings'].includes(c))) return;
+    const inputs = ['orders','requests','trucks','drivers','products','zones','avail','driverAvail','dayDrivers','settings'];
+    if(!r.pulled.some(c=>inputs.includes(c) || c === 'plans')) return;
+    /* somebody else changed what the plans are worked out from: work the coming days out again here,
+     * so this page never shows (or sends back) a plan built on the older picture */
+    if(r.pulled.some(c=>inputs.includes(c))){
+      const today = todayISO();
+      Object.keys(DB.plans||{}).filter(d=>d >= today).forEach(d=>{ try{ runDay(d); }catch(e){ console.warn(e); } });
+    }
     try{ Undo.rebase(); }catch(e){}
     const paint = ()=>{
       const sc = document.getElementById('scrim'), a = document.activeElement;
-      const busy = (sc && !sc.hidden) || UI.dragMove || UI.dragNew || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+      const typing = a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|date|range)$/.test(a.type))) && Date.now() - (window.__lastKey||0) < 6000;
+      const busy = (sc && !sc.hidden) || UI.dragMove || UI.dragNew || typing;
       if(busy){ clearTimeout(this._paintT); this._paintT = setTimeout(paint, 1500); return; }
       try{ renderAll(); showTab(UI.tab); markTabCounts(); }catch(e){ console.warn(e); }
     };
@@ -1939,6 +1977,7 @@ const Store = {
   /** Keep this page current while it is open. */
   watch(){
     if(this._watch || !this.configured) return;
+    document.addEventListener('keydown', ()=>{ window.__lastKey = Date.now(); }, true);
     const tick = ()=>{ if(document.hidden) return; this.sync().then(r=>this._afterSync(r)).catch(e=>console.warn('sync', e.message)); };
     this._watch = setInterval(tick, 20000);
     document.addEventListener('visibilitychange', tick); window.addEventListener('focus', tick);
