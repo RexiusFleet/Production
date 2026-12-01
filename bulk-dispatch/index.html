@@ -5056,12 +5056,7 @@ function renderReqQueue(){
           ${DB.backError ? `<div class="small" style="color:var(--crit)">Retail Yard not updated — ${esc(DB.backError)}</div>` : ''}
           <div><button class="btn sm primary" data-rechaul="${esc(pl.id)}" title="Take what was hauled off the pile">Record a haul</button></div>
         </div>
-        ${(()=>{ const up = debrisDuty().filter(d=>!d.done && d.date >= todayISO()).sort((a,b)=>a.date.localeCompare(b.date));
-          if(!up.length) return '';
-          const byT = {}; up.forEach(d=>{ (byT[d.truckId] = byT[d.truckId] || []).push(d.date); });
-          return `<div class="qhead qhead2"><b>Trucks on debris</b><span class="muted small">${Object.entries(byT).map(([tid, ds])=>
-            `${esc((truckById(tid)||{}).name||'truck')}: ${ds.length > 4 ? esc(prettyDate(ds[0])) + ' – ' + esc(prettyDate(ds[ds.length-1])) + ` (${ds.length} days)` : ds.map(x=>esc(prettyDate(x))).join(', ')}`).join(' · ')}
-            · the pile goes down when the loads are recorded</span></div>`; })()}
+
 `;
     }).join('')}
     ${otherBack.length ? `<div class="qhead qhead2"><b>Other hauls back</b><span class="muted small">not off the Ground Debris pile</span></div>
