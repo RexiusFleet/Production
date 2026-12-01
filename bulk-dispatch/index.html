@@ -2456,6 +2456,8 @@ function truckShifts(iso, truckId){
     .sort((a,b)=>a.from.localeCompare(b.from));
   return out.length ? out : null;
 }
+/** Kevin said nobody drives this truck that day. */
+function truckNoDriver(iso, truckId){ return (DB.dayDrivers||{})[dayDriverKey(iso, truckId)] === '__none'; }
 function shiftAt(shifts, time){
   if(!time) return shifts[0];
   return shifts.find(x=>x.from <= time && time < x.to) || null;
@@ -2492,6 +2494,7 @@ function assignDrivers(iso, time){
   // Pass 0: Kevin said who is in this truck today. That stands, and the
   // automatic assignment fills in around it.
   const split = new Set();
+  for(const t of trucks){ if(truckNoDriver(iso, t.id)) split.add(t.id); }      // set to "no driver": stays empty, the roster does not fill it
   for(const t of trucks){                      // a truck shared through the day: whoever has it at that time
     const sh = truckShifts(iso, t.id);
     if(!sh) continue;
@@ -4453,7 +4456,7 @@ function renderSchedule(){
              : `<span class="nodriver" style="font-weight:400">· no driver</span>`; })()}
         <button class="icon-btn" data-daydriver="${esc(t.id)}"
           title="Who is in this truck today">&#9662;</button>${
-        (dayDriverId(iso, t.id) || truckShifts(iso, t.id))? '<span class="chip" title="set by hand for this day">set</span>' : ''}</div>
+        (dayDriverId(iso, t.id) || truckShifts(iso, t.id) || truckNoDriver(iso, t.id))? '<span class="chip" title="set by hand for this day">set</span>' : ''}</div>
       <div class="meta">
         <span>${esc(boxSummary(t))}</span>
         <span>${isWindowTruck(t) ? 'AM / PM waves' : num(t.slotMinutes,60)+'-min slots'}</span>
@@ -4493,8 +4496,8 @@ function renderSchedule(){
       const who = (DB.drivers||[]).filter(d=>(d.truckIds||[]).includes(t.id)).map(d=>d.name);
       html += `<div class="scell blocked" style="grid-column:${i+2};grid-row:2 / span ${ticks};
                  align-items:center;justify-content:center;text-align:center">
-        <div><b>No driver</b><div style="margin-top:4px;opacity:.8">${who.length
-          ? esc(who.join(' / ')) + ' not working' : 'nobody is qualified on this truck'}</div>${(()=>{
+        <div><b>No driver</b><div style="margin-top:4px;opacity:.8">${truckNoDriver(iso, t.id) ? 'set to no driver for this day — the ▾ beside the truck name puts someone back'
+          : who.length ? esc(who.join(' / ')) + ' not working' : 'nobody is qualified on this truck'}</div>${(()=>{
             const stuck = (DB.orders||[]).filter(o=>o.schedDate === iso && o.pinTruck === t.id && orderNoDriver(o));
             return stuck.length ? `<div class="nodrv-list"><b>⚠ ${stuck.length} booked on this truck</b>${stuck.map(o=>
               `<button class="btn sm" data-book="${esc(o.id)}" data-bookday="${esc(iso)}">${o.slotTime ? min2hm(hm2min(o.slotTime)) + ' · ' : ''}${esc(jobLabel(o))}</button>`).join('')}</div>` : ''; })()}</div></div>`;
@@ -6519,6 +6522,7 @@ function dayDriverDialog(iso, truckId){
       <select id="ddPick">
         ${truckShifts(iso, truckId) ? `<option value="__keep" selected>Shared through the day — ${esc(truckShifts(iso, truckId).map(x=>byId(DB.drivers,x.d).name+' '+shiftSpan(x)).join(', then '))}</option>` : ''}
         <option value="">Whoever the roster gives it${auto? ` — ${esc(auto.name)}` : ' — nobody today'}</option>
+        <option value="__none" ${truckNoDriver(iso, truckId) ? 'selected' : ''}>No driver — take everyone off this truck for the day</option>
         ${choices.map(d=>`<option value="${esc(d.id)}" ${d.id===cur?'selected':''}>${esc(d.name)}</option>`).join('')}
       </select></label>
     ${choices.length? '' : `<div class="warnbox" style="margin-top:8px">Nobody qualified on
@@ -6539,7 +6543,7 @@ function dayDriverDialog(iso, truckId){
       if(($('#ddClear')||{}).checked) own.forEach(o=>{ o.driverId = null; });
       runDay(iso); Store.save(); closeModal(); renderSchedule(); renderOrders();
       const d = pick ? byId(DB.drivers, pick) : null;
-      toast(d ? `${t.name} is ${d.name}'s for ${prettyDate(iso)}`
+      toast(pick === '__none' ? `${t.name} has no driver ${prettyDate(iso)}` : d ? `${t.name} is ${d.name}'s for ${prettyDate(iso)}`
               : `${t.name} back on the roster for ${prettyDate(iso)}`);
     }},
     {label:'Cancel', cls:'ghost', onClick:closeModal}
