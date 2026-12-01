@@ -567,6 +567,8 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .reqqueue .qplace{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 11px;
   border-bottom:1px solid var(--rule);background:var(--brand);color:#fff;font-size:12.5px}
 .reqqueue .qplace .btn{background:transparent;color:#fff;border-color:rgba(255,255,255,.55)}
+.sgrid .dropon{box-shadow:inset 0 0 0 3px var(--brand) !important;background:var(--surface-2)}
+#sQueue tr[data-req]{cursor:grab}
 .sgrid.placing .scell.open,.sgrid.placing .scell.wband{cursor:copy;box-shadow:inset 0 0 0 1px var(--brand)}
 .sgrid.placing .scell.open:hover,.sgrid.placing .scell.wband:hover{box-shadow:inset 0 0 0 3px var(--brand)}
 .rankchip{display:inline-block;min-width:20px;text-align:center;padding:1px 4px;
@@ -5106,8 +5108,8 @@ function renderReqQueue(){
       const p = reqProduct(r), u = reqUrgency(r), st = binState(r);
       const full = st.known && st.room <= 0.01;
       const on = placing && placing.id === r.id;
-      return `<tr class="${full?'stuck ':''}${on?'placing':''}" data-req="${esc(r.id)}" tabindex="0"
-          title="Click, then click a slot on the board to place it">
+      return `<tr class="${full?'stuck ':''}${on?'placing':''}" data-req="${esc(r.id)}" tabindex="0" draggable="true"
+          title="Drag onto a truck below — or click, then click a slot on the board">
         <td>${num(r.rank,0)? `<span class="rankchip">#${num(r.rank)}</span>` : ''}</td>
         <td class="qname">${esc(p? p.name : (r.product||'product not set'))}${
           r.goal === 'fill' ? ` <span class="chip kind">fill to ${Math.round(num(r.fillPct,0.9)*100)}%</span>` : ''}${
@@ -5195,6 +5197,7 @@ function renderReqQueue(){
     el.onclick = e=>{ if(e.target.closest('[data-reqdel]')) return; go(); };
     el.onkeydown = e=>{ if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } };
   });
+  wireRequestDrag();
   const stop = $('#qPlaceStop'); if(stop) stop.onclick = ()=>{ UI.placeReq = null; UI.placeBack = null; renderReqQueue(); };
   $$('#sQueue [data-reqdel]').forEach(el=>{ el.onclick = e=>{ e.stopPropagation(); deleteRequestAsk(el.dataset.reqdel); }; });
   $$('#sQueue [data-extnew]').forEach(el=>{ el.onclick = ()=>openExtHaul(el.dataset.extnew); });
@@ -6276,6 +6279,42 @@ function setDriverDayTrucks(iso, driverId, rows){
     if(!cur.length) delete DB.dayDrivers[k];
     else if(!mine && who.length === 1) DB.dayDrivers[k] = who[0];       // only one person left in it: theirs for the whole day again
     else DB.dayDrivers[k] = cur;
+  });
+}
+/* Drag a product request from the list onto a truck: a time slot on 65/85/98, or the morning or afternoon on 128/29.
+ * Dropping opens the same "how many yards" confirmation as clicking a slot. */
+function wireRequestDrag(){
+  $$('#sQueue tr[data-req]').forEach(tr=>{
+    tr.ondragstart = e=>{ UI.dragReq = tr.dataset.req; try{ e.dataTransfer.setData('text/plain', tr.dataset.req); e.dataTransfer.effectAllowed = 'copy'; }catch(_){}
+      const g = $('#sGrid'); if(g) g.classList.add('placing'); };
+    tr.ondragend = ()=>{ UI.dragReq = null; const g = $('#sGrid'); if(g && !UI.placeReq && !UI.placeBack) g.classList.remove('placing');
+      $$('#sGrid .dropon').forEach(x=>x.classList.remove('dropon')); };
+  });
+  const g = $('#sGrid'); if(!g || g.__reqDrop) return;
+  g.__reqDrop = true;
+  const target = e=>e.target.closest && e.target.closest('.scell.open[data-slot], [data-wave], [data-waveband]');
+  g.addEventListener('dragover', e=>{
+    if(!UI.dragReq) return;
+    const el = target(e);
+    $$('#sGrid .dropon').forEach(x=>{ if(x !== el) x.classList.remove('dropon'); });
+    if(!el) return;
+    e.preventDefault(); try{ e.dataTransfer.dropEffect = 'copy'; }catch(_){}
+    el.classList.add('dropon');
+  });
+  g.addEventListener('dragleave', e=>{ const el = target(e); if(el && !el.contains(e.relatedTarget)) el.classList.remove('dropon'); });
+  g.addEventListener('drop', e=>{
+    const id = UI.dragReq; if(!id) return;
+    const el = target(e); if(!el) return;
+    e.preventDefault();
+    UI.dragReq = null; $$('#sGrid .dropon').forEach(x=>x.classList.remove('dropon'));
+    if(!UI.placeReq && !UI.placeBack) g.classList.remove('placing');
+    if(el.dataset.slot){
+      const [truckId, time] = el.dataset.slot.split('|');
+      openPlaceConfirm(id, truckId, time, el.dataset.slotday || UI.date, null, null);
+    } else {
+      const [truckId, windowId] = (el.dataset.wave || el.dataset.waveband).split('|');
+      openPlaceConfirm(id, truckId, null, el.dataset.waveday || el.dataset.wavebandday || UI.date, windowId);
+    }
   });
 }
 function noDriverBanner(iso){
