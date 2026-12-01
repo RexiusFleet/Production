@@ -6911,11 +6911,21 @@ function openYardTruckBooking(truckId, time, iso, span){
     <div style="display:grid;gap:8px">
       <div style="border:1px solid var(--rule);border-radius:var(--r-sm);padding:10px 12px">
         <b>Product to Retail Yard (99)</b>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
-          ${reqs.slice(0,8).map(r=>`<button type="button" class="btn sm" data-ybreq="${esc(r.id)}" title="Fill this request from Retail Yard">${esc(productShort(reqProduct(r)) || r.product || 'request')}${r.bin ? ' · bin ' + esc(r.bin) : ''}</button>`).join('')}
-          <button type="button" class="btn sm${reqs.length ? ' ghost' : ' primary'}" id="ybYard">${reqs.length ? 'Something else' : 'Choose the product'}</button>
+        ${reqs.length ? `<div class="small muted" style="margin:3px 0 6px">Jeff's requests, in his order. Pick one to set the yards.</div>
+        <div class="qwrap" style="max-height:260px;overflow:auto"><table style="width:100%">
+          <thead><tr><th>#</th><th>Product</th><th>Bin space</th><th class="num">${esc(t.name)} takes</th><th></th></tr></thead>
+          <tbody>${reqs.map(r=>{ const p = reqProduct(r), st = binState(r), full = st.known && st.room <= 0.01, d = p ? placeDefault(r, t) : null;
+            return `<tr${full ? ' class="stuck"' : ''} data-ybreq="${esc(r.id)}" tabindex="0" style="cursor:pointer" title="Put this on ${esc(t.name)}">
+              <td>${num(r.rank,0) ? `<span class="rankchip">#${num(r.rank)}</span>` : ''}</td>
+              <td class="qname">${esc(p ? p.name : (r.product || 'product not set'))}${r.goal === 'fill' ? ` <span class="chip kind">fill to ${Math.round(num(r.fillPct,0.9)*100)}%</span>` : ''}${
+                reqBooked(r) ? ` <span class="muted small">· ${reqBooked(r)} yd already booked</span>` : ''}</td>
+              <td>${st.known ? (full ? '<span class="qlate">Full</span>' : `<b>${st.room} yd</b>`) + ` <span class="muted">· ${esc(r.bin||'bin')} holds ${st.current}${st.inbound ? ' + ' + st.inbound + ' on the way' : ''} of ${st.capacity}</span>`
+                           : `<span class="muted">${esc(r.bin || 'no bin')} · level not known</span>`}</td>
+              <td class="num">${d && d.take > 0.01 ? `<b>${d.take} yd</b>` : '<span class="muted">—</span>'}</td>
+              <td style="text-align:right"><button type="button" class="btn sm primary">Choose</button></td></tr>`; }).join('')}</tbody></table></div>` : ''}
+        <div style="margin-top:8px">
+          <button type="button" class="btn sm${reqs.length ? ' ghost' : ' primary'}" id="ybYard">${reqs.length ? 'Something not on the list' : 'Choose the product'}</button>
         </div>
-        ${reqs.length ? '<div class="small muted" style="margin-top:5px">The buttons are what Retail Yard has asked for.</div>' : ''}
       </div>
       <div style="border:1px solid var(--rule);border-radius:var(--r-sm);padding:10px 12px">
         <b>Debris hauling</b>
@@ -6926,7 +6936,8 @@ function openYardTruckBooking(truckId, time, iso, span){
       </div>
       <button type="button" class="btn" id="ybNew" style="${big}"><b>New order</b><br><span class="small muted">A customer delivery on this truck at this time.</span></button>
     </div>`, [{label:'Cancel', cls:'ghost', onClick:closeModal}]);
-  $$('#modal [data-ybreq]').forEach(b=>b.onclick = ()=>{ closeModal(); openPlaceConfirm(b.dataset.ybreq, truckId, time, iso, null, null, span); });
+  $$('#modal [data-ybreq]').forEach(b=>{ const go = ()=>{ closeModal(); openPlaceConfirm(b.dataset.ybreq, truckId, time, iso, null, null, span); };
+    b.onclick = go; b.onkeydown = e=>{ if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } }; });
   $$('#modal [data-ybback]').forEach(b=>b.onclick = ()=>{ closeModal(); openPlaceConfirm(null, truckId, time, iso, null, b.dataset.ybback, span); });
   $('#ybYard').onclick = ()=>{ closeModal();
     editOrder(null, {schedDate:iso, pinTruck:truckId, slotTime:time, slotSpan:span, kind:'yard-haul', forceDepot:'home', destDepot: DB.settings.retailDepot || 'reload'}); };
