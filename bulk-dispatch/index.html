@@ -473,6 +473,12 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
    ============================================================ */
 .empty{color:var(--ink-muted);font-size:12.5px;padding:18px;text-align:center;
   border:1px dashed #cfcfc8;border-radius:var(--r-sm);background:var(--surface-2)}
+.drvstrip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.drvstrip .lbl{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#6b6b6b);margin-right:2px}
+.drvstrip .drv{display:inline-flex;gap:7px;align-items:center;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--surface,#fff);padding:5px 9px;font:inherit;font-size:12.5px;cursor:pointer;color:inherit}
+.drvstrip .drv:hover{border-color:var(--brand)}
+.drvstrip .drv.clash{border-color:var(--crit)}
+.drvstrip .seg{padding-left:7px}
 .warnbox{border:1px solid rgba(237,161,0,.5);border-left:4px solid var(--s4);
   background:rgba(237,161,0,.08);color:#6d4b00;
   border-radius:var(--r-sm);padding:11px 13px;font-size:12.5px;display:grid;gap:4px}
@@ -734,16 +740,12 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
         <span class="muted small" id="sLabel"></span>
       </div>
       <div class="row">
-        <span class="modepill" id="bookModePill">
-          <button id="modeBook" aria-pressed="true">Book</button>
-          <button id="modeAvail" aria-pressed="false">Edit availability</button>
-        </span>
-        <button class="btn" id="sCopyWeek" title="Copy this weekday's availability from last week">Copy last week</button>
         <button class="btn" id="sManifest" title="Printable sheet per truck">Print manifests</button>
         <button class="btn" id="sExport" title="Download this day as CSV">Export CSV</button>
         <button class="btn primary" id="sCheck">Check the day</button>
       </div>
     </div>
+    <div id="sDrivers"></div>
     <div id="sIssues" class="grid" style="margin-bottom:12px"></div>
     <div class="sgrid" id="sGrid"></div>
     <details class="help" id="activityPanel" style="margin-top:12px">
@@ -754,7 +756,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
       <div id="activityList" class="grid" style="gap:0"></div>
     </details>
     <div class="row small muted" style="margin-top:9px;gap:16px" id="sHint">
-      <span>Click an open slot to book it. Switch to <b>Edit availability</b> to black out slots the truck can't take — click, or drag down a column for a range.</span>
+      <span>Click an open slot to book it, or drag down a column to book a run of slots.</span>
     </div>
   </section>
 
@@ -2436,9 +2438,29 @@ function driversOn(iso){ return activeDrivers().filter(d=>driverWorking(iso, d))
 /* Kevin's own pick for a truck on a date, if he made one. Keyed date|truck so a
  * choice never leaks into the next day. */
 function dayDriverKey(iso, truckId){ return `${iso}|${truckId}`; }
+/** A truck's day split between drivers by time: [{d:driverId, from:'08:00', to:'12:00'}], earliest first. null when it is not split. */
+function truckShifts(iso, truckId){
+  const v = (DB.dayDrivers||{})[dayDriverKey(iso, truckId)];
+  if(!Array.isArray(v)) return null;
+  const out = v.filter(x=>x && x.d && byId(DB.drivers, x.d)).map(x=>({d:x.d, from:x.from||'00:00', to:x.to||'23:59'}))
+    .sort((a,b)=>a.from.localeCompare(b.from));
+  return out.length ? out : null;
+}
+function shiftAt(shifts, time){
+  if(!time) return shifts[0];
+  return shifts.find(x=>x.from <= time && time < x.to) || null;
+}
+/** The time of day a job starts, for working out who is in the truck then. */
+function jobTime(o){
+  if(!o) return '';
+  if(o.slotTime) return o.slotTime;
+  if(o.waveDate){ try{ return min2hm24(windowBounds(orderWindow(o)).start); }catch(e){} }
+  return '';
+}
+function min2hm24(m){ return String(Math.floor(m/60)).padStart(2,'0') + ':' + String(m%60).padStart(2,'0'); }
 function dayDriverId(iso, truckId){
   const id = (DB.dayDrivers||{})[dayDriverKey(iso, truckId)];
-  if(!id) return null;
+  if(!id || Array.isArray(id)) return null;
   const d = byId(DB.drivers, id);
   return (d && (driverWorking(iso, d) || d.loaner)) ? id : null;   // a day off beats a stale pick; a loaner works whenever picked
 }
@@ -2448,7 +2470,7 @@ function setDayDriver(iso, truckId, driverId){
   if(driverId) DB.dayDrivers[k] = driverId; else delete DB.dayDrivers[k];
 }
 
-function assignDrivers(iso){
+function assignDrivers(iso, time){
   const pool = driversOn(iso)
     .slice()
     .sort((a,b)=> (a.truckIds||[]).length - (b.truckIds||[]).length ||
@@ -2459,7 +2481,17 @@ function assignDrivers(iso){
 
   // Pass 0: Kevin said who is in this truck today. That stands, and the
   // automatic assignment fills in around it.
+  const split = new Set();
+  for(const t of trucks){                      // a truck shared through the day: whoever has it at that time
+    const sh = truckShifts(iso, t.id);
+    if(!sh) continue;
+    split.add(t.id);
+    const now = shiftAt(sh, time);
+    if(now) byTruck[t.id] = now.d;
+    sh.forEach(x=>used.add(x.d));              // somebody placed by hand is not handed another truck automatically
+  }
   for(const t of trucks){
+    if(split.has(t.id)) continue;
     const id = dayDriverId(iso, t.id);
     if(id && !used.has(id)){ byTruck[t.id] = id; used.add(id); }
   }
@@ -2467,20 +2499,20 @@ function assignDrivers(iso){
   for(const d of pool){
     const ids = (d.truckIds||[]).filter(id=>trucks.some(t=>t.id===id));
     if(used.has(d.id)) continue;
-    if(ids.length === 1 && !byTruck[ids[0]]){ byTruck[ids[0]] = d.id; used.add(d.id); }
+    if(ids.length === 1 && !byTruck[ids[0]] && !split.has(ids[0])){ byTruck[ids[0]] = d.id; used.add(d.id); }
   }
   // Pass 2: everyone else onto the biggest uncovered truck they can drive.
   for(const d of pool){
     if(used.has(d.id)) continue;
     const open = (d.truckIds||[])
-      .filter(id=>!byTruck[id] && trucks.some(t=>t.id===id))
+      .filter(id=>!byTruck[id] && !split.has(id) && trucks.some(t=>t.id===id))
       .sort((a,b)=>truckTotalYards(truckById(b)) - truckTotalYards(truckById(a)));
     if(open.length){ byTruck[open[0]] = d.id; used.add(d.id); }
   }
   return byTruck;
 }
-function driverFor(iso, truckId){
-  const a = assignDrivers(iso);
+function driverFor(iso, truckId, time){
+  const a = assignDrivers(iso, time);
   return a[truckId] ? byId(DB.drivers, a[truckId]) : null;
 }
 
@@ -2491,11 +2523,11 @@ function driverFor(iso, truckId){
 function loadDriver(o){
   if(!o) return null;
   if(o.driverId){ const d = byId(DB.drivers, o.driverId); if(d) return d; }
-  return o.schedDate && o.truckId ? driverFor(o.schedDate, o.truckId) : null;
+  return o.schedDate && o.truckId ? driverFor(o.schedDate, o.truckId, jobTime(o)) : null;
 }
 function loadDriverIsOverride(o){
   if(!o || !o.driverId) return false;
-  const day = o.schedDate && o.truckId ? driverFor(o.schedDate, o.truckId) : null;
+  const day = o.schedDate && o.truckId ? driverFor(o.schedDate, o.truckId, jobTime(o)) : null;
   return !day || day.id !== o.driverId;
 }
 /** Loads on this truck that day carrying a driver of their own. */
@@ -2512,7 +2544,7 @@ function driverChoices(iso, truckId){
 function orderNoDriver(o){
   if(!o || !o.schedDate || !o.pinTruck || o.status === 'cancelled' || o.status === 'delivered') return false;
   if(o.driverId && byId(DB.drivers, o.driverId)) return false;
-  return !driverFor(o.schedDate, o.pinTruck);
+  return !driverFor(o.schedDate, o.pinTruck, jobTime(o));
 }
 function noDriverOrders(fromISO){
   return (DB.orders||[]).filter(o=>orderNoDriver(o) && o.schedDate >= fromISO)
@@ -4336,6 +4368,12 @@ function hexRgba(hex, a){
   const n = parseInt(h.length===3 ? h.split('').map(c=>c+c).join('') : h, 16);
   return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
 }
+/** Trucks in the order the calendar shows them: 98, 85, 65, 128, 29, then anything else. */
+function boardTrucks(){
+  const want = String(DB.settings.truckOrder || 't98,t85,t65,t128,t29').split(',').map(x=>x.trim());
+  const pos = t=>{ const i = want.indexOf(t.id); return i < 0 ? 999 : i; };
+  return activeTrucks().map((t,i)=>({t,i})).sort((a,b)=>pos(a.t) - pos(b.t) || a.i - b.i).map(x=>x.t);
+}
 function truckTint(t){ return t.color || truckColor(truckIndex(t.id)); }
 
 function gridBounds(){
@@ -4352,6 +4390,8 @@ function renderSchedule(){
   $('#schedDate').value = iso;
   syncViewButtons();
   $('#sLabel').textContent = periodLabel();
+  { const ds = $('#sDrivers'); if(ds){ ds.innerHTML = UI.view === 'week' || UI.view === 'month' ? '' : driverStripHtml(iso);
+      $$('#sDrivers [data-drvday]').forEach(b=>b.onclick = ()=>openDriverDay(iso, b.dataset.drvday)); } }
   if(UI.view === 'week'){
     $('#sGrid').classList.toggle('editing', UI.gridMode==='avail');
     renderWeekView(); renderReqQueue(); renderScheduleIssues(null, iso); return;
@@ -4360,7 +4400,7 @@ function renderSchedule(){
     renderMonthView(); renderReqQueue(); renderScheduleIssues(null, iso); return;
   }
   const plan = DB.plans[iso];
-  const trucks = activeTrucks();
+  const trucks = boardTrucks();
   const grid = $('#sGrid');
   grid.classList.toggle('editing', UI.gridMode==='avail');
 
@@ -4386,11 +4426,13 @@ function renderSchedule(){
     const drv = driverFor(iso, t.id);
     html += `<div class="hd" style="grid-column:${i+2};grid-row:1;box-shadow:inset 0 3px 0 ${c}">
       <div class="tn"><i class="swatch" style="background:${c}"></i>${esc(t.name)}
-        ${drv? `<span class="muted" style="font-weight:400">· ${esc(drv.name)}</span>`
-             : `<span class="nodriver" style="font-weight:400">· no driver</span>`}
+        ${(()=>{ const sh = truckShifts(iso, t.id);
+            if(sh) return `<span class="muted" style="font-weight:400">· ${sh.map(x=>`${esc(byId(DB.drivers,x.d).name)} ${shiftSpan(x)}`).join(', then ')}</span>`;
+            return drv? `<span class="muted" style="font-weight:400">· ${esc(drv.name)}</span>`
+             : `<span class="nodriver" style="font-weight:400">· no driver</span>`; })()}
         <button class="icon-btn" data-daydriver="${esc(t.id)}"
           title="Who is in this truck today">&#9662;</button>${
-        dayDriverId(iso, t.id)? '<span class="chip" title="set by hand for this day">set</span>' : ''}</div>
+        (dayDriverId(iso, t.id) || truckShifts(iso, t.id))? '<span class="chip" title="set by hand for this day">set</span>' : ''}</div>
       <div class="meta">
         <span>${esc(boxSummary(t))}</span>
         <span>${isWindowTruck(t) ? 'AM / PM waves' : num(t.slotMinutes,60)+'-min slots'}</span>
@@ -4922,7 +4964,7 @@ function renderReqQueue(){
   const backMin = !placingBack && (UI.qOpen.back === undefined ? backQuiet : !UI.qOpen.back);
   const outSum = `${open.length ? open.length + ' open request' + (open.length>1?'s':'') : 'no open requests'} · ${loads.length} load${loads.length===1?'':'s'} scheduled`;
   const backSum = (piles.length ? piles.map(pl=>`${pl.name} ${uTxt(pl.onHand)}${pl.alert ? (pl.onHand > pl.alert ? ' — over the ' : ' — under the ') + uTxt(pl.alert) + ' alert level' : ''}`).join(' · ')
-      : (DB.pilesError ? 'pile couldn’t be read' : 'checking Retail Yard…')) + ` · ${backLogN} haul${backLogN===1?'':'s'} back scheduled`;
+      : (DB.pilesError ? 'pile couldn’t be read' : 'checking Retail Yard…'));
   box.innerHTML = `<section class="qsec out${outMin ? ' min' : ''}">
     <div class="qtitle" data-qtoggle="out" role="button" tabindex="0" aria-expanded="${!outMin}" title="${outMin ? 'Show' : 'Hide'} this section">
       <span class="qchev">${outMin ? '▸' : '▾'}</span><b>Product requests</b><span class="dir">→ going out to Retail Yard</span>
@@ -5013,8 +5055,7 @@ function renderReqQueue(){
           ${over ? `<div class="pilenote"><span class="chip late">Needs hauling</span> The pile is over its alert level${
               booked ? ' even after what is booked' : ''} — schedule a haul to bring it back to ${esc(depotPoints().home.name)}.</div>` : ''}
           ${DB.backError ? `<div class="small" style="color:var(--crit)">Retail Yard not updated — ${esc(DB.backError)}</div>` : ''}
-          <div><button class="btn sm${on ? '' : (over ? ' primary' : '')}" data-pileback="pile:${esc(pl.id)}">${on ? 'Cancel' : 'Schedule a haul back'}</button>
-            <button class="btn sm" data-extnew="${esc(pl.id)}" title="A hauler that is not one of our trucks">Outside hauler…</button></div>
+          <div><button class="btn sm primary" data-rechaul="${esc(pl.id)}" title="Take what was hauled off the pile">Record a haul</button></div>
         </div>
         ${(()=>{ const up = debrisDuty().filter(d=>!d.done && d.date >= todayISO()).sort((a,b)=>a.date.localeCompare(b.date));
           if(!up.length) return '';
@@ -5022,25 +5063,7 @@ function renderReqQueue(){
           return `<div class="qhead qhead2"><b>Trucks on debris</b><span class="muted small">${Object.entries(byT).map(([tid, ds])=>
             `${esc((truckById(tid)||{}).name||'truck')}: ${ds.length > 4 ? esc(prettyDate(ds[0])) + ' – ' + esc(prettyDate(ds[ds.length-1])) + ` (${ds.length} days)` : ds.map(x=>esc(prettyDate(x))).join(', ')}`).join(' · ')}
             · the pile goes down when the loads are recorded</span></div>`; })()}
-        <div class="qhead qhead2"><b>Hauls back scheduled</b>
-          <span class="muted small">${log.rows.length ? `${log.rows.length} haul${log.rows.length>1?'s':''} · ${uTxt(log.rows.reduce((a,x)=>a+x.yards,0))} · pile after the last one: ${uTxt(log.end)}` : 'none booked'}</span></div>
-        ${log.rows.length || log.other > 0.01 ? `<div class="qwrap"><table>
-          <thead><tr><th>When</th><th>Truck</th><th>Trip</th><th class="num">Volume back</th><th class="num">Pile after this haul</th><th></th></tr></thead>
-          <tbody>${log.other > 0.01 ? `<tr><td class="muted" colspan="3">Booked in Retail Yard, not on this schedule</td>
-              <td class="num">${esc(uTxt(log.other))}</td><td class="num">${esc(uTxt(r1(pl.onHand - log.other)))}</td><td></td></tr>` : ''}
-          ${log.rows.map(x=>{ const stillOver = pl.alert > 0 && x.after > pl.alert;
-            const tail = `<td class="num">${esc(uTxt(x.yards))}</td>
-              <td class="num"><b>${esc(uTxt(x.after))}</b>${stillOver ? ' <span class="chip late">over alert</span>' : (pl.alert > 0 ? ' <span class="chip ok">under alert</span>' : '')}</td>`;
-            const when = `<td>${x.date ? esc(prettyDate(x.date)) : '<span class="muted">no date</span>'}${x.time ? ` <span class="muted">· ${esc(min2hm(hm2min(x.time)))}</span>` : ''}${
-              x.ext && x.date && x.date < todayISO() ? ' <span class="chip late">past due</span>' : ''}</td>`;
-            if(x.ext) return `<tr style="cursor:default">${when}
-              <td><span class="chip kind">outside hauler</span> ${esc(x.truck)}</td><td>${esc(x.note || 'outside haul')}</td>${tail}
-              <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-extdone="${esc(x.extId)}">Mark hauled</button>
-                <button class="btn sm ghost" data-extcancel="${esc(x.extId)}">Cancel</button></td></tr>`;
-            return `<tr data-load="${esc(x.orderId)}" data-loadday="${esc(x.date)}" tabindex="0" title="Click to open this load">${when}
-              <td>${esc(x.truck)}</td>
-              <td>${x.withLoad ? `return leg of the ${esc(x.withLoad)} delivery` : 'haul back only'}</td>${tail}<td></td>
-            </tr>`; }).join('')}</tbody></table></div>` : ''}`;
+`;
     }).join('')}
     ${otherBack.length ? `<div class="qhead qhead2"><b>Other hauls back</b><span class="muted small">not off the Ground Debris pile</span></div>
       <div class="qwrap"><table><thead><tr><th>When</th><th>Truck</th><th>What</th><th class="num">Volume back</th><th>Status</th></tr></thead>
@@ -5062,6 +5085,7 @@ function renderReqQueue(){
   const stop = $('#qPlaceStop'); if(stop) stop.onclick = ()=>{ UI.placeReq = null; UI.placeBack = null; renderReqQueue(); };
   $$('#sQueue [data-reqdel]').forEach(el=>{ el.onclick = e=>{ e.stopPropagation(); deleteRequestAsk(el.dataset.reqdel); }; });
   $$('#sQueue [data-extnew]').forEach(el=>{ el.onclick = ()=>openExtHaul(el.dataset.extnew); });
+  $$('#sQueue [data-rechaul]').forEach(el=>{ el.onclick = ()=>openRecordHaul(el.dataset.rechaul); });
   $$('#sQueue [data-extdone]').forEach(el=>{ el.onclick = ()=>extHaulFinish(el.dataset.extdone, 'done'); });
   $$('#sQueue [data-extcancel]').forEach(el=>{ el.onclick = ()=>extHaulFinish(el.dataset.extcancel, 'cancelled'); });
   $$('#sQueue [data-qtoggle]').forEach(el=>{
@@ -5500,6 +5524,74 @@ function openDutyLoads(id){
   $('#dlLoads').oninput = upd; $('#dlTotalU').oninput = upd; $('#dlLoads').focus();
 }
 
+/* --------------------------------------------- record a debris haul that has happened
+ * Internal: which truck, how many loads, the total. External: the company and the total.
+ * Either way it comes straight off the pile at Retail Yard. */
+function debrisLog(){ return (DB.settings.debrisLog = DB.settings.debrisLog || []); }
+function openRecordHaul(pileId){
+  const pl = debrisPiles().find(p=>p.id === pileId) || groundPiles()[0];
+  if(!pl){ toast('The Ground Debris pile has not been read from Retail Yard yet'); return; }
+  if(!BackSync.on()){ toast('Turn on “send updates to Retail Yard” in Settings to record debris hauls', 6000); return; }
+  const trucks = boardTrucks();
+  openModal(`Record a haul — ${esc(pl.name)}`, `
+    <div class="modepill" id="rhKind" style="margin-bottom:12px">
+      <button type="button" data-k="internal" aria-pressed="true">Internal — our truck</button>
+      <button type="button" data-k="external" aria-pressed="false">External — outside company</button></div>
+    <div id="rhInt">
+      <div class="two">
+        <label class="field">Truck<select id="rhTruck">${trucks.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>
+        <label class="field">Number of loads<input type="number" inputmode="numeric" id="rhLoads" min="1" step="1"></label>
+      </div></div>
+    <div id="rhExt" hidden>
+      <label class="field">Company<input type="text" id="rhWho" value="${esc(DB.settings.lastExtHauler||'')}" maxlength="60"></label></div>
+    <div class="two" style="margin-top:8px">
+      <label class="field">Total volume hauled (units)<input type="number" inputmode="decimal" id="rhUnits" min="0.25" step="0.25"></label>
+      <label class="field">Date<input type="date" id="rhDate" value="${todayISO()}" max="${todayISO()}"></label>
+    </div>
+    <div class="small muted" id="rhNote" style="margin-top:6px">One unit is ${unitYd()} yd. ${esc(pl.name)} is at ${esc(uTxt(pl.onHand))}.</div>
+    <div class="small" id="rhHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
+    {label:'Cancel', cls:'ghost', onClick:closeModal},
+    {label:'Record', cls:'primary', onClick: async m=>{
+      const hint = $('#rhHint'), ext = $('#rhKind [aria-pressed="true"]').dataset.k === 'external';
+      const units = num($('#rhUnits').value, 0), date = $('#rhDate').value, yards = r1(u2yd(units));
+      const t = truckById($('#rhTruck').value), loads = ext ? 1 : Math.round(num($('#rhLoads').value, 0)), who = $('#rhWho').value.trim();
+      if(ext && !who){ hint.textContent = 'Enter the company.'; return; }
+      if(!ext && !t){ hint.textContent = 'Choose the truck.'; return; }
+      if(!ext && !(loads > 0)){ hint.textContent = 'Enter the number of loads.'; return; }
+      if(!(units > 0)){ hint.textContent = 'Enter the total volume hauled.'; return; }
+      if(!date || date > todayISO()){ hint.textContent = 'Pick the day it was hauled — today or earlier.'; return; }
+      if(yards > 3000 || loads > 60){ hint.textContent = 'That is more than gets hauled in a day — check the numbers.'; return; }
+      const perLoad = Math.round(units / loads * 100) / 100;
+      const btn = m.querySelector('footer .btn.primary'); btn.disabled = true;
+      let row = null;
+      try{
+        row = await BackSync._send('POST', '', {kind:'removal', bin_id:pl.id, qty_yd:yards, hauler:String(ext ? who : t.name).slice(0,60), loads,
+          happened_on:date, status:'scheduled', notes: ext ? 'Outside hauler (Bulk Dispatch)' : `Hauled by ${t.name} (Bulk Dispatch) — ${loads} load${loads>1?'s':''}, about ${perLoad} unit${perLoad===1?'':'s'} a load`});
+        if(!row || !row.id) throw new Error('Retail Yard did not confirm it');
+        await BackSync._send('PATCH', `?id=eq.${encodeURIComponent(row.id)}&status=eq.scheduled`, {status:'done'});
+      }catch(e){
+        if(row && row.id){ try{ await BackSync._send('PATCH', `?id=eq.${encodeURIComponent(row.id)}&status=eq.scheduled`, {status:'cancelled'}); }catch(_){} }
+        hint.textContent = 'Not recorded — ' + e.message; btn.disabled = false; return;
+      }
+      const log = debrisLog();
+      log.push({id:uid(), date, kind: ext ? 'external' : 'internal', truckId: ext ? null : t.id, company: ext ? who : '', loads, yards, perLoad, eventId:String(row.id), at:new Date().toISOString()});
+      if(log.length > 300) log.splice(0, log.length - 300);
+      if(ext){ DB.settings.lastExtHauler = who;
+        extHauls().push({id:uid(), pileId:pl.id, hauler:who, date, time:'', yards, note:'', eventId:String(row.id), done:true}); }        // shows, done, in the Outside haulers column
+      else { const d = debrisDuty().find(x=>x.truckId === t.id && x.date === date && !x.done);                                   // that truck's debris day is now recorded
+        if(d) Object.assign(d, {done:true, loads, yards, perLoad, eventId:String(row.id)}); }
+      Store.save(); closeModal(); renderSchedule(); try{ renderConfirm(); }catch(e){} Piles.refresh();
+      toast(`Recorded: ${ext ? who : t.name} hauled ${uTxt(yards)} of ${pl.name}${ext ? '' : ` in ${loads} load${loads>1?'s':''}`}`, 5000);
+    }}
+  ]);
+  const upd = ()=>{ const u = num($('#rhUnits').value, 0), l = num($('#rhLoads').value, 0), ext = !$('#rhExt').hidden;
+    $('#rhNote').textContent = `One unit is ${unitYd()} yd. ${pl.name} is at ${uTxt(pl.onHand)}.` + (u > 0 ? ` This takes off ${uTxt(u2yd(u))} (${r1(u2yd(u))} yd)` + (!ext && l > 0 ? `, about ${Math.round(u/l*100)/100} units a load.` : '.') : ''); };
+  $$('#rhKind button').forEach(b=>b.onclick = ()=>{
+    $$('#rhKind button').forEach(x=>x.setAttribute('aria-pressed', String(x === b)));
+    $('#rhInt').hidden = b.dataset.k !== 'internal'; $('#rhExt').hidden = b.dataset.k !== 'external'; upd(); });
+  $('#rhUnits').oninput = upd; $('#rhLoads').oninput = upd;
+}
+
 /* --------------------------------------------- outside haulers: a customer delivery */
 function openOutsideChooser(iso){
   openModal('Outside hauler — what are they doing?', `
@@ -5683,7 +5775,7 @@ function driverOfJob(o){
   let tid = o.pinTruck;
   if(!tid){ const plan = DB.plans && DB.plans[o.schedDate];
     if(plan) (plan.trucks||[]).forEach(pt=>(pt.trips||[]).forEach(tr=>(tr.stops||[]).forEach(st=>{ if(st.orderId === o.id) tid = pt.truckId; }))); }
-  const d = tid ? driverFor(o.schedDate, tid) : null;
+  const d = tid ? driverFor(o.schedDate, tid, jobTime(o)) : null;
   return d ? d.name : '';
 }
 function closeoutItems(withToday){
@@ -5708,7 +5800,7 @@ function closeoutItems(withToday){
     if(d.done || !past(d.date)) return;
     const jobs = dutyJobs(d).length;
     out.push({type:'duty', id:d.id, date:d.date, when:`${min2hm(hm2min(d.start))}–${min2hm(hm2min(d.end))}`, sort:d.date + ' ' + d.start + ' z',
-      truck:(truckById(d.truckId)||{}).name || 'truck', driver:(driverFor(d.date, d.truckId)||{}).name || '', kind:'Debris duty', chip:'duty',
+      truck:(truckById(d.truckId)||{}).name || 'truck', driver:(driverFor(d.date, d.truckId, d.start)||{}).name || '', kind:'Debris duty', chip:'duty',
       what:'Debris backhaul from Retail Yard' + (jobs ? ` · ${jobs} other haul${jobs>1?'s':''} that day` : ''), load:'loads to enter', back:null});
   });
   extOpen().forEach(x=>{
@@ -5956,6 +6048,120 @@ document.addEventListener('keydown', e=>{
   if(e.key === 'Escape' && (UI.placeReq || UI.placeBack) && $('#scrim').hidden){ UI.placeReq = null; UI.placeBack = null; renderReqQueue(); }
 });
 
+function shiftSpan(x){ return `${min2hm(hm2min(x.from))}–${min2hm(hm2min(x.to))}`; }
+/** Where one driver is through a day: [{truckId, from, to, whole, load}] in time order. */
+function driverSegments(iso, driverId){
+  const out = [], whole = assignDrivers(iso);
+  activeTrucks().forEach(t=>{
+    const sh = truckShifts(iso, t.id);
+    if(sh) sh.filter(x=>x.d === driverId).forEach(x=>out.push({truckId:t.id, from:x.from, to:x.to}));
+    else if(whole[t.id] === driverId) out.push({truckId:t.id, from:'', to:'', whole:true});
+  });
+  (DB.orders||[]).forEach(o=>{                 // a single load with this person named on it, on a truck that is not theirs
+    if(o.schedDate !== iso || o.driverId !== driverId || o.status === 'cancelled') return;
+    const tid = o.pinTruck || o.truckId; if(!tid || out.some(s=>s.truckId === tid && (s.whole || (s.from <= jobTime(o) && jobTime(o) < s.to)))) return;
+    out.push({truckId:tid, from:jobTime(o), to:'', load:o.id});
+  });
+  return out.sort((a,b)=>(a.from||'00:00').localeCompare(b.from||'00:00'));
+}
+function driverClashes(segs){
+  const timed = segs.filter(s=>!s.load), bad = [];
+  for(let i=0;i<timed.length;i++) for(let j=i+1;j<timed.length;j++){
+    const a = timed[i], b = timed[j];
+    if(a.truckId === b.truckId) continue;
+    if((a.from||'00:00') < (b.to||'23:59') && (b.from||'00:00') < (a.to||'23:59')) bad.push([a,b]);
+  }
+  return bad;
+}
+/** One line per driver above the schedule: which truck, when. Click a name to move them. */
+function driverStripHtml(iso){
+  const rows = activeDrivers().map(d=>({d, segs:driverSegments(iso, d.id), day:driverDay(iso, d)}))
+    .filter(r=>r.segs.length || (!r.day.off && !r.d.loaner));
+  if(!rows.length) return '';
+  const tn = id=>esc((truckById(id)||{}).name || 'truck');
+  return `<div class="drvstrip"><b class="lbl">Drivers</b>${rows.map(r=>{
+    const clash = driverClashes(r.segs).length;
+    const txt = r.segs.length ? r.segs.map(s=>`<span class="seg" style="box-shadow:inset 3px 0 0 ${truckTint(truckById(s.truckId)||{})}">${tn(s.truckId)}${
+        s.whole ? '' : (s.load ? ` <span class="muted">one load ${s.from ? min2hm(hm2min(s.from)) : ''}</span>` : ` <span class="muted">${shiftSpan(s)}</span>`)}</span>`).join('<span class="muted">→</span>')
+      : '<span class="muted">not on a truck</span>';
+    return `<button type="button" class="drv${clash ? ' clash' : ''}" data-drvday="${esc(r.d.id)}" title="Set which trucks ${esc(r.d.name)} is in, and when"><b>${esc(r.d.name)}</b>${txt}${clash ? '<span class="nodriver">two trucks at once</span>' : ''}</button>`;
+  }).join('')}</div>`;
+}
+/** One driver's day: a line for each truck they are in, with the hours. */
+function openDriverDay(iso, driverId){
+  const d = byId(DB.drivers, driverId); if(!d) return;
+  const gs = DB.settings.gridStart || '08:00', ge = DB.settings.gridEnd || '17:00';
+  let rows = driverSegments(iso, driverId).filter(s=>!s.load).map(s=>({truckId:s.truckId, from:s.from || gs, to:s.to || ge}));
+  if(!rows.length) rows = [{truckId:'', from:gs, to:ge}];
+  const trucks = activeTrucks();
+  const rowHtml = (r,i)=>`<div class="ddrow" style="display:flex;gap:8px;align-items:flex-end;margin-top:8px">
+      <label class="field" style="flex:1;min-width:150px">${i ? 'Then' : 'Truck'}<select data-f="truckId">
+        <option value="">— choose —</option>${trucks.map(t=>`<option value="${esc(t.id)}" ${t.id === r.truckId ? 'selected' : ''}>${esc(t.name)}${(d.truckIds||[]).includes(t.id) ? '' : ' — not qualified'}</option>`).join('')}</select></label>
+      <label class="field" style="width:118px">From<input type="time" data-f="from" value="${esc(r.from)}" step="900"></label>
+      <label class="field" style="width:118px">Until<input type="time" data-f="to" value="${esc(r.to)}" step="900"></label>
+      <button type="button" class="icon-btn" data-ddx="${i}" title="Remove this line" style="margin-bottom:6px">✕</button></div>`;
+  const read = ()=>$$('#modal .ddrow').map(el=>({truckId:el.querySelector('[data-f="truckId"]').value, from:el.querySelector('[data-f="from"]').value, to:el.querySelector('[data-f="to"]').value}));
+  const draw = ()=>{
+    $('#ddRows').innerHTML = rows.map(rowHtml).join('') || '<div class="small muted" style="margin-top:8px">Not on a truck this day.</div>';
+    $$('#modal [data-ddx]').forEach(b=>b.onclick = ()=>{ rows = read(); rows.splice(+b.dataset.ddx, 1); draw(); });
+  };
+  openModal(`${esc(d.name)} — ${esc(prettyDate(iso))}`, `
+    <div class="small muted">Which truck ${esc(d.name)} is in, and when. Add a line for each truck through the day.</div>
+    <div id="ddRows"></div>
+    <button type="button" class="btn sm ghost" id="ddAdd" style="margin-top:10px">+ Then another truck</button>
+    <div class="small" id="ddHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
+    {label:'Cancel', cls:'ghost', onClick:closeModal},
+    {label:'Save', cls:'primary', onClick:()=>{
+      rows = read().filter(r=>r.truckId || rows.length > 1);
+      const hint = $('#ddHint');
+      for(const r of rows){
+        if(!r.truckId){ hint.textContent = 'Choose the truck on every line, or remove the line.'; return; }
+        if(!r.from || !r.to || r.from >= r.to){ hint.textContent = 'Each line needs a start time before its end time.'; return; }
+      }
+      const srt = rows.slice().sort((a,b)=>a.from.localeCompare(b.from));
+      for(let i=1;i<srt.length;i++) if(srt[i].from < srt[i-1].to){ hint.textContent = `${d.name} can't be in two trucks at once — ${min2hm(hm2min(srt[i].from))} is before the line above ends.`; return; }
+      setDriverDayTrucks(iso, driverId, srt);
+      try{ runDay(iso); }catch(e){ console.warn(e); }
+      Store.save(); closeModal(); renderSchedule(); renderOrders();
+      toast(srt.length ? `${d.name}: ${srt.map(r=>`${(truckById(r.truckId)||{}).name} ${shiftSpan(r)}`).join(', then ')}` : `${d.name} is not on a truck ${prettyDate(iso)}`, 5000);
+    }}
+  ]);
+  draw();
+  $('#ddAdd').onclick = ()=>{ rows = read(); const last = rows[rows.length-1];
+    rows.push({truckId:'', from: last && last.to && last.to < ge ? last.to : gs, to: ge}); draw(); };
+}
+/** Write one driver's lines for a day. Whoever else was in those trucks keeps the hours this driver does not take. */
+function setDriverDayTrucks(iso, driverId, rows){
+  const gs = DB.settings.gridStart || '08:00', ge = DB.settings.gridEnd || '17:00';
+  const before = assignDrivers(iso);                                  // who had each truck, to keep them for the rest of its day
+  const touched = new Set(rows.map(r=>r.truckId));
+  DB.dayDrivers = DB.dayDrivers || {};
+  activeTrucks().forEach(t=>{
+    const k = dayDriverKey(iso, t.id), sh = truckShifts(iso, t.id);
+    let cur = sh ? sh.slice() : null;
+    if(!cur && touched.has(t.id) && before[t.id] && before[t.id] !== driverId) cur = [{d:before[t.id], from:gs, to:ge}];
+    if(!cur && !touched.has(t.id)){
+      if(DB.dayDrivers[k] === driverId) delete DB.dayDrivers[k];      // was theirs for the whole day by hand
+      return;
+    }
+    cur = (cur || []).filter(x=>x.d !== driverId);
+    rows.filter(r=>r.truckId === t.id).forEach(r=>{
+      const next = [];
+      cur.forEach(x=>{                                                 // carve this driver's hours out of anybody else's
+        if(x.to <= r.from || x.from >= r.to){ next.push(x); return; }
+        if(x.from < r.from) next.push({d:x.d, from:x.from, to:r.from});
+        if(x.to > r.to) next.push({d:x.d, from:r.to, to:x.to});
+      });
+      next.push({d:driverId, from:r.from, to:r.to});
+      cur = next;
+    });
+    cur.sort((a,b)=>a.from.localeCompare(b.from));
+    const mine = cur.some(x=>x.d === driverId), who = [...new Set(cur.map(x=>x.d))];
+    if(!cur.length) delete DB.dayDrivers[k];
+    else if(!mine && who.length === 1) DB.dayDrivers[k] = who[0];       // only one person left in it: theirs for the whole day again
+    else DB.dayDrivers[k] = cur;
+  });
+}
 function noDriverBanner(iso){
   const all = noDriverOrders(todayISO() < iso ? todayISO() : iso);
   if(!all.length) return '';
@@ -6065,7 +6271,7 @@ function wireGrid(){
       } else if(!isBlocked(iso, truckId, time)){
         openSlotBooking(truckId, time, iso);
       } else {
-        toast('That slot is blocked — switch to Edit availability to open it');
+        toast('That slot is blocked');
       }
     };
     // drag across a column to block or open a run of slots
@@ -6201,6 +6407,7 @@ function dayDriverDialog(iso, truckId){
   openModal(`${esc(t.name)} — ${esc(prettyDate(iso))}`, `
     <label class="field">Driver for the day
       <select id="ddPick">
+        ${truckShifts(iso, truckId) ? `<option value="__keep" selected>Shared through the day — ${esc(truckShifts(iso, truckId).map(x=>byId(DB.drivers,x.d).name+' '+shiftSpan(x)).join(', then '))}</option>` : ''}
         <option value="">Whoever the roster gives it${auto? ` — ${esc(auto.name)}` : ' — nobody today'}</option>
         ${choices.map(d=>`<option value="${esc(d.id)}" ${d.id===cur?'selected':''}>${esc(d.name)}</option>`).join('')}
       </select></label>
@@ -6213,9 +6420,11 @@ function dayDriverDialog(iso, truckId){
        <label class="check" style="margin-top:6px"><input type="checkbox" id="ddClear">
          Replace those with the day driver too</label></div>` : ''}
     <div class="small muted" style="margin-top:8px">A load's own driver wins over the day driver,
-      so you can keep one run on someone else without changing the rest.</div>`, [
+      so you can keep one run on someone else without changing the rest. To move one person between
+      trucks during the day, click their name in the Drivers row above the schedule.</div>`, [
     {label:'Save', cls:'primary', onClick:()=>{
       const pick = ($('#ddPick')||{}).value || null;
+      if(pick === '__keep'){ closeModal(); return; }
       setDayDriver(iso, truckId, pick);
       if(($('#ddClear')||{}).checked) own.forEach(o=>{ o.driverId = null; });
       runDay(iso); Store.save(); closeModal(); renderSchedule(); renderOrders();
@@ -6751,7 +6960,7 @@ function daySummary(iso){
 /* ------------------------------------------------------------- week view */
 function renderWeekView(){
   const grid = $('#sGrid');
-  const trucks = activeTrucks();
+  const trucks = boardTrucks();
   const days = weekDays(UI.date);
   if(!trucks.length){ grid.innerHTML = `<div class="empty">No active trucks.</div>`; return; }
 
@@ -6929,9 +7138,6 @@ function syncViewButtons(){
     if(b) b.setAttribute('aria-pressed', String(UI.view===v));
   });
   const dayOnly = UI.view === 'day';
-  ['sCopyWeek'].forEach(id=>{
-    const el = document.getElementById(id); if(el) el.style.display = dayOnly? '' : 'none';
-  });
   const mode = document.getElementById('bookModePill');
   if(mode) mode.style.display = UI.view === 'month' ? 'none' : '';
   const hint = document.getElementById('sHint');
@@ -10909,15 +11115,6 @@ function wire(){
     if(el) el.onclick = ()=>{ UI.view = v; syncViewButtons(); renderSchedule(); };
   });
   $('#sToday').onclick = ()=>{ UI.date = todayISO(); syncDay(); };
-  $('#modeBook').onclick = ()=>{ UI.gridMode='book';
-    $('#modeBook').setAttribute('aria-pressed','true'); $('#modeAvail').setAttribute('aria-pressed','false'); renderSchedule(); };
-  $('#modeAvail').onclick = ()=>{ UI.gridMode='avail';
-    $('#modeBook').setAttribute('aria-pressed','false'); $('#modeAvail').setAttribute('aria-pressed','true'); renderSchedule(); };
-  $('#sCopyWeek').onclick = ()=>{
-    copyAvailability(addDays(UI.date,-7), UI.date);
-    Store.save(); renderSchedule();
-    toast(`Availability copied from ${prettyDate(addDays(UI.date,-7))}`);
-  };
   $('#sManifest').onclick = ()=>{ if(buildManifests()) setTimeout(()=>window.print(), 60); };
   $('#sExport').onclick = exportCsv;
   $('#btnFetchTimes').onclick = fetchDriveTimes;
