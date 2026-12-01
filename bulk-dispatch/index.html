@@ -8138,14 +8138,18 @@ function proposeSplit(o, parts, fromISO){
   const taken = {};                       // iso|window -> yards already proposed
   const out = [];
   const pin = o.pinTruck ? truckById(o.pinTruck) : null;
+  if(o.wantIso) fromISO = o.wantIso;
   if(pin && !isWindowTruck(pin)){           // an hourly truck: each drop takes the next free time slot on that truck
     for(const yd of parts){
       let put = null;
+      if(!out.length && o.wantIso && o.wantTime && hourlyFree(o, pin, o.wantIso, yd).includes(o.wantTime)){     // the slot that was clicked goes to the first load
+        put = {iso:o.wantIso, time:o.wantTime, window:null, yards:yd, truckId:pin.id}; taken[o.wantIso + '|' + o.wantTime] = 1; }
       for(let d=0; d<30 && !put; d++){
         const iso = addDays(fromISO || todayISO(), d);
         if(o.earliest && iso < o.earliest) continue;
         if(closedDaySet().has(dowOf(iso))) continue;
-        const free = hourlyFree(o, pin, iso, yd).filter(tm=>!taken[iso + '|' + tm]);
+        const prev = out.filter(x=>x && x.iso).slice(-1)[0];          // later loads follow the earlier ones, never before them
+        const free = hourlyFree(o, pin, iso, yd).filter(tm=>!taken[iso + '|' + tm] && (!prev || iso > prev.iso || (iso === prev.iso && tm > prev.time)));
         if(free.length){ put = {iso, time:free[0], window:null, yards:yd, truckId:pin.id}; taken[iso + '|' + free[0]] = 1; }
       }
       out.push(put || {iso:null, time:null, window:null, yards:yd, truckId:pin.id});
@@ -8159,11 +8163,13 @@ function proposeSplit(o, parts, fromISO){
       const iso = addDays(fromISO || todayISO(), d);
       if(o.earliest && iso < o.earliest) continue;
       if(closedDaySet().has(dowOf(iso))) continue;
-      for(const w of ['am','pm']){
+      for(const w of (i === 0 && o.wantWin === 'pm' && iso === o.wantIso ? ['pm'] : ['am','pm'])){
         const key = iso + '|' + w;
         // one probe per window is honest; a second drop into a window we already
         // filled this round would need the plan re-solved with the first in place
         if(taken[key]) continue;
+        { const prev = out.filter(x=>x && x.iso).slice(-1)[0];
+          if(prev && (iso < prev.iso || (iso === prev.iso && !(prev.window === 'am' && w === 'pm')))) continue; }
         if((pin ? computeWaveRoom(iso, w, yd, pin.id, ro) : waveRoom(iso, w, yd, ro)).ok){ put = {iso, window:w, yards:yd, truckId: pin ? pin.id : null}; taken[key] = yd; break; }
       }
     }
@@ -8305,7 +8311,7 @@ function renderSplitPlan(m, box, probe, parts){
     ${fewer.length ? `<div class="tripopts"><b>Fewer trips on another truck:</b>
       ${fewer.slice(0,4).map(x=>`<button type="button" class="btn sm" data-usetruck="${esc(x.t.id)}" title="Split the order by what ${esc(x.t.name)} carries">
         ${esc(x.t.name)} — ${x.trips} trip${x.trips===1?'':'s'} <span class="muted">(${x.cap} yd a load${x.trips > 1 ? ': ' + x.parts.map(y=>y).join(' + ') : ''})</span></button>`).join('')}</div>` : ''}
-    ${pinT ? `<div class="small" style="margin:6px 0 0"><a href="#" id="splitUnpin">Use the delivery trucks instead of ${esc(pinT.name)}</a></div>` : ''}
+    ${pinT && !box.dataset.off ? `<div class="small" style="margin:6px 0 0"><a href="#" id="splitUnpin">Use the delivery trucks instead of ${esc(pinT.name)}</a></div>` : ''}
     <div class="small muted" style="margin:7px 0 6px">Each drop is its own delivery and can land on
       its own day — change any of them here. ${placed < plan.length
         ? `<b style="color:#8a6100">${plan.length - placed} still need a day.</b>` : ''}</div>
@@ -8329,7 +8335,25 @@ function renderSplitPlan(m, box, probe, parts){
     </div>`;
 
   /* choosing a truck re-splits the order by what that truck carries */
+  const offMode = !!box.dataset.off;
   const setPin = (tid)=>{ const pe = m.querySelector('[name="pinTruck"]'); if(!pe) return;
+    if(offMode && tid){                                  // started from a calendar slot: move the booking to the other truck on the same day
+      const nt = truckById(tid), iso = val(m,'schedDate'), st = m.querySelector('[name="slotTime"]'), w = m.querySelector('[name="window"]');
+      const was = val(m,'slotTime'), wasWin = val(m,'window');
+      if(!isWindowTruck(nt)){
+        const free = hourlyFree(probe, nt, iso, 0);
+        if(!free.length){ toast(`${nt.name} has no free slot ${prettyDate(iso)}`, 4500); return; }
+        const want = was || min2hm24(windowBounds(wasWin === 'pm' ? 'pm' : 'am').start);
+        st.value = free.includes(want) ? want : (free.find(tm=>tm >= want) || free[0]);
+        if(w) w.value = 'any';
+      } else {
+        if(w) w.value = ['am','pm'].includes(wasWin) ? wasWin : (was && hm2min(was) >= windowBounds('pm').start ? 'pm' : 'am');
+        st.value = '';
+      }
+      const fw = m.querySelector('#fixedWhen'), ft2 = m.querySelector('#fixedTruck');
+      if(ft2) ft2.textContent = nt.name;
+      if(fw) fw.textContent = st.value ? min2hm(hm2min(st.value)) : WINDOWS[w.value].label + ' wave';
+    }
     pe.value = tid; m.__splitPlan = null; m.__splitKey = null; m.__splitConfirmed = null; renderSlotPicker(m); if(m.__refreshPair) m.__refreshPair(); };
   $$('#schedPicker [data-usetruck]').forEach(b=>b.onclick = ()=>setPin(b.dataset.usetruck));
   { const un = box.querySelector('#splitUnpin'); if(un) un.onclick = e=>{ e.preventDefault(); setPin(''); }; }
@@ -8388,7 +8412,20 @@ function renderSplitPlan(m, box, probe, parts){
 }
 
 function renderSlotPicker(m){
-  { const off = m.querySelector('#schedPicker'); if(off && off.dataset.off) return; }      // truck and time already chosen
+  { const off = m.querySelector('#schedPicker');
+    if(off && off.dataset.off){
+      /* Started from a click on the calendar: the truck and time are already chosen, so there is nothing to pick —
+       * unless the job is more than that truck carries. Then the loads are shown, starting at the slot that was clicked. */
+      const pr = pickerProbe(m), hint = m.querySelector('#schedHint');
+      const pts = num(pr.yards,0) > 0 && pr.productId ? splitPlan(pr) : [];
+      if(pts.length > 1){
+        pr.wantIso = val(m,'schedDate') || null; pr.wantTime = val(m,'slotTime') || null;
+        pr.wantWin = ['am','pm'].includes(val(m,'window')) ? val(m,'window') : null;
+        off.hidden = false; if(hint) hint.hidden = false;
+        renderSplitPlan(m, off, pr, pts);
+      } else { off.hidden = true; off.innerHTML = ''; if(hint){ hint.hidden = true; hint.innerHTML = ''; } m.__splitPlan = null; m.__splitKey = null; m.__splitConfirmed = null; }
+      return;
+    } }
   const box = m.querySelector('#schedPicker'); if(!box) return;
   const probe = pickerProbe(m);
   const yd = num(probe.yards, 0);
