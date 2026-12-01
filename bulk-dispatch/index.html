@@ -294,6 +294,8 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .wload-head{display:flex;align-items:center;gap:7px;padding:5px 8px;font-size:10.5px;
   background:rgba(255,255,255,.65);border-bottom:1px solid var(--grid);flex-wrap:wrap}
 .wload-head b{text-transform:uppercase;letter-spacing:.04em;font-size:10px}
+.wload-head.dbl{background:#6b3fa0;color:#fff;border-bottom:0;font-size:11px}
+.wload-head.dbl b{font-size:11px;letter-spacing:.06em}
 .wstop{display:flex;align-items:flex-start;gap:7px;padding:5px 8px;cursor:pointer;
   border-top:1px solid rgba(22,24,26,.06)}
 .wstop:first-of-type{border-top:0}
@@ -4769,7 +4771,7 @@ function thenStrip(iso, truckId, orderId){
   if(!nx) return `<div class="wnext home" title="Last load of the day">Then → back to <b>${esc((dp.home||{}).name || 'the home yard')}</b> · done for the day</div>`;
   const d = dp[nx.depot] || dp.home, isReload = nx.depot === 'reload';
   const what = productShort(byId(DB.products, nx.productId)) || nx.productName || '';
-  return `<div class="wnext ${isReload ? 'reload' : 'home'}" title="Where the next load is loaded">Then → ${isReload ? 'reload at' : 'back to'} <b>${esc(d.name)}</b> for Load ${i+2}${what ? ' (' + esc(what) + ')' : ''} · leaves ${min2hm(nx.loadDoneMin != null ? nx.loadDoneMin : nx.startMin)}</div>`;
+  return `<div class="wnext ${isReload ? 'reload' : 'home'}" title="Where the next load is loaded">Then → ${isReload ? 'reload at' : 'back to'} <b>${esc(d.name)}</b> for the next load${what ? ' (' + esc(what) + ')' : ''} · leaves ${min2hm(nx.loadDoneMin != null ? nx.loadDoneMin : nx.startMin)}</div>`;
 }
 /** The week by driver: a row for each driver, a column for each day — which truck they are in and what they are doing. */
 function renderDriverWeek(){
@@ -4903,15 +4905,12 @@ function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
     const backMin = tr.endPos && depot && depot.lat != null ? tr.endMin + travel(tr.endPos, depot).min : null;
     const allDone = tr.stops.every(st=>(orderById(st.orderId)||{}).status === 'delivered');
     const behind = isToday && !allDone && tr.loadDoneMin < nowM && !tr.stops.some(st=>(orderById(st.orderId)||{}).status === 'delivered');
-    html += `<div class="wload" data-waveband="${esc(t.id)}|${esc(tr.windowId || bandOf(tr.startMin))}"
+    html += `<div class="wload${tr.stops.length > 1 ? ' isdbl' : ''}" data-waveband="${esc(t.id)}|${esc(tr.windowId || bandOf(tr.startMin))}"
                data-wavebandday="${esc(iso)}"
                style="grid-column:${col};grid-row:${r1row} / span ${span};
-               background:${hexRgba(c,.07)};box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}">
-      <div class="wload-head">
-        <b>Load ${loads.indexOf(tr)+1}</b>
-        <span>${esc(productShort(byId(DB.products, tr.productId)) || tr.productName)}</span>
-        <span class="muted" style="margin-left:auto">${tr.stops.length > 1 ? 'double load · ' : ''}${tr.yards} yd</span>
-      </div>
+               ${tr.stops.length > 1 ? `background:#f3eefa;box-shadow:inset 4px 0 0 #6b3fa0, inset 0 0 0 2px #6b3fa0`
+                                     : `background:${hexRgba(c,.07)};box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}`}">
+      ${tr.stops.length > 1 ? `<div class="wload-head dbl"><b>Double load</b><span>${tr.stops.length} stops on one trip</span><span style="margin-left:auto">${tr.yards} yd</span></div>` : ''}
       <div class="wload-times"><span>Leaves ${esc(tr.depotName)} <b>${min2hm(tr.loadDoneMin)}</b></span>
         <span class="muted">· ${tr.stops.length} stop${tr.stops.length>1?'s':''}${backMin != null ? ` · at ${esc(depot.name)} about ${min2hm(backMin)}` : ''}</span>
         ${behind ? '<span class="warnline" title="The plan has this load on the road already">· should have left</span>' : ''}</div>
@@ -8214,28 +8213,46 @@ function proposeSplit(o, parts, fromISO){
     }
     return out;
   }
+  /* Wave trucks: every drop rides on ONE truck — the one chosen, or the delivery truck the split was sized by —
+   * and they go out back to back: same window while there is room, then the afternoon, then the next day. */
+  const prodW = productOf(o), per = oneDropMax(o);
+  const one = pin || activeTrucks().filter(isWindowTruck)
+    .find(t=>Math.abs(Math.floor(effCapacity(t, prodW, {internal:isInternal(o)}).cap * 10 + 1e-6) / 10 - per) < 0.01) || null;
   for(let i=0;i<parts.length;i++){
     const yd = parts[i];
     let put = null;
+    const prev = out.filter(x=>x && x.iso).slice(-1)[0];
     for(let d=0; d<60 && !put; d++){
       const iso = addDays(fromISO || todayISO(), d);
       if(o.earliest && iso < o.earliest) continue;
       if(closedDaySet().has(dowOf(iso))) continue;
+      if(prev && iso < prev.iso) continue;
       for(const w of (i === 0 && o.wantWin === 'pm' && iso === o.wantIso ? ['pm'] : ['am','pm'])){
-        const key = iso + '|' + w;
-        // one probe per window is honest; a second drop into a window we already
-        // filled this round would need the plan re-solved with the first in place
-        if(taken[key]) continue;
-        { const prev = out.filter(x=>x && x.iso).slice(-1)[0];
-          if(prev && (iso < prev.iso || (iso === prev.iso && !(prev.window === 'am' && w === 'pm')))) continue; }
-        if((pin ? computeWaveRoom(iso, w, yd, pin.id, ro) : waveRoom(iso, w, yd, ro)).ok){ put = {iso, window:w, yards:yd, truckId: pin ? pin.id : null}; taken[key] = yd; break; }
+        if(prev && iso === prev.iso && prev.window === 'pm' && w === 'am') continue;      // never before the drop ahead of it
+        if(windowPassed(iso, w)) continue;
+        const cand = {iso, window:w, yards:yd, truckId: one ? one.id : null};
+        if(splitDropRoom(o, out, i, cand).ok){ put = cand; break; }
       }
     }
-    out.push(put || {iso:null, window:null, yards:yd});
+    out.push(put || {iso:null, window:null, yards:yd, truckId: one ? one.id : null});
   }
   return out;
 }
 
+/** Would drop i of a split fit in its window on its truck, with the earlier drops of the same job already riding there?
+ *  The earlier drops are put on the schedule for the length of the check only, then taken straight back off. */
+function splitDropRoom(o, plan, i, cand){
+  const p = cand || plan[i];
+  if(!p || !p.iso || !p.window) return {ok:false, why:'no day yet'};
+  const temp = plan.slice(0, i).filter(x=>x && x.iso && x.window && !x.time).map((x,k)=>({
+    id:'__split' + k, customer:'(earlier drop)', kind:'delivery', status:'scheduled', productId:o.productId, yards:x.yards,
+    address:o.address, zip:o.zip, lat:o.lat, lng:o.lng, schedDate:x.iso, waveDate:x.iso, windowId:x.window, window:x.window,
+    pinTruck:x.truckId || null, commit:'window', slotTime:null, slotSpan:1, bookedAt:new Date(2000,0,1+k).toISOString(), __temp:true}));
+  DB.orders.push(...temp);
+  try{ return computeWaveRoom(p.iso, p.window, p.yards, p.truckId || null, roomOpts(o)); }
+  catch(e){ return {ok:false, why:'could not be checked'}; }
+  finally{ DB.orders = DB.orders.filter(x=>!x.__temp); }
+}
 /** Free time slots on one hourly truck on one day for a drop of this size. */
 function hourlyFree(o, t, iso, yd){
   const now = new Date(), nowMin = now.getHours()*60 + now.getMinutes();
@@ -8357,7 +8374,7 @@ function renderSplitPlan(m, box, probe, parts){
   const fitChip = (p)=>{
     if(!p.iso) return '<span class="chip warn">nothing found</span>';
     if(hourlyPin) return p.time && hourlyFree(probe, pinT, p.iso, p.yards).includes(p.time) ? '<span class="chip ok">fits</span>' : '<span class="chip late">slot taken</span>';
-    const r = pinT ? computeWaveRoom(p.iso, p.window, p.yards, pinT.id, ro) : waveRoom(p.iso, p.window, p.yards, ro);
+    const r = splitDropRoom(probe, plan, plan.indexOf(p));
     return r.ok ? '<span class="chip ok">fits</span>' : `<span class="chip late">${esc(shortWhy(r.why))}</span>`; };
 
   box.innerHTML = `
@@ -8421,6 +8438,7 @@ function renderSplitPlan(m, box, probe, parts){
     const el = box.querySelector(`[data-sstate="${i}"]`);
     if(!el) return;
     el.innerHTML = fitChip(p);
+    plan.forEach((x,k)=>{ if(k > i){ const e2 = box.querySelector(`[data-sstate="${k}"]`); if(e2) e2.innerHTML = fitChip(x); } });
     const go = box.querySelector('#splitGo');
     if(go) go.disabled = !plan.some(x=>x.iso);
   };
