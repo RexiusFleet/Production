@@ -4499,12 +4499,9 @@ function renderSchedule(){
     const span = Math.max(1, Math.round(num(t.slotMinutes,60)/step));
     const blocked = blockedSlots(iso, t.id);
     if(!truckRunsOn(iso, t.id)){
-      const who = (DB.drivers||[]).filter(d=>d.active !== false && !d.loaner && (d.truckIds||[]).includes(t.id)).map(d=>d.name);
       html += `<div class="scell blocked" style="grid-column:${i+2};grid-row:2 / span ${ticks};
                  align-items:center;justify-content:center;text-align:center">
-        <div><b>No driver</b><div style="margin-top:4px;opacity:.8">${truckNoDriver(iso, t.id) ? 'set to no driver for this day — the ▾ beside the truck name puts someone back'
-          : who.length ? esc(who.join(' / ')) + ' not working'
-          : ((DB.drivers||[]).some(d=>d.active !== false && d.loaner && (d.truckIds||[]).includes(t.id)) ? 'nobody is on this truck today' : 'nobody is qualified on this truck')}</div>${(()=>{
+        <div><b>No driver</b>${(()=>{
             const stuck = (DB.orders||[]).filter(o=>o.schedDate === iso && o.pinTruck === t.id && orderNoDriver(o));
             return stuck.length ? `<div class="nodrv-list"><b>⚠ ${stuck.length} booked on this truck</b>${stuck.map(o=>
               `<button class="btn sm" data-book="${esc(o.id)}" data-bookday="${esc(iso)}">${o.slotTime ? min2hm(hm2min(o.slotTime)) + ' · ' : ''}${esc(jobLabel(o))}</button>`).join('')}</div>` : ''; })()}</div></div>`;
