@@ -1864,6 +1864,7 @@ const Store = {
   _clean(c){
     let data = DB[c];
     if(c === 'settings'){ data = {...DB.settings}; delete data.sbKey; delete data.mapsKey; delete data.sbUrl; delete data.sbTable; }
+    if(c === 'plans' && data){ const out = {}; Object.keys(data).forEach(d=>{ const pl = data[d]; out[d] = pl && pl.generatedAt ? {...pl, generatedAt:undefined} : pl; }); data = out; }
     return data;
   },
   _adopt(c, data){
@@ -2008,10 +2009,9 @@ const Store = {
     if(!r.pulled.some(c=>inputs.includes(c) || c === 'plans')) return;
     /* somebody else changed what the plans are worked out from: work the coming days out again here,
      * so this page never shows (or sends back) a plan built on the older picture */
-    if(r.pulled.some(c=>inputs.includes(c))){
-      const today = todayISO();
-      Object.keys(DB.plans||{}).filter(d=>d >= today).forEach(d=>{ try{ runDay(d); }catch(e){ console.warn(e); } });
-    }
+    /* The same goes for a plan that arrives from another page: it is only ever a copy of someone's working-out,
+     * and that page may be running an older version. This page always shows its own. */
+    Store.replan();
     try{ Undo.rebase(); }catch(e){}
     const paint = ()=>{
       const sc = document.getElementById('scrim'), a = document.activeElement;
@@ -2023,6 +2023,12 @@ const Store = {
     paint();
   },
   /** Keep this page current while it is open. */
+  /** Work today and the coming days out again from the orders, trucks and drivers as they stand here. */
+  replan(){
+    const today = todayISO(), days = new Set(Object.keys(DB.plans||{}).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d) && d >= today));
+    (DB.orders||[]).forEach(o=>{ if(o.schedDate && o.schedDate >= today && o.status !== 'cancelled') days.add(o.schedDate); });
+    days.forEach(d=>{ try{ runDay(d); }catch(e){ console.warn(e); } });
+  },
   watch(){
     if(this._watch || !this.configured) return;
     document.addEventListener('keydown', ()=>{ window.__lastKey = Date.now(); }, true);
@@ -3658,7 +3664,7 @@ function planSlottedDay(iso){
   const un = unslottedOn(iso);
 
   return {
-    date:iso, generatedAt:new Date().toISOString(), mode:'slots',
+    date:iso, mode:'slots',
     trucks:planTrucks, issues,
     unplaced: un.map(o=>({orderId:o.id, reason:'scheduled to this day but not booked into a slot'})),
     kpis:{
@@ -10519,6 +10525,41 @@ function restoreBackup(){
  * Read-only on purpose: nothing here writes back, so there is no way for the
  * dispatch board to corrupt a list another app depends on.
  */
+/* ------------------------------------------- staying on the current version
+ * A page left open keeps running the version it was opened with, and an old version can write an old picture of the
+ * schedule over a newer one. So every few minutes the page checks whether a newer version has been published. When
+ * one has, it reloads by itself as soon as nobody is in the middle of something, and says so until then. */
+const Updater = {
+  _sig:null, _stale:false,
+  async sig(){ const r = await fetch(location.pathname + '?fresh=' + Date.now(), {cache:'no-store'}); if(!r.ok) throw new Error('version check ' + r.status);
+    const t = await r.text(); let h = 0; for(let i=0;i<t.length;i++){ h = (h*31 + t.charCodeAt(i)) | 0; } return t.length + ':' + h; },
+  busy(){ const sc = document.getElementById('scrim'), a = document.activeElement;
+    return (sc && !sc.hidden) || UI.dragMove || UI.dragNew || (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && Date.now() - (window.__lastKey||0) < 15000); },
+  async check(){
+    try{
+      const now = await this.sig();
+      if(this._sig === null){ this._sig = now; return; }
+      if(now !== this._sig) this._stale = true;
+    }catch(e){ return; }
+    if(!this._stale) return;
+    if(!this.busy()){ this.go(); return; }
+    if(!document.getElementById('updBar')){
+      const b = document.createElement('div'); b.id = 'updBar';
+      b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#b3261e;color:#fff;padding:9px 14px;font-size:13px;display:flex;gap:12px;align-items:center;justify-content:center';
+      b.innerHTML = '<b>A newer version of Bulk Dispatch is ready.</b><span>This page will refresh when you finish what you are doing.</span><button type="button" class="btn sm" id="updNow">Refresh now</button>';
+      document.body.appendChild(b); b.querySelector('#updNow').onclick = ()=>this.go();
+    }
+    clearTimeout(this._retry); this._retry = setTimeout(()=>this.check(), 15000);
+  },
+  /** Send anything not yet saved, then reload. */
+  go(){ if(this._going) return; this._going = true;
+    const leave = ()=>location.reload();
+    try{ Store.saveLocal(); clearTimeout(Store._t); Promise.resolve(Store.configured ? Store.sync() : null).catch(()=>{}).then(leave); setTimeout(leave, 6000); }catch(e){ leave(); } },
+  start(){ if(this._t) return; this.check();
+    this._t = setInterval(()=>{ if(!document.hidden) this.check(); }, 3*60*1000);
+    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) this.check(); }); }
+};
+
 /* ------------------------------------------- products come from the master Products app
  * Bulk Dispatch no longer keeps its own product list. Names, weights and whether a product is live are
  * read from the Products app (core.products), for the products ticked there for Bulk Dispatch.
@@ -12069,6 +12110,7 @@ async function boot(refresh){
     stampWhoami();
     Auth.keepAlive();
     Store.watch();
+    Updater.start();
     setTimeout(()=>ShopFeed.start(), 1500);
     setTimeout(()=>MasterProducts.start(), 700);
   }
@@ -12088,6 +12130,7 @@ async function boot(refresh){
     }
   }
   const moved = migrateDB();
+  try{ if(Store.configured) Store.replan(); }catch(e){ console.warn(e); }      // the saved plan may have come from an older page: work it out again here
   if(moved.length){
     Store.save();
     setTimeout(()=>toast(`Fleet brought up to date — ${moved.join(', ')}`, 6000), 600);
