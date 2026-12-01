@@ -499,6 +499,9 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .qsec .qtitle .dir{font-size:12px;opacity:.92}
 .qsec .qtitle .btn{margin-left:auto}
 .qsec.back .qplace{background:#8a5a1c}
+.pilephoto{float:right;margin:10px 12px 6px 14px;display:flex;flex-direction:column;gap:4px;align-items:flex-end;max-width:240px}
+.pilephoto img{width:230px;height:150px;object-fit:cover;border-radius:4px;border:1px solid var(--rule);cursor:zoom-in;background:var(--surface-2)}
+.qsec.back::after{content:"";display:block;clear:both}
 .dutybar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px}
 .dutybar.on{padding:4px 6px;border-radius:3px;background:rgba(138,90,28,.12)}
 .chip.duty{background:#8a5a1c;color:#fff;border-color:#8a5a1c}
@@ -959,7 +962,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
     </div>
     <div class="card" style="padding:0;overflow:hidden">
       <table id="productsTable">
-        <thead><tr><th>Product</th><th class="num">lb / yd</th><th class="num">Max yd / load</th><th>Stocked at</th><th>Active</th><th></th></tr></thead>
+        <thead><tr><th>Product</th><th class="num">lb / yd</th><th>Stocked at</th><th>Active</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -1390,6 +1393,15 @@ function toast(msg, ms){
  */
 function migrateDB(){
   const notes = [];
+
+  // Shane and Donnie are loaners (set once; change it per employee on the Employees tab afterwards).
+  if(!DB.settings.loanerSeeded){
+    let hit = 0;
+    (DB.drivers||[]).forEach(d=>{ if(/^(shane|donnie)\b/i.test(String(d.name||'').trim()) && !d.loaner){ d.loaner = true; hit++; } });
+    if((DB.drivers||[]).length){ DB.settings.loanerSeeded = true; if(hit) notes.push(`${hit} employee${hit>1?'s':''} marked as loaners`); }
+  }
+  // The store's own per-order limit and the list of sellable quantities are gone: the limit is always what the truck carries.
+  (DB.products||[]).forEach(p=>{ if(num(p.maxYardsPerLoad,0) !== 0) p.maxYardsPerLoad = 0; if(p.sizes) delete p.sizes; if(p.maxSource) delete p.maxSource; });
 
   (DB.trucks || []).forEach(t=>{
     if(!t.scheduleMode){
@@ -2347,8 +2359,9 @@ function driverDay(iso, d){
     if(raw.end !== undefined) end = raw.end;
   }
   if(off === null){
-    const days = driverDaySet(d);
-    off = days.size ? !days.has(dowOf(iso)) : false;
+    // A loaner is never "scheduled": they only work when put on a truck, so there is no time off to track.
+    if(d.loaner){ off = true; reason = 'loaner'; }
+    else { const days = driverDaySet(d); off = days.size ? !days.has(dowOf(iso)) : false; }
   }
   return {off, reason, note, start, end, explicit: raw !== undefined};
 }
@@ -2388,7 +2401,7 @@ function dayDriverId(iso, truckId){
   const id = (DB.dayDrivers||{})[dayDriverKey(iso, truckId)];
   if(!id) return null;
   const d = byId(DB.drivers, id);
-  return (d && driverWorking(iso, d)) ? id : null;   // a day off beats a stale pick
+  return (d && (driverWorking(iso, d) || d.loaner)) ? id : null;   // a day off beats a stale pick; a loaner works whenever picked
 }
 function setDayDriver(iso, truckId, driverId){
   DB.dayDrivers = DB.dayDrivers || {};
@@ -2454,7 +2467,7 @@ function loadsWithOwnDriver(iso, truckId){
 /** Drivers qualified on a truck and working that day. */
 function driverChoices(iso, truckId){
   return (DB.drivers||[]).filter(d=>d.active !== false &&
-    (d.truckIds||[]).includes(truckId) && driverWorking(iso, d));
+    (d.truckIds||[]).includes(truckId) && (driverWorking(iso, d) || d.loaner));       // a loaner can always be picked
 }
 /** A booked order with nobody to drive it: no driver on its truck that day, and none named on the order. */
 function orderNoDriver(o){
@@ -4947,7 +4960,10 @@ function renderReqQueue(){
       const mark = pl.capacity > 0 && pl.alert > 0 ? Math.min(100, pl.alert / pl.capacity * 100) : null;
       const on = UI.placeBack === 'pile:' + pl.id;
       const log = pileLog(pl);
-      return `<div class="qhead qhead2"><b>${esc(pl.name)} at Retail Yard</b>
+      const ph = Piles._photo[pl.id];
+      return (ph ? `<div class="pilephoto"><img src="${esc(ph.url)}" alt="${esc(pl.name)} pile" data-pilephoto="${esc(pl.id)}" loading="lazy" title="Click to enlarge">
+          <span class="small muted">Photo from Retail Yard${ph.by ? ' · ' + esc(ph.by) : ''}${ph.at ? ' · ' + esc(new Date(ph.at).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})) : ''}</span></div>` : '') +
+        `<div class="qhead qhead2"><b>${esc(pl.name)} at Retail Yard</b>
           <span class="muted small">live from Retail Yard${DB.debrisPulledAt ? ' · as of ' + esc(new Date(DB.debrisPulledAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})) : ''}</span></div>
         <div class="pilebox${over ? ' over' : ''}">
           <div class="pilebar" title="${esc(uTxt(pl.onHand))} of ${esc(yd2u(pl.capacity))}"><i style="width:${pct}%"></i>${
@@ -5014,6 +5030,11 @@ function renderReqQueue(){
     el.onclick = e=>{ if(e.target.closest('button')) return; flip(); };
     el.onkeydown = e=>{ if(e.target.closest('button')) return; if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); flip(); } };
   });
+  $$('#sQueue [data-pilephoto]').forEach(im=>{ im.onclick = ()=>{ const ph = Piles._photo[im.dataset.pilephoto]; if(!ph) return;
+    openModal('Ground Debris pile', `<img src="${esc(ph.url)}" alt="Ground Debris pile" style="max-width:100%;max-height:70vh;display:block;margin:0 auto;border-radius:4px">
+      <div class="small muted" style="margin-top:8px">Photo from Retail Yard${ph.by ? ' · ' + esc(ph.by) : ''}${ph.at ? ' · ' + esc(new Date(ph.at).toLocaleString([], {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})) : ''}</div>`,
+      [{label:'Close', cls:'primary', onClick:closeModal}]); };
+    im.onerror = ()=>{ delete Piles._photo[im.dataset.pilephoto]; im.closest('.pilephoto').remove(); }; });
   const retry = $('#qPileRetry'); if(retry) retry.onclick = ()=>{ DB.pilesError = null; renderReqQueue(); Piles.refresh(); };
   $$('#sQueue [data-tagback]').forEach(el=>{ el.onclick = e=>{ e.stopPropagation(); openTagBack(el.dataset.tagback); }; });
   $$('#sQueue [data-pileback]').forEach(el=>{
@@ -6371,6 +6392,7 @@ function openSlotBooking(truckId, time, iso, span){
   iso = iso || UI.date;
   span = Math.max(1, num(span, 1));
   const t = truckById(truckId);
+  if(t && !isWindowTruck(t) && isYardTruck(t)){ openYardTruckBooking(truckId, time, iso, span); return; }
   const pool = DB.orders.filter(o=>!o.slotTime && !isOutside(o) && o.status!=='delivered' && o.status!=='cancelled')
     .filter(o=>!o.earliest || o.earliest <= iso);
   const cap = t ? effCapacity(t, null).cap : 0;
@@ -6429,6 +6451,39 @@ function openSlotBooking(truckId, time, iso, span){
     runDay(iso); closeModal(); renderSchedule(); renderOrders();
     toast(`${o.customer} booked ${min2hm(hm2min(time))} on ${t.name}`);
   });
+}
+
+/** Trucks 85, 98 and 65: what is this truck doing at this time? Three plain choices. */
+function openYardTruckBooking(truckId, time, iso, span){
+  const t = truckById(truckId), drv = driverFor(iso, truckId);
+  const reqs = openRequests().filter(r=>reqRemaining(r) > 0.01 || r.goal === 'fill');
+  const ground = groundPiles()[0], food = backChoices().find(c=>!c.pileId && /food/i.test(c.label)) || backChoices().find(c=>!c.pileId);
+  const big = 'text-align:left;padding:10px 12px;text-transform:none;letter-spacing:0;font-weight:400';
+  openModal(`${t.name} — ${prettyDate(iso)} ${min2hm(hm2min(time))}`, `
+    <div class="small muted" style="margin-bottom:10px">${esc(t.name)} holds ${r1(truckTotalYards(t))} yd${drv ? `, driven by ${esc(drv.name)}` : ''}. What is it doing?</div>
+    <div style="display:grid;gap:8px">
+      <div style="border:1px solid var(--rule);border-radius:var(--r-sm);padding:10px 12px">
+        <b>Product to Retail Yard (99)</b>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
+          ${reqs.slice(0,8).map(r=>`<button type="button" class="btn sm" data-ybreq="${esc(r.id)}" title="Fill this request from Retail Yard">${esc(productShort(reqProduct(r)) || r.product || 'request')}${r.bin ? ' · bin ' + esc(r.bin) : ''}</button>`).join('')}
+          <button type="button" class="btn sm${reqs.length ? ' ghost' : ' primary'}" id="ybYard">${reqs.length ? 'Something else' : 'Choose the product'}</button>
+        </div>
+        ${reqs.length ? '<div class="small muted" style="margin-top:5px">The buttons are what Retail Yard has asked for.</div>' : ''}
+      </div>
+      <div style="border:1px solid var(--rule);border-radius:var(--r-sm);padding:10px 12px">
+        <b>Debris hauling</b>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
+          ${ground ? `<button type="button" class="btn sm" data-ybback="pile:${esc(ground.id)}">Ground debris</button>` : ''}
+          ${food ? `<button type="button" class="btn sm" data-ybback="${esc(food.key)}">Food waste</button>` : ''}
+        </div>
+      </div>
+      <button type="button" class="btn" id="ybNew" style="${big}"><b>New order</b><br><span class="small muted">A customer delivery on this truck at this time.</span></button>
+    </div>`, [{label:'Cancel', cls:'ghost', onClick:closeModal}]);
+  $$('#modal [data-ybreq]').forEach(b=>b.onclick = ()=>{ closeModal(); openPlaceConfirm(b.dataset.ybreq, truckId, time, iso, null, null); });
+  $$('#modal [data-ybback]').forEach(b=>b.onclick = ()=>{ closeModal(); openPlaceConfirm(null, truckId, time, iso, null, b.dataset.ybback); });
+  $('#ybYard').onclick = ()=>{ closeModal();
+    editOrder(null, {schedDate:iso, pinTruck:truckId, slotTime:time, slotSpan:span, kind:'yard-haul', forceDepot:'home', destDepot: DB.settings.retailDepot || 'reload'}); };
+  $('#ybNew').onclick = ()=>{ closeModal(); editOrder(null, {schedDate:iso, pinTruck:truckId, slotTime:time, slotSpan:span}); };
 }
 
 /** Book an order into a day + wave. The optimizer places it from there. */
@@ -6946,11 +7001,16 @@ function editOrder(id, prefill){
         value="${esc(o.yards)}" list="sizeList"><datalist id="sizeList"></datalist></label>
     </div>
 
-    <div class="spread" style="align-items:baseline;gap:10px;margin-top:2px">
+    ${(()=>{ const ft = !id && o.slotTime && o.pinTruck ? truckById(o.pinTruck) : null;
+      const fixed = ft && !isWindowTruck(ft) && isYardTruck(ft);
+      return fixed ? `<div class="small" style="padding:7px 10px;border:1px solid var(--rule);border-left:4px solid var(--brand);border-radius:var(--r-sm);background:var(--surface-2)">
+          Booking <b>${esc(ft.name)}</b> · ${esc(prettyDate(o.schedDate))} · ${min2hm(hm2min(o.slotTime))}</div>
+        <span id="schedHint" hidden></span><div id="schedPicker" data-off="1" hidden></div>`
+      : `<div class="spread" style="align-items:baseline;gap:10px;margin-top:2px">
       <span class="pk-title">The schedule</span>
       <span class="small muted" id="schedHint"></span>
     </div>
-    <div id="schedPicker"></div>
+    <div id="schedPicker"></div>`; })()}
     <div class="three">
       <label class="field">Day<input type="date" name="schedDate" value="${esc(o.schedDate||'')}"></label>
       <label class="field">Window<select name="window">
@@ -7116,7 +7176,7 @@ function editOrder(id, prefill){
   const refreshSizes = ()=>{
     const pr = byId(DB.products, val(m,'productId'));
     const dl = m.querySelector('#sizeList');
-    if(dl) dl.innerHTML = (pr && pr.sizes || []).map(v=>`<option value="${v}">`).join('');
+    if(dl) dl.innerHTML = '';
   };
   const refreshFit = ()=>{
     const probe = {productId: val(m,'productId'), yards: num(val(m,'yards'),0),
@@ -7462,6 +7522,7 @@ function renderSplitPlan(m, box, probe, parts){
 }
 
 function renderSlotPicker(m){
+  { const off = m.querySelector('#schedPicker'); if(off && off.dataset.off) return; }      // truck and time already chosen
   const box = m.querySelector('#schedPicker'); if(!box) return;
   const probe = pickerProbe(m);
   const yd = num(probe.yards, 0);
@@ -8001,7 +8062,7 @@ function renderFleet(){
         <tr><td class="muted">Total volume</td><td class="num">${r1(total)} yd</td></tr>
         <tr><td class="muted">Biggest single box</td><td class="num">${r1(truckBiggestBox(t))} yd</td></tr>
         <tr><td class="muted">Biggest one drop</td><td class="num">${r1(total)} yd (both boxes)</td></tr>
-        <tr><td class="muted">Weight limit</td><td class="num">${(num(t.weightCapacity)/2000).toFixed(1)} tons</td></tr>
+        <tr><td class="muted">Weight limit</td><td class="num">${num(t.weightCapacity).toLocaleString()} lb</td></tr>
         <tr><td class="muted">Stops per load</td><td class="num">${truckStops(t)}</td></tr>
         <tr><td class="muted">Slots</td><td class="num">${num(t.slotMinutes,60)} min</td></tr>
         <tr><td class="muted">Day</td><td class="num">${esc(t.shiftStart)}–${esc(t.shiftEnd)}</td></tr>
@@ -8324,9 +8385,10 @@ function renderDrivers(){
         <div class="row" style="gap:6px">${d.active===false? '<span class="tag">not employed</span>':''}
           <button class="btn sm" data-edit>Edit</button></div>
       </div>
-      <div class="small muted">Normal week</div>
+      ${d.loaner ? `<div class="small" style="margin:3px 0 9px"><span class="tag" style="color:var(--outside,#3f4f8f)">loaner</span> only works when put on a truck</div>`
+      : `<div class="small muted">Normal week</div>
       <div class="row" style="gap:4px;margin:3px 0 9px">${names.map((n,i)=>
-        `<span class="tag" style="${days.includes(i)?'':'opacity:.35'}">${n}</span>`).join('')}</div>
+        `<span class="tag" style="${days.includes(i)?'':'opacity:.35'}">${n}</span>`).join('')}</div>`}
       ${(d.startTime || d.endTime)? `<div class="small muted">Usual hours <b>${esc(d.startTime||'—')}–${esc(d.endTime||'—')}</b></div>`:''}
       <div class="small muted" style="margin-top:7px">Qualified on</div>
       <div class="row" style="gap:5px;margin-top:3px">${trucks.length
@@ -8344,7 +8406,8 @@ function renderDrivers(){
 function renderEmpGrid(){
   const grid = $('#empGrid'); if(!grid) return;
   const days = empWindow();
-  const emps = (DB.drivers||[]).filter(d=>d.active!==false);
+  const emps = (DB.drivers||[]).filter(d=>d.active!==false && !d.loaner);
+  const loaners = (DB.drivers||[]).filter(d=>d.active!==false && d.loaner);
   $('#empRange').textContent = `${prettyDate(days[0])} – ${prettyDate(days[days.length-1])}`;
   ['empModeOff','empModeHours'].forEach(id=>{
     const el = document.getElementById(id);
@@ -8394,7 +8457,8 @@ function renderEmpGrid(){
     `<span><i class="swatch" style="background:rgba(250,178,25,.7)"></i>short day</span>` +
     `<span><i class="swatch" style="background:rgba(208,59,59,.6)"></i>time off</span>` +
     `<span><i class="swatch" style="background:#dcdcd4"></i>not a normal work day</span>` +
-    `<span><i class="swatch" style="background:var(--s1)"></i>set by hand</span>`;
+    `<span><i class="swatch" style="background:var(--s1)"></i>set by hand</span>` +
+    (loaners.length ? `<span style="flex-basis:100%"><b>Loaners:</b> ${loaners.map(d=>esc(d.name)).join(', ')} — not on this grid. They only work when put on a truck (the ▾ beside a truck’s name on the Schedule), so there is no time off to enter.</span>` : '');
 
   wireEmpGrid();
 }
@@ -8556,6 +8620,9 @@ function editDriver(id){
       <label class="row small" style="gap:7px;align-items:center;padding-top:16px">
         <input type="checkbox" name="active" ${d.active!==false?'checked':''}><span>Currently employed</span></label>
     </div>
+    <label class="row small" style="gap:7px;align-items:flex-start">
+      <input type="checkbox" name="loaner" ${d.loaner?'checked':''}>
+      <span><b>Loaner</b> — borrowed from another crew. Never scheduled automatically and has no time off to track; only works on a day when put on a truck.</span></label>
     <div class="two">
       <label class="field">Usual start<input type="time" name="startTime" value="${esc(d.startTime||'')}"></label>
       <label class="field">Usual finish<input type="time" name="endTime" value="${esc(d.endTime||'')}"></label>
@@ -8586,7 +8653,7 @@ function editDriver(id){
       const truckIds = DB.trucks.filter(t=>val(m,'tr_'+t.id)).map(t=>t.id);
       const rec = {id:d.id||uid('d'), name:val(m,'name')||'Employee', active:val(m,'active'),
         days:dayList.join(','), truckIds, notes:val(m,'notes'),
-        startTime:val(m,'startTime'), endTime:val(m,'endTime')};
+        startTime:val(m,'startTime'), endTime:val(m,'endTime'), loaner: !!val(m,'loaner')};
       if(id) DB.drivers[DB.drivers.findIndex(x=>x.id===id)] = rec; else DB.drivers.push(rec);
       Store.save(); renderDrivers(); afterOrderChange(); closeModal();
     }}
@@ -8603,10 +8670,6 @@ function renderProducts(){
                   : (Catalog.configured? ' <span class="tag" style="color:#b3261e" title="Not in the shared product list — requests naming it have to be matched on text">unlinked</span>' : '')}${
         p.needsSetup? ' <span class="tag" style="color:#b3261e" title="Came from the shared list — weight and limits still to fill in">needs setup</span>':''}</td>
       <td class="num">${num(p.lbsPerYard)}</td>
-      <td class="num">${num(p.maxYardsPerLoad)
-        ? `${num(p.maxYardsPerLoad)}${p.maxSource==='site'? ' <span class="tag" title="Confirmed from the storefront">site</span>'
-            : (p.maxSource==='category'? ' <span class="tag" style="opacity:.6" title="Inferred from similar products">inferred</span>':'')}`
-        : '<span class="muted">truck limit</span>'}</td>
       <td>${(p.depots||[]).map(d=>`<span class="tag">${esc(dp[d]? dp[d].name : d)}</span>`).join(' ')||'<span class="tag" style="color:#b3261e">nowhere</span>'}</td>
       <td>${p.active===false? '<span class="tag">off</span>':'<span class="tag" style="color:#0f7a2e">yes</span>'}</td>
       <td style="text-align:right"><button class="btn sm" data-edit>Edit</button></td>
@@ -8623,12 +8686,8 @@ function editProduct(id){
       <input type="text" name="short" maxlength="30" value="${esc(p.short||'')}"></label>
     <label class="field">Category <span class="muted">(how it is grouped when picking a product)</span>
       <select name="category">${PRODUCT_CATS.map(c=>`<option ${productCategory(p) === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
-    <div class="two">
-      <label class="field">Pounds per yard<input type="number" name="lbsPerYard" value="${esc(p.lbsPerYard)}"></label>
-      <label class="field">Largest order the store sells (0 = truck limit)<input type="number" step="0.5" name="maxYardsPerLoad" value="${esc(p.maxYardsPerLoad)}"></label>
-    </div>
-    <label class="field">Sellable quantities, comma separated
-      <input type="text" name="sizes" value="${esc((p.sizes||[]).join(', '))}" placeholder="1, 2, 3, 4, 5"></label>
+    <label class="field" style="max-width:240px">Pounds per yard<input type="number" name="lbsPerYard" value="${esc(p.lbsPerYard)}"></label>
+    <div class="small muted" style="margin-top:-4px">The most that goes out in one order is whatever the truck carries, by volume and by weight.</div>
     <label class="row small" style="gap:7px"><input type="checkbox" name="needsReview" ${p.needsReview?'checked':''}>
       <span>Weight per yard still needs confirming</span></label>
     <div class="two">
@@ -8647,7 +8706,7 @@ function editProduct(id){
     {label:'Save',cls:'primary',onClick:m=>{
       const depots=[]; if(val(m,'d_home')) depots.push('home'); if(val(m,'d_reload')) depots.push('reload');
       const rec={id:p.id||uid('p'), name:val(m,'name')||'Product', category:val(m,'category')||undefined, short:val(m,'short').trim()||undefined, lbsPerYard:num(val(m,'lbsPerYard')),
-        maxYardsPerLoad:num(val(m,'maxYardsPerLoad')), depots, active:val(m,'active'),
+        maxYardsPerLoad:0, depots, active:val(m,'active'),
         sizes: String(val(m,'sizes')||'').split(',').map(x=>num(x,0)).filter(x=>x>0).sort((a,b)=>a-b),
         needsReview: val(m,'needsReview'), maxSource: p.maxSource};
       if(id) DB.products[DB.products.findIndex(x=>x.id===id)]=rec; else DB.products.push(rec);
@@ -9913,6 +9972,25 @@ const YardCaps = {
 
 const Piles = {
   get configured(){ return Tracker.configured && Tracker.isFeed; },
+  /** The newest photo Retail Yard has of each ground pile. The picture itself stays in Retail Yard's private
+   *  storage; this asks for a link that works for an hour, for the person signed in. */
+  _photo:{},
+  async photos(){
+    const base = Tracker._base();
+    for(const pl of groundPiles()){
+      const cur = this._photo[pl.id];
+      const res = await fetch(`${base}/rest/v1/pile_photos?select=path,taken_at,uploaded_at,uploaded_by_name&bin_id=eq.${encodeURIComponent(pl.id)}&order=uploaded_at.desc&limit=1`, {headers:Tracker._headers()});
+      if(!res.ok) continue;
+      const row = (await res.json())[0];
+      if(!row){ delete this._photo[pl.id]; continue; }
+      if(cur && cur.path === row.path && cur.exp > Date.now() + 5*60000) continue;       // still good
+      const sg = await fetch(`${base}/storage/v1/object/sign/yard-photos/${row.path.split('/').map(encodeURIComponent).join('/')}`,
+        {method:'POST', headers:{apikey:sbKey(), Authorization:'Bearer ' + (Auth.token || sbKey()), 'Content-Type':'application/json'}, body:JSON.stringify({expiresIn:3600})});
+      if(!sg.ok) continue;
+      const j = await sg.json(), rel = j.signedURL || j.signedUrl; if(!rel) continue;
+      this._photo[pl.id] = {path:row.path, url: base + '/storage/v1' + (rel.startsWith('/') ? rel : '/' + rel), at: row.taken_at || row.uploaded_at, by: row.uploaded_by_name || '', exp: Date.now() + 3600000};
+    }
+  },
   /** Read the piles, send any pending hauls back, and redraw the queue. Never throws. */
   async refresh(){
     if(!this.configured) return;
@@ -9930,6 +10008,7 @@ const Piles = {
       role:String(x.debris_role||''), capacity:num(x.capacity_yd,0), alert:num(x.alert_over_yd,0),
       onHand:r1(num(x.on_hand_yd,0)), bookedOut:r1(num(x.booked_out_yd,0))}));
     DB.debrisPulledAt = new Date().toISOString();
+    try{ await this.photos(); }catch(e){ console.warn('pile photo', e.message); }
     const ext = (DB.settings.extHauls || []).filter(x=>x.eventId && !x.done);
     if(ext.length) try{
       const r2 = await fetch(`${Tracker._base()}/rest/v1/debris_events?select=id,status&id=in.(${ext.map(x=>encodeURIComponent(x.eventId)).join(',')})`, {headers:Tracker._headers()});
