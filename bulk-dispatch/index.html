@@ -934,6 +934,9 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
         <span class="muted small" id="empRange" style="min-width:210px"></span>
         <button class="icon-btn" id="empNext" title="Later">&rarr;</button>
         <button class="btn sm" id="empToday">This week</button>
+        <button class="btn sm" id="empNextMonth" title="Jump to the start of the next month">Next month &rsaquo;</button>
+        <label class="small muted" style="display:inline-flex;align-items:center;gap:6px">Go to
+          <input type="month" id="empMonth" style="width:auto;padding:4px 6px;font-size:12px"></label>
       </div>
       <div class="row">
         <span class="modepill" id="empModePill">
@@ -8840,6 +8843,7 @@ function renderEmpGrid(){
   const emps = (DB.drivers||[]).filter(d=>d.active!==false && !d.loaner);
   const loaners = (DB.drivers||[]).filter(d=>d.active!==false && d.loaner);
   $('#empRange').textContent = `${prettyDate(days[0])} – ${prettyDate(days[days.length-1])}`;
+  { const mi = $('#empMonth'); if(mi && document.activeElement !== mi) mi.value = addDays(days[0], 6).slice(0,7); }
   ['empModeOff','empModeHours'].forEach(id=>{
     const el = document.getElementById(id);
     if(el) el.setAttribute('aria-pressed', String(UI.empMode === (id==='empModeOff'?'off':'hours')));
@@ -11410,6 +11414,20 @@ function wire(){
   $('#empPrev').onclick  = ()=>{ UI.empStart = addDays(UI.empStart || weekStart(todayISO()), -14); renderDrivers(); };
   $('#empNext').onclick  = ()=>{ UI.empStart = addDays(UI.empStart || weekStart(todayISO()),  14); renderDrivers(); };
   $('#empToday').onclick = ()=>{ UI.empStart = weekStart(todayISO()); renderDrivers(); };
+  const empGoMonth = ym=>{ if(!/^\d{4}-\d{2}$/.test(ym)) return; UI.empStart = weekStart(ym + '-01'); renderDrivers(); };
+  $('#empNextMonth').onclick = ()=>{ const cur = addDays(UI.empStart || weekStart(todayISO()), 6);      // the month this view is mostly in
+    const y = +cur.slice(0,4), m = +cur.slice(5,7); empGoMonth(m === 12 ? `${y+1}-01` : `${y}-${String(m+1).padStart(2,'0')}`); };
+  $('#empMonth').onchange = e=>empGoMonth(e.target.value);
+  /* scroll sideways over the calendar (or hold Shift and scroll) to move a week at a time, as far ahead as you like */
+  { const g = $('#empGrid'); let last = 0;
+    if(g) g.addEventListener('wheel', e=>{
+      const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
+      if(!dx) return;
+      e.preventDefault();
+      if(Date.now() - last < 180 || Math.abs(dx) < 8) return;
+      last = Date.now();
+      UI.empStart = addDays(UI.empStart || weekStart(todayISO()), dx > 0 ? 7 : -7); renderDrivers();
+    }, {passive:false}); }
   $('#empModeOff').onclick   = ()=>{ UI.empMode='off';   renderEmpGrid(); };
   $('#empModeHours').onclick = ()=>{ UI.empMode='hours'; renderEmpGrid(); };
   $('#btnMarkSeen').onclick = ()=>{ markAllSeen(); renderActivity(); renderSchedule(); toast('Marked everything seen'); };
