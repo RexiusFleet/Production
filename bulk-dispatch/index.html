@@ -4925,6 +4925,9 @@ function countFiller(row){
  */
 function bandBins(iso, t, windowId, tall, gapFrom, gapTo){
   if(!tall) return '';
+  /* Nobody in the truck: no trip times can be worked out, but it can still be booked — say that, not "nothing fits". */
+  if(!truckRunsOn(iso, t.id) && !(DB.plans[iso] && (DB.plans[iso].trucks||[]).some(x=>x.truckId === t.id && (x.trips||[]).length)))
+    return `<div class="bandnone">open — click to book<br><span class="nodriver">no driver on this truck yet</span></div>`;
   const slots = tripSlots(iso, t.id, windowId).filter(sl=>
     sl.allFree &&
     (gapFrom == null || sl.startMin >= gapFrom - 30) &&
@@ -6946,10 +6949,33 @@ function pairCandidates(iso, productId, yards, skipId){
       const used = new Set(); stops.forEach(st=>(st.boxIds||[]).forEach(id=>used.add(id)));
       const free = boxes.filter(b=>!used.has(b.id)).map(b=>num(b.yards,0)).sort((a,b)=>b-a)[0] || 0;
       if(free + 0.01 < yards) return;
-      out.push({truckId:t.id, truck:t.name, windowId: tr.windowId || (tr.startMin < pmStart ? 'am' : 'pm'), load:k+1, leaves:tr.loadDoneMin, other, room:free});
+      const prod = byId(DB.products, productId), depot = depotPoints()[tr.depot] || depotPoints().home;
+      if(prod && !depotsFor(prod).some(d=>d.id === depot.id)) return;            // it has to load at the yard that trip leaves from
+      out.push({truckId:t.id, truck:t.name, windowId: tr.windowId || (tr.startMin < pmStart ? 'am' : 'pm'), load:k+1, leaves:tr.loadDoneMin, other, room:free, depot});
     });
   });
   return out;
+}
+/** Is one trip with both stops quicker than two round trips?
+ *  Together:  load once, yard → nearer-first order of the two stops → yard.
+ *  Separate:  load twice, yard → stop → yard for each (the new order from whichever yard stocking it is closer).
+ *  Unloading takes the same either way, so it is left out. Returns minutes, or null when a location is missing. */
+function doubleLoadMath(truck, depot, ptOther, ptNew, product, ydOther, ydNew){
+  if(!depot || depot.lat == null || !ptOther || !ptNew) return null;
+  const load = num(truck && truck.loadMinutes, 20);
+  let est = false;
+  const leg = (a,b)=>{ const x = travel(a,b); if(x.est) est = true; return x.min; };
+  const otherFirst = leg(depot, ptOther) + leg(ptOther, ptNew) + leg(ptNew, depot);
+  const newFirst   = leg(depot, ptNew) + leg(ptNew, ptOther) + leg(ptOther, depot);
+  const together = load + Math.min(otherFirst, newFirst);
+  const solo = Math.min(...(depotsFor(product).length ? depotsFor(product) : [depot]).map(d=>leg(d, ptNew) + leg(ptNew, d)));
+  const separate = 2*load + leg(depot, ptOther) + leg(ptOther, depot) + solo;
+  // what the pairing costs: whoever is second gets the truck later than on a trip of their own
+  const first = otherFirst <= newFirst ? {pt:ptOther, yd:ydOther} : {pt:ptNew, yd:ydNew};
+  const second = otherFirst <= newFirst ? ptNew : ptOther;
+  const wait = leg(depot, first.pt) + serviceMinutes(truck || {}, first.yd) + leg(first.pt, second) - leg(depot, second);
+  return {together:Math.round(together), separate:Math.round(separate), saved:Math.round(separate - together), est,
+          apart:Math.round(leg(ptOther, ptNew)), wait:Math.max(0, Math.round(wait)), newIsSecond: otherFirst <= newFirst};
 }
 /** A click on a wave truck's morning or afternoon opens a new order already set to that truck, day and window. */
 function newOrderInWave(truckId, windowId, iso){
@@ -7706,14 +7732,31 @@ function editOrder(id, prefill){
     if(val(m,'kind') !== 'delivery' || !iso || !(yd > 0) || !val(m,'productId') || val(m,'slotTime') || (tPin && !isWindowTruck(tPin))){ box.hidden = true; return; }
     const cands = pairCandidates(iso, val(m,'productId'), yd, id);
     if(!cands.length){ box.hidden = true; return; }
+    /* which is quicker for each candidate: one trip with both, or two round trips */
+    const ptNew = orderPoint({kind:'delivery', lat:val(m,'lat'), lng:val(m,'lng'), address:val(m,'address'), zip:val(m,'zip'), city:val(m,'city')});
+    const prodNew = byId(DB.products, val(m,'productId'));
+    cands.forEach(c=>{ c.math = doubleLoadMath(truckById(c.truckId), c.depot, orderPoint(c.other), ptNew, prodNew, num(c.other.yards,0), yd); });
     const here = cands.find(c=>c.windowId === win && (!pin || c.truckId === pin));
-    const c = here || cands[0];
+    const c = here || cands.slice().sort((x,y)=>((y.math ? y.math.saved : -1e9) - (x.math ? x.math.saved : -1e9)))[0];
     const who = `${esc(jobLabel(c.other))}${cityOf(c.other) ? ', ' + esc(cityOf(c.other)) : ''} · ${num(c.other.yards)} yd`;
+    const need = num(DB.settings.pairMinSave, 15);
+    const mt = c.math, faster = mt && mt.saved >= need, slower = mt && mt.saved < need;
+    const hrs = n=>n >= 60 ? `${Math.floor(n/60)} h ${n%60} min` : `${n} min`;
+    const mathLine = !mt ? `<div class="small muted" style="margin-top:4px">Add the delivery address to see whether one trip or two round trips is quicker.</div>`
+      : `<div class="small" style="margin-top:4px">${faster
+          ? `<b>One trip saves about ${hrs(mt.saved)}</b> of truck time — together is ${hrs(mt.together)} of loading and driving; two round trips is ${hrs(mt.separate)}.`
+          : (mt.saved <= -5 ? `<b>Two round trips are about ${hrs(-mt.saved)} quicker</b> — together is ${hrs(mt.together)} of loading and driving, separately ${hrs(mt.separate)}.`
+                            : `<b>One trip only saves about ${hrs(Math.max(0, mt.saved))}</b> — together ${hrs(mt.together)}, two round trips ${hrs(mt.separate)}. The stops are ${hrs(mt.apart)} apart.`)}
+          ${mt.wait >= 5 ? ` ${mt.newIsSecond ? 'This order' : esc(jobLabel(c.other))} would be the second stop and get its delivery about ${hrs(mt.wait)} later than on a trip of its own.` : ''}${
+          mt.est ? ' <span class="muted">Drive times are estimates.</span>' : ''}</div>`;
+    box.style.borderColor = slower ? 'rgba(237,161,0,.6)' : 'rgba(15,122,46,.45)';
+    box.style.borderLeftColor = slower ? '#eda100' : '#0f7a2e';
+    box.style.background = slower ? 'rgba(237,161,0,.09)' : 'rgba(15,122,46,.07)';
     box.hidden = false;
-    const html = here
-      ? `<b>Double load.</b> This will go out with Load ${c.load} on ${esc(c.truck)} (${who}), leaving about ${min2hm(c.leaves)}.`
-      : `<b>This could be a double load.</b> ${esc(c.truck)} already has a load in the ${esc(WINDOWS[c.windowId].label.toLowerCase())} with room for ${yd} yd (${who}), leaving about ${min2hm(c.leaves)}.
-         <button type="button" class="btn sm primary" id="pairGo" style="margin-left:8px">Book it with that load</button>`;
+    const html = (here
+      ? `<b>${slower && mt.saved <= -5 ? 'On the same truck and window as another load.' : 'Double load.'}</b> ${slower && mt.saved <= -5 ? `Load ${c.load} on ${esc(c.truck)} (${who}) leaves about ${min2hm(c.leaves)}.` : `This will go out with Load ${c.load} on ${esc(c.truck)} (${who}), leaving about ${min2hm(c.leaves)}.`}`
+      : `<b>${faster ? 'Book this as a double load.' : 'A double load is possible.'}</b> ${esc(c.truck)} already has a load in the ${esc(WINDOWS[c.windowId].label.toLowerCase())} with room for ${yd} yd (${who}), leaving about ${min2hm(c.leaves)}.
+         <button type="button" class="btn sm${faster || !mt ? ' primary' : ' ghost'}" id="pairGo" style="margin-left:8px">${faster || !mt ? 'Book it with that load' : 'Book together anyway'}</button>`) + mathLine;
     box.__cand = c;
     if(box.__html !== html){ box.__html = html; box.innerHTML = html; }       // left alone when nothing changed, so a click on the button always lands
     box.onclick = e=>{ if(!e.target.closest('#pairGo')) return;
@@ -7725,6 +7768,9 @@ function editOrder(id, prefill){
   };
   ['yards','productId','schedDate','window','pinTruck','kind'].forEach(n=>{ const el = m.querySelector(`[name="${n}"]`);
     if(el){ el.addEventListener('input', refreshPair); el.addEventListener('change', refreshPair); } });
+  m.__refreshPair = refreshPair;
+  { let last = ''; const tick = setInterval(()=>{ if(!document.body.contains(m.querySelector('#pairNote'))){ clearInterval(tick); return; }
+      const k = val(m,'lat') + '|' + val(m,'lng') + '|' + val(m,'zip'); if(k !== last){ last = k; refreshPair(); } }, 700); }       // the address lookup fills the location in by itself
   setTimeout(refreshPair, 0);
   /* a haul to Retail Yard on a chosen truck starts at that truck's limit for the product */
   if(!id){
