@@ -7594,6 +7594,49 @@ document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !$('#scrim').hi
 
 function val(m,n){ const el=m.querySelector(`[name="${n}"]`); if(!el) return ''; return el.type==='checkbox'? el.checked : el.value; }
 
+/* ------------------------------------------------------------ a new order's draft
+ * What is typed into New order is kept on this computer as it is typed. If the window is closed by accident
+ * (the ✕, Esc, a click outside, a refresh) before the order is added, the next New order offers it back.
+ * The Cancel button and a successful Add both throw the draft away. */
+const OrderDraft = {
+  KEY: LS_KEY + '_orderDraft',
+  SLOT: ['schedDate','pinTruck','slotTime','slotSpan','window','firmTime'],
+  read(){ try{ const d = JSON.parse(localStorage.getItem(this.KEY) || 'null');
+      return d && d.f && Date.now() - d.at < 7*86400000 && ['customer','phone','address','notes'].some(k=>String(d.f[k]||'').trim()) ? d : null; }catch(e){ return null; } },
+  clear(){ try{ localStorage.removeItem(this.KEY); }catch(e){} },
+  save(m){ try{ const f = {};
+      m.querySelectorAll('[name]').forEach(el=>{ if(el.type === 'radio' && !el.checked) return; f[el.name] = el.type === 'checkbox' ? el.checked : el.value; });
+      localStorage.setItem(this.KEY, JSON.stringify({at:Date.now(), f})); }catch(e){} },
+  apply(m, d, keepSlot){
+    Object.keys(d.f).forEach(n=>{
+      if(keepSlot && this.SLOT.includes(n)) return;                 // opened from a calendar slot: the slot that was clicked wins
+      const el = m.querySelector(`[name="${n}"]`); if(!el) return;
+      if(el.type === 'checkbox') el.checked = !!d.f[n];
+      else { if(el.tagName === 'SELECT' && ![...el.options].some(x=>x.value === String(d.f[n]))) return; el.value = d.f[n]; }
+    });
+    ['kind','productId','yards','schedDate','window'].forEach(n=>{ const el = m.querySelector(`[name="${n}"]`); if(!el) return;
+      try{ if(el.onchange) el.onchange({target:el}); else if(el.oninput) el.oninput({target:el}); }catch(e){}
+      el.dispatchEvent(new Event('change', {bubbles:true})); });
+  },
+  wire(m, keepSlot){
+    if(m.__draftStop) m.__draftStop();                              // the window is reused: drop any earlier listeners
+    const mark = document.createElement('i'); mark.id = 'newOrderMark'; mark.hidden = true; m.querySelector('.body').appendChild(mark);
+    let t = null;
+    const note = ()=>{ clearTimeout(t); t = setTimeout(()=>{ if(m.querySelector('#newOrderMark')) this.save(m); }, 350); };
+    m.addEventListener('input', note); m.addEventListener('change', note);
+    m.__draftStop = ()=>{ clearTimeout(t); m.removeEventListener('input', note); m.removeEventListener('change', note); };
+    const d = this.read(); if(!d) return;
+    const when = new Date(d.at), same = when.toDateString() === new Date().toDateString();
+    const bits = [d.f.customer, d.f.yards ? d.f.yards + ' yd' : '', (byId(DB.products, d.f.productId)||{}).name, d.f.address].filter(x=>String(x||'').trim());
+    const bar = document.createElement('div'); bar.id = 'draftBar';
+    bar.style.cssText = 'margin-bottom:10px;padding:8px 10px;border:1px solid rgba(237,161,0,.6);border-left:4px solid #eda100;border-radius:var(--r-sm);background:rgba(237,161,0,.09);font-size:12.5px;display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+    bar.innerHTML = `<span style="flex:1;min-width:200px"><b>An order was started and not added</b> — ${esc(bits.join(' · ') || 'no details')} <span class="muted">(${same ? '' : esc(prettyDate(when.toISOString().slice(0,10))) + ' '}${when.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})})</span></span>
+      <button type="button" class="btn sm primary" id="draftUse">Bring it back</button><button type="button" class="btn sm ghost" id="draftDrop">Discard</button>`;
+    const body = m.querySelector('.body'); body.insertBefore(bar, body.firstChild);
+    bar.querySelector('#draftUse').onclick = ()=>{ this.apply(m, d, keepSlot); bar.remove(); toast('Draft brought back'); };
+    bar.querySelector('#draftDrop').onclick = ()=>{ this.clear(); bar.remove(); };
+  }
+};
 /* ------------------------------------------------------------ order editor */
 function editOrder(id, prefill){
   const o = id ? orderById(id) : Object.assign({
@@ -7713,7 +7756,7 @@ function editOrder(id, prefill){
       DB.orders = DB.orders.filter(x=>x.id!==id);
       afterOrderChange(); closeModal();
     }}] : []),
-    {label:'Cancel', cls:'ghost', onClick:closeModal},
+    {label:'Cancel', cls:'ghost', onClick:(m)=>{ if(!id){ if(m.__draftStop) m.__draftStop(); OrderDraft.clear(); } closeModal(); }},
     {label: id? 'Save' : 'Add order', cls:'primary', onClick:(m)=>{
       /* Booking with nobody to drive it is allowed, but dispatch has to say yes first. */
       if(!m.__noDrvOk && !val(m,'driverId')){
@@ -7811,6 +7854,7 @@ function editOrder(id, prefill){
       if(sp && sp.length > 1 && Math.abs(sp.reduce((a,x)=>a+num(x.yards,0),0) - num(rec.yards,0)) < 0.01){
         if(id){ const i=DB.orders.findIndex(x=>x.id===id); DB.orders[i]=rec; }
         else DB.orders.push(rec);
+        if(!id){ if(m.__draftStop) m.__draftStop(); OrderDraft.clear(); }
         const made = applySplit(rec, sp, {commit: commitWanted});
         Store.save(); renderSchedule(); renderOrders(); renderIntake(); closeModal();
         const put = sp.filter(x=>x.iso).length;
@@ -7820,6 +7864,7 @@ function editOrder(id, prefill){
       }
 
       const commit = ()=>{
+        if(!id){ if(m.__draftStop) m.__draftStop(); OrderDraft.clear(); }             // added: the draft has done its job
         if(id){ const i=DB.orders.findIndex(x=>x.id===id); DB.orders[i]=rec; logActivity('edited', rec); }
         else { DB.orders.push(rec); logActivity('added', rec,
                rec.schedDate ? `booked ${prettyDate(rec.schedDate)}${rec.slotTime? ' '+min2hm(hm2min(rec.slotTime)):''}` : 'not booked yet'); }
@@ -7853,6 +7898,7 @@ function editOrder(id, prefill){
     }}
   ];
   openModal(id? 'Edit order':'New order', body, buttons);
+  if(!id) OrderDraft.wire($('#modal'), !!(prefill && (prefill.pinTruck || prefill.slotTime)));
   const m = $('#modal');
   const refreshKind = ()=>{
     const k = val(m,'kind');
