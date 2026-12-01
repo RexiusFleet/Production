@@ -238,7 +238,7 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .eday.off{background:repeating-linear-gradient(45deg,rgba(179,38,30,.2) 0 6px,rgba(179,38,30,.07) 6px 12px);
   color:var(--crit)}
 .eday.pattern{background:var(--surface-2);color:#c4c4bc}
-.eday.loan{background:transparent;box-shadow:inset 0 0 0 1px var(--rule)}
+.eday.loan{background:#dcdcd4}
 .eloan{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:9px 2px 3px;color:var(--ink-muted)}
 .eloan span{font-weight:400;text-transform:none;letter-spacing:0;margin-left:8px}
 .eday.explicit::after{content:'';position:absolute;top:3px;right:3px;width:4px;height:4px;
@@ -8871,9 +8871,9 @@ function renderEmpGrid(){
         continue;
       }
       const short = !dd.off && (dd.start || dd.end);
-      const cls = dd.off ? (dd.explicit? 'off' : 'pattern') : (short? 'on short' : 'on');
+      const cls = dd.off ? 'off' : (short? 'on short' : 'on');
       const label = dd.off
-        ? (dd.explicit ? (TIME_OFF_REASONS[dd.reason]||TIME_OFF_REASONS.off).short : '·')
+        ? (dd.explicit ? (TIME_OFF_REASONS[dd.reason]||TIME_OFF_REASONS.off).short : 'off')
         : (short ? `${(dd.start||'').slice(0,5).replace(/^0/,'')}` : '');
       const title = dd.off
         ? `${d.name} — ${prettyDate(iso)}: ${(TIME_OFF_REASONS[dd.reason]||TIME_OFF_REASONS.off).label}${dd.note? ' · '+dd.note:''}`
@@ -8895,7 +8895,7 @@ function renderEmpGrid(){
     `<span><i class="swatch" style="background:rgba(12,163,12,.6)"></i>working</span>` +
     `<span><i class="swatch" style="background:rgba(250,178,25,.7)"></i>short day</span>` +
     `<span><i class="swatch" style="background:rgba(208,59,59,.6)"></i>time off</span>` +
-    `<span><i class="swatch" style="background:#dcdcd4"></i>not a normal work day</span>` +
+    (loaners.length ? `<span><i class="swatch" style="background:#dcdcd4"></i>loaner, not working</span>` : '') +
     `<span><i class="swatch" style="background:var(--s1)"></i>set by hand</span>` +
     (loaners.length ? `<span style="flex-basis:100%"><b>Loaners</b> (${loaners.map(d=>esc(d.name)).join(', ')}) work the other way round: they are off unless you add a day.</span>` : '');
 
