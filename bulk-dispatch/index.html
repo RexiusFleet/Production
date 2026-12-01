@@ -5368,7 +5368,8 @@ function placeDefault(r, t){
   }
   return {max: Math.floor(max*10 + 1e-6)/10, room, take: Math.floor(take*10 + 1e-6)/10, why, st};
 }
-function openPlaceConfirm(id, truckId, time, iso, windowId, backKey){
+function openPlaceConfirm(id, truckId, time, iso, windowId, backKey, span){
+  span = Math.max(1, num(span, 1));
   const r = id ? requestById(id) : null, t = truckById(truckId);
   if(!t) return;
   const p = r ? reqProduct(r) : null;
@@ -5417,7 +5418,7 @@ function openPlaceConfirm(id, truckId, time, iso, windowId, backKey){
     {label:'Place it', cls:'primary', onClick:()=>{
       const hint = $('#placeHint');
       const outSel = $('#placeOut');
-      if(outSel && outSel.value){ closeModal(); openPlaceConfirm(outSel.value, truckId, time, iso, windowId, ($('#placeBack')||{}).value || null); return; }
+      if(outSel && outSel.value){ closeModal(); openPlaceConfirm(outSel.value, truckId, time, iso, windowId, ($('#placeBack')||{}).value || null, span); return; }
       let yd = 0;
       if(outOk){
         yd = num($('#placeYd').value, 0);
@@ -5439,8 +5440,10 @@ function openPlaceConfirm(id, truckId, time, iso, windowId, backKey){
         o = scheduleRequest(r.id, iso, truckId, time, yd, windowId);
         if(!o){ hint.textContent = 'That load could not be booked.'; return; }
         if(back) o.back = back;
+        if(span > 1){ o.slotSpan = span; clampSpan(o); }
       } else {
         o = backhaulOrder(back);
+        if(span > 1) o.slotSpan = span;
         DB.orders.push(o);
         bookOrder(o, iso, truckId, time);
         logActivity('added', o, `${back.label} back from Retail Yard — ${prettyDate(iso)} ${min2hm(hm2min(time))}`);
@@ -6700,6 +6703,7 @@ function clearDragPaint(){ $$('#sGrid .dragsel').forEach(el=>el.classList.remove
 
 function startDragOrder(iso, truckId, time, span){
   const t = truckById(truckId);
+  if(t && !isWindowTruck(t) && isYardTruck(t)){ openYardTruckBooking(truckId, time, iso, span); return; }     // 65, 85, 98: the same three choices as a click
   const mins = span * num(t.slotMinutes, 60);
   const endMin = hm2min(time) + mins;
   openModal(`New job — ${t.name}, ${prettyDate(iso)}`, `
@@ -6823,7 +6827,8 @@ function openYardTruckBooking(truckId, time, iso, span){
   const reqs = openRequests().filter(r=>reqRemaining(r) > 0.01 || r.goal === 'fill');
   const ground = groundPiles()[0], food = backChoices().find(c=>!c.pileId && /food/i.test(c.label)) || backChoices().find(c=>!c.pileId);
   const big = 'text-align:left;padding:10px 12px;text-transform:none;letter-spacing:0;font-weight:400';
-  openModal(`${t.name} — ${prettyDate(iso)} ${min2hm(hm2min(time))}`, `
+  span = Math.max(1, num(span, 1));
+  openModal(`${t.name} — ${prettyDate(iso)} ${min2hm(hm2min(time))}${span > 1 ? '–' + min2hm(hm2min(time) + span * num(t.slotMinutes,60)) : ''}`, `
     <div class="small muted" style="margin-bottom:10px">${esc(t.name)} holds ${r1(truckTotalYards(t))} yd${drv ? `, driven by ${esc(drv.name)}` : ''}. What is it doing?</div>
     <div style="display:grid;gap:8px">
       <div style="border:1px solid var(--rule);border-radius:var(--r-sm);padding:10px 12px">
@@ -6843,8 +6848,8 @@ function openYardTruckBooking(truckId, time, iso, span){
       </div>
       <button type="button" class="btn" id="ybNew" style="${big}"><b>New order</b><br><span class="small muted">A customer delivery on this truck at this time.</span></button>
     </div>`, [{label:'Cancel', cls:'ghost', onClick:closeModal}]);
-  $$('#modal [data-ybreq]').forEach(b=>b.onclick = ()=>{ closeModal(); openPlaceConfirm(b.dataset.ybreq, truckId, time, iso, null, null); });
-  $$('#modal [data-ybback]').forEach(b=>b.onclick = ()=>{ closeModal(); openPlaceConfirm(null, truckId, time, iso, null, b.dataset.ybback); });
+  $$('#modal [data-ybreq]').forEach(b=>b.onclick = ()=>{ closeModal(); openPlaceConfirm(b.dataset.ybreq, truckId, time, iso, null, null, span); });
+  $$('#modal [data-ybback]').forEach(b=>b.onclick = ()=>{ closeModal(); openPlaceConfirm(null, truckId, time, iso, null, b.dataset.ybback, span); });
   $('#ybYard').onclick = ()=>{ closeModal();
     editOrder(null, {schedDate:iso, pinTruck:truckId, slotTime:time, slotSpan:span, kind:'yard-haul', forceDepot:'home', destDepot: DB.settings.retailDepot || 'reload'}); };
   $('#ybNew').onclick = ()=>{ closeModal(); editOrder(null, {schedDate:iso, pinTruck:truckId, slotTime:time, slotSpan:span}); };
@@ -7370,7 +7375,7 @@ function editOrder(id, prefill){
       const inWave = ft && isWindowTruck(ft) && !o.slotTime && ['am','pm'].includes(o.window);
       const fixed = ft && (inWave || (o.slotTime && !isWindowTruck(ft)));          // started from a click on the calendar: truck and time are already chosen
       return fixed ? `<div class="small" style="padding:7px 10px;border:1px solid var(--rule);border-left:4px solid var(--brand);border-radius:var(--r-sm);background:var(--surface-2)">
-          Booking <b>${esc(ft.name)}</b> · ${esc(prettyDate(o.schedDate))} · ${inWave ? esc(WINDOWS[o.window].label) + ' wave' : min2hm(hm2min(o.slotTime))}</div>
+          Booking <b>${esc(ft.name)}</b> · ${esc(prettyDate(o.schedDate))} · ${inWave ? esc(WINDOWS[o.window].label) + ' wave' : min2hm(hm2min(o.slotTime)) + (num(o.slotSpan,1) > 1 ? '–' + min2hm(hm2min(o.slotTime) + num(o.slotSpan,1) * num(ft.slotMinutes,60)) : '')}</div>
         <span id="schedHint" hidden></span><div id="schedPicker" data-off="1" hidden></div>`
       : `<div class="spread" style="align-items:baseline;gap:10px;margin-top:2px">
       <span class="pk-title">The schedule</span>
