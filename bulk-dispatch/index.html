@@ -102,6 +102,8 @@ nav.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(-
 .tabcount{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 5px;
   margin-left:5px;border-radius:9px;background:var(--crit);color:#fff;
   font-size:10px;font-weight:700;font-family:var(--mono);vertical-align:1px}
+#cfCount{min-width:19px;height:19px;font-size:11px;box-shadow:0 0 0 2px rgba(208,59,59,.25)}
+nav.tabs button.needs{color:var(--crit)}
 main{flex:1;padding:18px;max-width:1800px;width:100%;margin:0 auto}
 .panel[hidden]{display:none}
 
@@ -2012,6 +2014,7 @@ const Store = {
   },
   save(which){
     try{ Undo.note(); }catch(e){ console.warn('undo', e); }
+    try{ if(typeof markTabCounts === 'function') markTabCounts(); }catch(e){}       // keep the red count on Confirm deliveries current
     this.saveLocal();
     if(this.configured){
       clearTimeout(this._t);
@@ -5095,7 +5098,9 @@ if(!window.__nowLineTimer) window.__nowLineTimer = setInterval(()=>{ try{ paintN
 
 function renderReqQueue(){
   try{ paintNowLine(); }catch(e){}
-  try{ const c = $('#cfCount'); if(c){ const k = closeoutItems(false).length; c.textContent = k; c.hidden = !k; } }catch(e){}
+  try{ const c = $('#cfCount'); if(c){ const k = closeoutItems(false).length; c.textContent = k; c.hidden = !k;
+      c.title = k ? `${k} delivery or haul${k===1?'':'s'} from before today still to confirm` : '';
+      const tab = c.closest('button'); if(tab) tab.classList.toggle('needs', !!k); } }catch(e){}
   const box = $('#sQueue');
   if(!box) return;
   // keep requests, and Retail Yard's hauls, in step with what just changed on the board
@@ -10966,7 +10971,9 @@ function binCell(r){
 }
 
 function markTabCounts(){
-  try{ const c = $('#cfCount'); if(c){ const k = closeoutItems(false).length; c.textContent = k; c.hidden = !k; } }catch(e){}
+  try{ const c = $('#cfCount'); if(c){ const k = closeoutItems(false).length; c.textContent = k; c.hidden = !k;
+      c.title = k ? `${k} delivery or haul${k===1?'':'s'} from before today still to confirm` : '';
+      const tab = c.closest('button'); if(tab) tab.classList.toggle('needs', !!k); } }catch(e){}
   const el = $('#reqCount'); if(!el) return;
   const n = openRequests().length;
   el.textContent = n; el.hidden = !n;
@@ -11532,6 +11539,7 @@ function showTab(name){
 }
 
 function renderAll(){
+  try{ markTabCounts(); }catch(e){}
   renderSchedule(); renderOrders(); renderRequests();
   renderFleet(); renderDrivers(); renderProducts(); renderZones(); renderActivity(); renderIntake();
   settingsToForm(); updatePills();
