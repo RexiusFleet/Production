@@ -925,7 +925,7 @@ VIEWS.yard={
         D.activeBins.forEach(b=>{ const s=D.stats[b.id];
           if(['low','out','watch'].includes(s.st)&&!s.hasReq&&b.product_id){
             const why = `is at ${fmtN(s.onHand)} yd³ (reorder at ${fmtN(b.reorder_yd)})`;
-            items.push(`<div class="alert" style="--c:var(--${s.st==='out'?'bad':'warn'})"><p><b>${esc(b.code)} ${esc(prodName(b.product_id))}</b> ${why}.</p>
+            items.push(`<div class="alert" style="--c:var(--${s.st==='out'?'bad':'warn'})"><p><b>${esc(prodName(b.product_id))}</b> ${why}.</p>
               <div class="btns"><button class="btn sm primary" data-act="quickReq" data-bin="${b.id}">${isBulk(b.product_id)?'Order product':'Record delivery'}</button></div></div>`);
           }});
         if(D.unmapped.length) items.push(`<div class="alert" style="--c:var(--warn)"><p><b>${D.unmapped.length} Shopify line${D.unmapped.length>1?'s':''}</b> are on hold. They draw from inventory once their product is linked.</p><div class="btns"><button class="btn sm" data-act="tab" data-tab="pulls">Link products</button></div></div>`);
