@@ -4513,6 +4513,7 @@ function renderSchedule(){
         ${pt && pt.loads? `<span>${pt.loads} loads · ${pt.yards} yd</span>`:''}
         ${books.filter(isNewOrder).length? `<span class="mnew">${books.filter(isNewOrder).length} new</span>`:''}
         <button class="icon-btn" data-truckmenu="${esc(t.id)}" title="Open or block the whole day">&#8942;</button>
+        <button class="btn sm ghost" data-truckmap="${esc(t.id)}" title="Open this truck's stops for the day in Google Maps" style="padding:1px 7px">Map</button>
       </div>${(()=>{
         if(isWindowTruck(t) || !isYardTruck(t)) return '';
         const d = dutyOn(iso, t.id);
@@ -6581,6 +6582,9 @@ function wireGrid(){
   $$('#sGrid [data-truckmenu]').forEach(el=>{
     el.onclick = e=>{ e.stopPropagation(); truckDayMenu(el.dataset.truckmenu); };
   });
+  $$('#sGrid [data-truckmap]').forEach(el=>{
+    el.onclick = e=>{ e.stopPropagation(); openTruckMap(UI.date, el.dataset.truckmap); };
+  });
   $$('#sGrid [data-daydriver]').forEach(el=>{
     el.onclick = e=>{ e.stopPropagation(); dayDriverDialog(UI.date, el.dataset.daydriver); };
   });
@@ -6997,6 +7001,72 @@ function doubleLoadMath(truck, depot, ptOther, ptNew, product, ydOther, ydNew){
   const wait = leg(depot, first.pt) + serviceMinutes(truck || {}, first.yd) + leg(first.pt, second) - leg(depot, second);
   return {together:Math.round(together), separate:Math.round(separate), saved:Math.round(separate - together), est,
           apart:Math.round(leg(ptOther, ptNew)), wait:Math.max(0, Math.round(wait)), newIsSecond: otherFirst <= newFirst};
+}
+/* ------------------------------------------------- a truck's day on Google Maps
+ * Opens Google Maps (a normal link — no key is used or stored) with the truck's stops in the order it runs them,
+ * leaving from the yard each load leaves from and ending back at the home yard. */
+function mapPointOf(o){
+  if(!o) return null;
+  if(o.kind && o.kind !== 'delivery' && o.destDepot){ const d = depotPoints()[o.destDepot]; if(d) return {q:d.addr || `${d.lat},${d.lng}`, label:d.name}; }
+  const has = o.lat != null && o.lng != null && o.lat !== '' && o.lng !== '';
+  if(o.address && !o.addrApprox) return {q:o.address, label:jobLabel(o)};
+  if(has) return {q:`${num(o.lat)},${num(o.lng)}`, label:jobLabel(o)};
+  if(o.address) return {q:o.address, label:jobLabel(o)};
+  return null;
+}
+/** [{title, points:[{q,label}]}] — one entry per load (or per job on an hourly truck), in time order. */
+function truckDayLegs(iso, truckId){
+  const dp = depotPoints(), yard = id=>{ const d = dp[id] || dp.home; return d ? {q:d.addr || `${d.lat},${d.lng}`, label:d.name, yard:true} : null; };
+  const legs = [], missing = [];
+  const plan = DB.plans[iso] || (()=>{ try{ return runDay(iso); }catch(e){ return null; } })();
+  const pt = plan && (plan.trucks||[]).find(x=>x.truckId === truckId);
+  const seen = new Set();
+  if(pt) (pt.trips||[]).slice().sort((a,b)=>a.startMin - b.startMin).forEach((tr,k)=>{
+    const pts = [yard(tr.depot)];
+    (tr.stops||[]).forEach(st=>{ const o = orderById(st.orderId); if(!o) return; seen.add(o.id);
+      const p = mapPointOf(o); if(p) pts.push(p); else missing.push(jobLabel(o)); });
+    if(pts.length > 1) legs.push({title:`Load ${k+1} — leaves ${min2hm(tr.loadDoneMin != null ? tr.loadDoneMin : tr.startMin)}`, points:pts.filter(Boolean)});
+  });
+  (DB.orders||[]).filter(o=>o.schedDate === iso && o.pinTruck === truckId && o.slotTime && o.status !== 'cancelled' && !o.outside && !seen.has(o.id))
+    .sort((a,b)=>a.slotTime.localeCompare(b.slotTime)).forEach(o=>{
+      const p = mapPointOf(o); if(!p){ missing.push(jobLabel(o)); return; }
+      const from = jobKind(o) === 'debris' ? yard('reload') : yard(o.fromDepot || o.depot || (depotsFor(productOf(o))[0]||{}).id || 'home');
+      legs.push({title:`${min2hm(hm2min(o.slotTime))} — ${jobLabel(o)}`, points:[from, p].filter(Boolean), at:hm2min(o.slotTime)});
+    });
+  return {legs, missing};
+}
+function mapsDirUrl(points){
+  const q = x=>encodeURIComponent(x.q);
+  const mid = points.slice(1, -1);
+  return `https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=${q(points[0])}&destination=${q(points[points.length-1])}` +
+    (mid.length ? `&waypoints=${mid.map(q).join('%7C')}` : '');
+}
+function openTruckMap(iso, truckId){
+  const t = truckById(truckId); if(!t) return;
+  const {legs, missing} = truckDayLegs(iso, truckId);
+  if(!legs.length){ toast(missing.length ? `${t.name}: no address to map for ${missing.join(', ')}` : `${t.name} has nothing booked ${prettyDate(iso)}`, 5000); return; }
+  const home = (()=>{ const d = depotPoints().home; return {q:d.addr || `${d.lat},${d.lng}`, label:d.name, yard:true}; })();
+  // the whole day as one route: every load's yard and stops in order, without repeating a point twice in a row
+  const day = [];
+  legs.forEach(l=>l.points.forEach(p=>{ if(!day.length || day[day.length-1].q !== p.q) day.push(p); }));
+  if(day[day.length-1].q !== home.q) day.push(home);
+  const MAX = 11;                                       // Google Maps takes a start, an end and 9 stops between
+  const stopsN = day.filter(p=>!p.yard).length;
+  const row = (title, pts, sub)=>`<div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--rule)">
+      <div style="flex:1;min-width:0"><b>${esc(title)}</b><div class="small muted" style="overflow:hidden;text-overflow:ellipsis">${esc(sub)}</div></div>
+      <a class="btn sm primary" target="_blank" rel="noopener" href="${esc(mapsDirUrl(pts))}">Open in Google Maps</a></div>`;
+  const legRows = legs.map(l=>{ const pts = l.points[l.points.length-1].yard ? l.points : l.points.concat([l.points[0]]);
+    return row(l.title, pts, l.points.filter(p=>!p.yard).map(p=>p.label).join(' → ') || l.points.map(p=>p.label).join(' → ')); }).join('');
+  if(day.length <= MAX && legs.length === 1 && !missing.length){ window.open(mapsDirUrl(day), '_blank', 'noopener'); return; }
+  openModal(`${esc(t.name)} on the map — ${esc(prettyDate(iso))}`, `
+    ${day.length <= MAX
+      ? row('The whole day', day, `${stopsN} stop${stopsN===1?'':'s'}, in the order the truck runs them, back to ${home.label} at the end`)
+      : `<div class="small" style="padding:7px 0;border-top:1px solid var(--rule)">The whole day is ${day.length} points — more than Google Maps takes in one route (11). Open it load by load:</div>`}
+    <div class="small muted" style="margin:10px 0 2px;text-transform:uppercase;letter-spacing:.06em;font-weight:700">Load by load</div>
+    ${legRows}
+    ${missing.length ? `<div class="small" style="margin-top:10px;color:var(--crit)">Not on the map — no address: ${esc(missing.join(', '))}</div>` : ''}
+    <div class="small muted" style="margin-top:10px">Each button opens Google Maps in a new tab with the stops in order.</div>`, [
+    {label:'Close', cls:'ghost', onClick:closeModal}]);
 }
 /** A click on a wave truck's morning or afternoon opens a new order already set to that truck, day and window. */
 function newOrderInWave(truckId, windowId, iso){
