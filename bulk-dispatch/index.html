@@ -238,6 +238,9 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .eday.off{background:repeating-linear-gradient(45deg,rgba(179,38,30,.2) 0 6px,rgba(179,38,30,.07) 6px 12px);
   color:var(--crit)}
 .eday.pattern{background:var(--surface-2);color:#c4c4bc}
+.eday.loan{background:transparent;box-shadow:inset 0 0 0 1px var(--rule)}
+.eloan{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:9px 2px 3px;color:var(--ink-muted)}
+.eloan span{font-weight:400;text-transform:none;letter-spacing:0;margin-left:8px}
 .eday.explicit::after{content:'';position:absolute;top:3px;right:3px;width:4px;height:4px;
   border-radius:50%;background:var(--s1)}
 .ecount{font-size:10px;text-align:center;color:var(--ink-muted);padding-top:3px;font-family:var(--mono)}
@@ -4496,11 +4499,12 @@ function renderSchedule(){
     const span = Math.max(1, Math.round(num(t.slotMinutes,60)/step));
     const blocked = blockedSlots(iso, t.id);
     if(!truckRunsOn(iso, t.id)){
-      const who = (DB.drivers||[]).filter(d=>(d.truckIds||[]).includes(t.id)).map(d=>d.name);
+      const who = (DB.drivers||[]).filter(d=>d.active !== false && !d.loaner && (d.truckIds||[]).includes(t.id)).map(d=>d.name);
       html += `<div class="scell blocked" style="grid-column:${i+2};grid-row:2 / span ${ticks};
                  align-items:center;justify-content:center;text-align:center">
         <div><b>No driver</b><div style="margin-top:4px;opacity:.8">${truckNoDriver(iso, t.id) ? 'set to no driver for this day — the ▾ beside the truck name puts someone back'
-          : who.length ? esc(who.join(' / ')) + ' not working' : 'nobody is qualified on this truck'}</div>${(()=>{
+          : who.length ? esc(who.join(' / ')) + ' not working'
+          : ((DB.drivers||[]).some(d=>d.active !== false && d.loaner && (d.truckIds||[]).includes(t.id)) ? 'nobody is on this truck today' : 'nobody is qualified on this truck')}</div>${(()=>{
             const stuck = (DB.orders||[]).filter(o=>o.schedDate === iso && o.pinTruck === t.id && orderNoDriver(o));
             return stuck.length ? `<div class="nodrv-list"><b>⚠ ${stuck.length} booked on this truck</b>${stuck.map(o=>
               `<button class="btn sm" data-book="${esc(o.id)}" data-bookday="${esc(iso)}">${o.slotTime ? min2hm(hm2min(o.slotTime)) + ' · ' : ''}${esc(jobLabel(o))}</button>`).join('')}</div>` : ''; })()}</div></div>`;
@@ -8843,7 +8847,7 @@ function renderEmpGrid(){
     const el = document.getElementById(id);
     if(el) el.setAttribute('aria-pressed', String(UI.empMode === (id==='empModeOff'?'off':'hours')));
   });
-  if(!emps.length){ grid.innerHTML = `<div class="empty">Add an employee to get started.</div>`; return; }
+  if(!emps.length && !loaners.length){ grid.innerHTML = `<div class="empty">Add an employee to get started.</div>`; return; }
 
   grid.style.gridTemplateColumns = `150px repeat(${days.length}, minmax(26px,1fr))`;
   const months = [];
@@ -8857,10 +8861,15 @@ function renderEmpGrid(){
       ${['S','M','T','W','T','F','S'][dow]}<b>${+iso.split('-')[2]}</b></div>`;
   }).join('');
 
-  for(const d of emps){
+  for(const d of emps.concat(loaners)){
+    if(d.loaner && d === loaners[0]) html += `<div class="eloan" style="grid-column:1 / -1">Loaners <span>not scheduled unless a day is added — click a day to put them to work, click again to take it back</span></div>`;
     html += `<div class="ename"><span>${esc(d.name)}</span></div>`;
     for(const iso of days){
       const dd = driverDay(iso, d);
+      if(d.loaner && dd.off && !(dd.explicit && dd.reason !== 'loaner' && dd.reason !== 'off')){        // a loaner's ordinary day: blank, nothing to enter
+        html += `<div class="eday pattern loan" data-emp="${esc(d.id)}" data-day="${esc(iso)}" title="${esc(d.name)} — ${esc(prettyDate(iso))}: not working. Click to add this day."></div>`;
+        continue;
+      }
       const short = !dd.off && (dd.start || dd.end);
       const cls = dd.off ? (dd.explicit? 'off' : 'pattern') : (short? 'on short' : 'on');
       const label = dd.off
@@ -8888,13 +8897,15 @@ function renderEmpGrid(){
     `<span><i class="swatch" style="background:rgba(208,59,59,.6)"></i>time off</span>` +
     `<span><i class="swatch" style="background:#dcdcd4"></i>not a normal work day</span>` +
     `<span><i class="swatch" style="background:var(--s1)"></i>set by hand</span>` +
-    (loaners.length ? `<span style="flex-basis:100%"><b>Loaners:</b> ${loaners.map(d=>esc(d.name)).join(', ')} — not on this grid. They only work when put on a truck (the ▾ beside a truck’s name on the Schedule), so there is no time off to enter.</span>` : '');
+    (loaners.length ? `<span style="flex-basis:100%"><b>Loaners</b> (${loaners.map(d=>esc(d.name)).join(', ')}) work the other way round: they are off unless you add a day.</span>` : '');
 
   wireEmpGrid();
 }
 
 /** Mark a day off, or put it back to how it was before anyone touched it. */
 function setEmpOff(iso, id, turnOff){
+  const lo = byId(DB.drivers, id);
+  if(lo && lo.loaner){ setDriverDay(iso, id, turnOff ? null : {off:false}); return; }      // a loaner: add the day, or take it back
   if(turnOff){ setDriverDay(iso, id, {off:true, reason:'off'}); return; }
   setDriverDay(iso, id, null);                                   // drop the hand-set day off
   const d = byId(DB.drivers, id);
