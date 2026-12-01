@@ -493,7 +493,11 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .wnext.home{background:#dff3e4;color:#0b5a23;box-shadow:inset 3px 0 0 #0f7a2e}
 .adddrv{font:inherit;font-size:11px;font-weight:700;color:#fff;background:var(--crit);border:0;border-radius:3px;padding:2px 7px;cursor:pointer;white-space:nowrap}
 .adddrv:hover{filter:brightness(1.15)}
-.maplink{display:inline-block;margin-left:8px;font-size:12px;font-weight:600;white-space:nowrap}
+.maplink{display:inline-flex;align-items:center;gap:4px;margin-left:8px;font-size:12px;font-weight:600;white-space:nowrap;padding:3px 9px;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--surface);color:inherit;text-decoration:none}
+.maplink:hover{border-color:var(--brand)}
+.btn.mapbtn{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;background:var(--surface);border:1px solid #c9c9c1;box-shadow:0 1px 0 rgba(0,0,0,.06);font-weight:700}
+.btn.mapbtn:hover{border-color:var(--brand)}
+svg.pin{flex:none}
 .drvchip{display:inline-block;background:var(--ink);color:#fff;border-radius:3px;padding:1px 7px;font-size:11px;font-weight:700;letter-spacing:.02em}
 .sgrid .dwname{padding:8px 10px;border-top:1px solid var(--rule);display:flex;flex-direction:column;gap:2px;font-size:13px;background:var(--surface)}
 .sgrid .dwcell{padding:6px 7px;border-top:1px solid var(--rule);border-left:1px solid var(--rule);min-height:56px;cursor:pointer;display:flex;flex-direction:column;gap:4px;background:var(--surface)}
@@ -4543,7 +4547,7 @@ function renderSchedule(){
         ${pt && pt.loads? `<span>${pt.loads} loads · ${pt.yards} yd</span>`:''}
         ${books.filter(isNewOrder).length? `<span class="mnew">${books.filter(isNewOrder).length} new</span>`:''}
         <button class="icon-btn" data-truckmenu="${esc(t.id)}" title="Open or block the whole day">&#8942;</button>
-        <button class="btn sm ghost" data-truckmap="${esc(t.id)}" title="Open this truck's stops for the day in Google Maps" style="padding:1px 7px">Map</button>
+        <button class="btn sm mapbtn" data-truckmap="${esc(t.id)}" title="Open this truck's stops for the day in Google Maps">${PIN_SVG}Map</button>
       </div>${(()=>{
         if(isWindowTruck(t) || !isYardTruck(t)) return '';
         const d = dutyOn(iso, t.id);
@@ -7145,6 +7149,8 @@ function doubleLoadMath(truck, depot, ptOther, ptNew, product, ydOther, ydNew){
 /* ------------------------------------------------- a truck's day on Google Maps
  * Opens Google Maps (a normal link — no key is used or stored) with the truck's stops in the order it runs them,
  * leaving from the yard each load leaves from and ending back at the home yard. */
+/* a plain location pin (drawn here, not anybody's logo) */
+const PIN_SVG = '<svg class="pin" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="#d93025" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7z"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></svg>';
 function mapPointOf(o){
   if(!o) return null;
   if(o.kind && o.kind !== 'delivery' && o.destDepot){ const d = depotPoints()[o.destDepot]; if(d) return {q:d.addr || `${d.lat},${d.lng}`, label:d.name}; }
@@ -7312,7 +7318,7 @@ function openBookingDetail(orderId, iso){
       ${isInternal(o)? `<tr><td class="muted">Job</td><td>${esc(JOB_KINDS[jobKind(o)].label)} · ${esc(jobRoute(o))}</td></tr>`:''}
       <tr><td class="muted">${isInternal(o)? 'Route' : 'Address'}</td><td>${esc(isInternal(o)? jobRoute(o) : (o.address||'—'))}${(()=>{ const mp = mapPointOf(o); if(!mp) return '';
         const q = encodeURIComponent(mp.q);
-        return ` <a class="maplink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${q}" title="Open this address in Google Maps">Open in Google Maps ↗</a>`; })()}</td></tr>
+        return ` <a class="maplink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${q}" title="Open this address in Google Maps">${PIN_SVG}Open in Google Maps</a>`; })()}</td></tr>
       <tr><td class="muted">Product</td><td>${esc(prod? prod.name : '—')}</td></tr>
       <tr><td class="muted">Quantity</td><td>${jobKind(o) === 'debris' && o.back ? esc(uTxt(o.yards)) + ' <span class="muted">(' + num(o.yards) + ' yd)</span>' : num(o.yards) + ' yd'}</td></tr>
       ${o.back && jobKind(o) !== 'debris' ? `<tr><td class="muted">Coming back</td><td>${esc(uTxt(o.back.yards))} of ${esc(o.back.label)}</td></tr>` : ''}
