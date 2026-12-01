@@ -652,6 +652,7 @@ td.pk.yes > span{padding:6px 9px 2px}
 .pkwait{padding:14px 10px;font-size:11.5px;color:var(--ink-muted);border:1px solid var(--rule);
   border-radius:var(--r-sm);background:var(--surface-2)}
 .pkmore{display:flex;align-items:center;gap:10px;padding:7px 2px 0}
+.tripopts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding:8px 10px;border:1px solid rgba(15,122,46,.45);border-left:4px solid #0f7a2e;border-radius:var(--r-sm);background:rgba(15,122,46,.07);font-size:12.5px}
 .splitlist{display:flex;flex-direction:column;gap:5px}
 .splitrow{display:grid;grid-template-columns:22px 62px 1fr 110px 86px;gap:7px;align-items:center;
   padding:6px 8px;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--surface)}
@@ -8068,9 +8069,13 @@ function nearestBooked(pt, pick){
 /** Biggest single delivery for this order, across the trucks that could take it. */
 function oneDropMax(o){
   const prod = productOf(o);
-  const pool = activeTrucks();
+  const capOf = t=>Math.floor(effCapacity(t, prod, {internal: isInternal(o)}).cap * 10 + 1e-6) / 10;
+  // a truck chosen for the job sets the size of a drop; otherwise it is what the delivery (wave) trucks carry
+  const pin = o.pinTruck ? truckById(o.pinTruck) : null;
+  if(pin) return capOf(pin);
+  const wave = activeTrucks().filter(isWindowTruck), pool = wave.length && !isInternal(o) ? wave : activeTrucks();
   if(!pool.length) return 0;
-  return r1(Math.max(0, ...pool.map(t=>effCapacity(t, prod, {internal: isInternal(o)}).cap)));
+  return r1(Math.max(0, ...pool.map(capOf)));
 }
 
 /** How this order would have to be broken up. [] when it fits in one. */
@@ -8087,18 +8092,29 @@ function splitPlan(o){
   }
   return parts;
 }
+/** Every truck that can carry this product, with how many trips the whole job is on it. Fewest trips first. */
+function truckTripOptions(o){
+  const prod = productOf(o), want = num(o.yards, 0);
+  if(!prod || !(want > 0)) return [];
+  return boardTrucks().map(t=>{
+    const cap = Math.floor(effCapacity(t, prod, {internal: isInternal(o)}).cap * 10 + 1e-6) / 10;
+    if(!(cap > 0.01)) return null;
+    const trips = Math.ceil((want - 0.01) / cap);
+    const parts = []; let left = want;
+    while(left > 0.01 && parts.length < 40){ const take = r1(Math.min(left, cap)); parts.push(take); left = r1(left - take); }
+    return {t, cap, trips, parts};
+  }).filter(Boolean).sort((a,b)=>a.trips - b.trips || b.cap - a.cap);
+}
 
 function splitReason(o){
   const prod = productOf(o);
   const per = oneDropMax(o);
-  const lim = prod ? activeTrucks().map(t=>effCapacity(t, prod, {internal:isInternal(o)}))
-    .filter(c=>Math.abs(c.cap - per) < 0.01)[0] : null;
-  if(lim && lim.limit === 'product')
-    return `${prod.name} only goes out ${r1(num(prod.maxYardsPerLoad,0))} yd at a time`;
-  const biggest = activeTrucks().find(t=>
-    Math.abs(effCapacity(t, prod, {internal:isInternal(o)}).cap - per) < 0.01);
-  return `${(biggest||{}).name || 'the biggest truck'} carries ${per} yd of this in one trip` +
-         (lim && lim.limit === 'weight' ? ' (weight)' : '');
+  const pin = o.pinTruck ? truckById(o.pinTruck) : null;
+  const who = pin || activeTrucks().filter(t=>isInternal(o) || isWindowTruck(t) || !activeTrucks().some(isWindowTruck))
+    .find(t=>Math.abs(Math.floor(effCapacity(t, prod, {internal:isInternal(o)}).cap * 10 + 1e-6) / 10 - per) < 0.01);
+  const lim = who ? effCapacity(who, prod, {internal:isInternal(o)}) : null;
+  return `${(who||{}).name || 'the truck'} carries ${per} yd of this in one trip` +
+         (lim && lim.limit === 'weight' ? ' (weight limit)' : '');
 }
 
 /** Orders that are parts of the same split. */
@@ -8121,6 +8137,21 @@ function proposeSplit(o, parts, fromISO){
   const ro = roomOpts(o);
   const taken = {};                       // iso|window -> yards already proposed
   const out = [];
+  const pin = o.pinTruck ? truckById(o.pinTruck) : null;
+  if(pin && !isWindowTruck(pin)){           // an hourly truck: each drop takes the next free time slot on that truck
+    for(const yd of parts){
+      let put = null;
+      for(let d=0; d<30 && !put; d++){
+        const iso = addDays(fromISO || todayISO(), d);
+        if(o.earliest && iso < o.earliest) continue;
+        if(closedDaySet().has(dowOf(iso))) continue;
+        const free = hourlyFree(o, pin, iso, yd).filter(tm=>!taken[iso + '|' + tm]);
+        if(free.length){ put = {iso, time:free[0], window:null, yards:yd, truckId:pin.id}; taken[iso + '|' + free[0]] = 1; }
+      }
+      out.push(put || {iso:null, time:null, window:null, yards:yd, truckId:pin.id});
+    }
+    return out;
+  }
   for(let i=0;i<parts.length;i++){
     const yd = parts[i];
     let put = null;
@@ -8133,7 +8164,7 @@ function proposeSplit(o, parts, fromISO){
         // one probe per window is honest; a second drop into a window we already
         // filled this round would need the plan re-solved with the first in place
         if(taken[key]) continue;
-        if(waveRoom(iso, w, yd, ro).ok){ put = {iso, window:w, yards:yd}; taken[key] = yd; break; }
+        if((pin ? computeWaveRoom(iso, w, yd, pin.id, ro) : waveRoom(iso, w, yd, ro)).ok){ put = {iso, window:w, yards:yd, truckId: pin ? pin.id : null}; taken[key] = yd; break; }
       }
     }
     out.push(put || {iso:null, window:null, yards:yd});
@@ -8141,6 +8172,13 @@ function proposeSplit(o, parts, fromISO){
   return out;
 }
 
+/** Free time slots on one hourly truck on one day for a drop of this size. */
+function hourlyFree(o, t, iso, yd){
+  const now = new Date(), nowMin = now.getHours()*60 + now.getMinutes();
+  const blocked = new Set(blockedSlots(iso, t.id));
+  return truckSlotTimes(t).filter(tm=>!blocked.has(tm) && !bookingCovering(iso, t.id, tm) && !dutyCovers(dutyOn(iso, t.id), tm) &&
+    (iso !== todayISO() || hm2min(tm) >= nowMin + 30));
+}
 /** Turn one order into N linked deliveries and book the ones with a slot. */
 function applySplit(o, plan, opts){
   opts = opts || {};
@@ -8153,8 +8191,11 @@ function applySplit(o, plan, opts){
     part.groupOf = plan.length;
     part.yards = p.yards;
     if(i > 0 && !DB.orders.some(x=>x.id === part.id)) DB.orders.push(part);
-    if(p.iso && p.window){
-      bookWave(part, p.iso, p.window, {commit: opts.commit || 'window'});
+    if(p.iso && p.time && p.truckId){
+      part.waveDate = null; part.windowId = null;
+      bookOrder(part, p.iso, p.truckId, p.time);
+    } else if(p.iso && p.window){
+      bookWave(part, p.iso, p.window, {commit: opts.commit || 'window', pinTruck: p.truckId || undefined});
     } else {
       part.waveDate = null; part.windowId = null; part.schedDate = null;
     }
@@ -8189,6 +8230,7 @@ function pickerProbe(m){
     forceDepot: val(m,'forceDepot') || null,
     earliest: val(m,'earliest') || null,
     commit: val(m,'window') === 'firm' ? 'firm' : 'window',
+    pinTruck: val(m,'pinTruck') || null,
     firmTime: val(m,'firmTime') || null
   };
 }
@@ -8222,7 +8264,7 @@ function shortWhy(why){
 function renderSplitPlan(m, box, probe, parts){
   const ro = roomOpts(probe);
   const key = m.__splitKey;
-  const now = [probe.productId, probe.yards, probe.address].join('|');
+  const now = [probe.productId, probe.yards, probe.address, probe.pinTruck || ''].join('|');
   if(key !== now || !m.__splitPlan){
     m.__splitKey = now;
     m.__splitPlan = proposeSplit(probe, parts, val(m,'earliest') || todayISO());
@@ -8240,12 +8282,30 @@ function renderSplitPlan(m, box, probe, parts){
     return out.join('');
   };
 
+  const pinT = probe.pinTruck ? truckById(probe.pinTruck) : null;
+  const hourlyPin = pinT && !isWindowTruck(pinT);
+  const opts = truckTripOptions(probe);
+  const fewer = opts.filter(x=>x.trips < parts.length && (!pinT || x.t.id !== pinT.id));
+  const timeOptions = (p)=>{ if(!p.iso) return '<option value="">—</option>';
+    const free = hourlyFree(probe, pinT, p.iso, p.yards);
+    const list = p.time && !free.includes(p.time) ? [p.time].concat(free) : free;
+    return list.length ? list.map(tm=>`<option value="${tm}" ${p.time===tm?'selected':''}>${min2hm(hm2min(tm))}</option>`).join('') : '<option value="">no slot free</option>'; };
+  const fitChip = (p)=>{
+    if(!p.iso) return '<span class="chip warn">nothing found</span>';
+    if(hourlyPin) return p.time && hourlyFree(probe, pinT, p.iso, p.yards).includes(p.time) ? '<span class="chip ok">fits</span>' : '<span class="chip late">slot taken</span>';
+    const r = pinT ? computeWaveRoom(p.iso, p.window, p.yards, pinT.id, ro) : waveRoom(p.iso, p.window, p.yards, ro);
+    return r.ok ? '<span class="chip ok">fits</span>' : `<span class="chip late">${esc(shortWhy(r.why))}</span>`; };
+
   box.innerHTML = `
     <div class="warnbox">
-      <b>${num(probe.yards)} yd needs ${parts.length} deliveries.</b>
+      <b>${num(probe.yards)} yd is ${parts.length} loads${pinT ? ' on ' + esc(pinT.name) : ''}.</b>
       <span>${esc(splitReason(probe))}, so this goes out as
         ${esc(parts.map(x=>x+' yd').join(' + '))}.</span>
     </div>
+    ${fewer.length ? `<div class="tripopts"><b>Fewer trips on another truck:</b>
+      ${fewer.slice(0,4).map(x=>`<button type="button" class="btn sm" data-usetruck="${esc(x.t.id)}" title="Split the order by what ${esc(x.t.name)} carries">
+        ${esc(x.t.name)} — ${x.trips} trip${x.trips===1?'':'s'} <span class="muted">(${x.cap} yd a load${x.trips > 1 ? ': ' + x.parts.map(y=>y).join(' + ') : ''})</span></button>`).join('')}</div>` : ''}
+    ${pinT ? `<div class="small" style="margin:6px 0 0"><a href="#" id="splitUnpin">Use the delivery trucks instead of ${esc(pinT.name)}</a></div>` : ''}
     <div class="small muted" style="margin:7px 0 6px">Each drop is its own delivery and can land on
       its own day — change any of them here. ${placed < plan.length
         ? `<b style="color:#8a6100">${plan.length - placed} still need a day.</b>` : ''}</div>
@@ -8254,15 +8314,13 @@ function renderSplitPlan(m, box, probe, parts){
         <span class="splitno">${i+1}</span>
         <span class="splityd">${p.yards} yd</span>
         <select data-sday="${i}">${dayOptions(p.iso)}</select>
-        <select data-swin="${i}" ${p.iso? '':'disabled'}>
+        ${hourlyPin
+          ? `<select data-stime="${i}" ${p.iso? '':'disabled'}>${timeOptions(p)}</select>`
+          : `<select data-swin="${i}" ${p.iso? '':'disabled'}>
           ${['am','pm'].map(w=>`<option value="${w}" ${p.window===w?'selected':''}>${
             esc(WINDOWS[w].label)}</option>`).join('')}
-        </select>
-        <span class="splitstate" data-sstate="${i}">${
-          p.iso ? (waveRoom(p.iso, p.window, p.yards, ro).ok
-            ? '<span class="chip ok">fits</span>'
-            : `<span class="chip late">${esc(shortWhy(waveRoom(p.iso,p.window,p.yards,ro).why))}</span>`)
-          : '<span class="chip warn">nothing found</span>'}</span>
+        </select>`}
+        <span class="splitstate" data-sstate="${i}">${fitChip(p)}</span>
       </div>`).join('')}</div>
     <div class="pkmore">
       <button type="button" class="btn primary" id="splitGo"${placed? '':' disabled'}>
@@ -8270,26 +8328,36 @@ function renderSplitPlan(m, box, probe, parts){
       <button type="button" class="btn sm" id="splitAgain">Find slots again</button>
     </div>`;
 
+  /* choosing a truck re-splits the order by what that truck carries */
+  const setPin = (tid)=>{ const pe = m.querySelector('[name="pinTruck"]'); if(!pe) return;
+    pe.value = tid; m.__splitPlan = null; m.__splitKey = null; m.__splitConfirmed = null; renderSlotPicker(m); if(m.__refreshPair) m.__refreshPair(); };
+  $$('#schedPicker [data-usetruck]').forEach(b=>b.onclick = ()=>setPin(b.dataset.usetruck));
+  { const un = box.querySelector('#splitUnpin'); if(un) un.onclick = e=>{ e.preventDefault(); setPin(''); }; }
+
   const restate = (i)=>{
     const p = plan[i];
     const el = box.querySelector(`[data-sstate="${i}"]`);
     if(!el) return;
-    el.innerHTML = p.iso
-      ? (waveRoom(p.iso, p.window, p.yards, ro).ok
-          ? '<span class="chip ok">fits</span>'
-          : `<span class="chip late">${esc(shortWhy(waveRoom(p.iso,p.window,p.yards,ro).why))}</span>`)
-      : '<span class="chip warn">nothing found</span>';
+    el.innerHTML = fitChip(p);
     const go = box.querySelector('#splitGo');
     if(go) go.disabled = !plan.some(x=>x.iso);
   };
   $$('#schedPicker [data-sday]').forEach(el=>el.onchange = ()=>{
     const i = num(el.dataset.sday);
     plan[i].iso = el.value || null;
-    if(!plan[i].window) plan[i].window = 'am';
-    const w = box.querySelector(`[data-swin="${i}"]`);
-    if(w) w.disabled = !plan[i].iso;
+    if(hourlyPin){
+      const others = plan.filter((x,k)=>k !== i && x.iso === plan[i].iso).map(x=>x.time);
+      const free = plan[i].iso ? hourlyFree(probe, pinT, plan[i].iso, plan[i].yards).filter(tm=>!others.includes(tm)) : [];
+      plan[i].time = free[0] || null; plan[i].truckId = pinT.id;
+      const ts = box.querySelector(`[data-stime="${i}"]`); if(ts){ ts.innerHTML = timeOptions(plan[i]); ts.disabled = !plan[i].iso; }
+    } else {
+      if(!plan[i].window) plan[i].window = 'am';
+      const w = box.querySelector(`[data-swin="${i}"]`);
+      if(w) w.disabled = !plan[i].iso;
+    }
     restate(i);
   });
+  $$('#schedPicker [data-stime]').forEach(el=>el.onchange = ()=>{ const i = num(el.dataset.stime); plan[i].time = el.value || null; restate(i); });
   $$('#schedPicker [data-swin]').forEach(el=>el.onchange = ()=>{
     const i = num(el.dataset.swin);
     plan[i].window = el.value;
@@ -8305,7 +8373,7 @@ function renderSplitPlan(m, box, probe, parts){
       m.__splitConfirmed = plan.map(x=>({...x}));
       m.querySelector('#schedHint').innerHTML =
         `<b>${plan.length} deliveries</b> — ${esc(plan.filter(x=>x.iso)
-          .map(x=>`${prettyDate(x.iso)} ${WINDOWS[x.window].short}`).join(', '))}${
+          .map(x=>`${prettyDate(x.iso)} ${x.time ? min2hm(hm2min(x.time)) : WINDOWS[x.window].short}`).join(', '))}${
           unplaced? ` · ${unplaced} with no day yet` : ''}. Press <b>Add order</b> to create them.`;
       go.textContent = 'Ready — press Add order';
       go.disabled = true;
