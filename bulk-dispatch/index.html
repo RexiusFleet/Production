@@ -5779,7 +5779,7 @@ function openOutsideAssign(orderId, opt){
   openModal(cur ? `Outside hauler — ${jobLabel(cur)}` : 'Give a delivery to an outside hauler', `
     ${cur ? `<p style="margin:0 0 8px"><b>${esc(line(cur))}</b>${onTruck ? `<br><span class="small muted">It comes off ${esc((truckById(cur.pinTruck)||{}).name || 'our schedule')} for ${esc(prettyDate(cur.schedDate))}.</span>` : ''}</p>`
       : (waiting.length ? `<label class="field">Order<select id="oaOrder">${waiting.map(o=>`<option value="${esc(o.id)}">${esc(line(o))}</option>`).join('')}</select></label>`
-        : `<div class="warnbox"><span>No orders are waiting to be scheduled. Take the order first with “New order”, or open one that is already on a truck and use “Give to an outside hauler”.</span></div>`)}
+        : `<div class="warnbox"><span>No orders are waiting to be scheduled. Take the order first with “New order”. A load already on one of our trucks can't be handed to an outside hauler.</span></div>`)}
     <div class="two">
       <label class="field">Hauler<input type="text" id="oaWho" maxlength="60" list="oaNames" placeholder="company or driver" value="${esc(cur && isOutside(cur) ? cur.outside.hauler : (DB.settings.lastExtHauler || ''))}">
         <datalist id="oaNames">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist></label>
@@ -7196,7 +7196,6 @@ function openBookingDetail(orderId, iso){
       renderSchedule(); renderOrders(); toast('Slot cleared');
     }},
     {label:'Move…', onClick:()=>{ closeModal(); openMoveDialog(o); }},
-    ...(jobKind(o) === 'delivery' && o.status !== 'delivered' ? [{label:'Give to an outside hauler', onClick:()=>{ closeModal(); openOutsideAssign(o.id); }}] : []),
     ...(canTagBack(o) ? [{label: o.back ? 'Change haul back' : 'Add a haul back', onClick:()=>{ closeModal(); openTagBack(o.id); }}] : []),
     {label:'Edit order', cls:'ghost', onClick:()=>{ closeModal(); editOrder(o.id); }},
     {label: o.status==='delivered'? 'Mark not delivered':'Mark delivered', cls:'primary', onClick:()=>{
