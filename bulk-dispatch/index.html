@@ -473,6 +473,13 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
    ============================================================ */
 .empty{color:var(--ink-muted);font-size:12.5px;padding:18px;text-align:center;
   border:1px dashed #cfcfc8;border-radius:var(--r-sm);background:var(--surface-2)}
+.sgrid .dlane{border-left:1px solid var(--rule);pointer-events:none}
+.sgrid .dband{margin:0 1px;border-radius:3px;font-size:11px;color:var(--ink-muted);padding:3px 7px;pointer-events:none;display:flex;justify-content:flex-end;align-items:flex-start;text-align:right}
+.sgrid .dband.duty{background:repeating-linear-gradient(135deg, rgba(138,90,28,.10) 0 8px, rgba(138,90,28,.04) 8px 16px);justify-content:flex-end;align-items:flex-end;text-align:right;color:#6b4513;font-weight:600}
+.sgrid .dband small{display:block;font-weight:400}
+.sgrid .djob{margin-right:64px;z-index:1;cursor:pointer}
+.sgrid .djob.done{opacity:.6}
+.sgrid .hd[data-drvday]{cursor:pointer}
 .drvstrip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
 .drvstrip .lbl{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#6b6b6b);margin-right:2px}
 .drvstrip .drv{display:inline-flex;gap:7px;align-items:center;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--surface,#fff);padding:5px 9px;font:inherit;font-size:12.5px;cursor:pointer;color:inherit}
@@ -735,6 +742,10 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
           <button id="viewDay" aria-pressed="true">Day</button>
           <button id="viewWeek" aria-pressed="false">Week</button>
           <button id="viewMonth" aria-pressed="false">Month</button>
+        </span>
+        <span class="modepill" id="lanePill" style="margin-left:4px" title="Show the day by truck or by driver">
+          <button id="laneTrucks" aria-pressed="true">Trucks</button>
+          <button id="laneDrivers" aria-pressed="false">Drivers</button>
         </span>
         <span class="muted small" id="sLabel"></span>
       </div>
@@ -4389,14 +4400,23 @@ function renderSchedule(){
   $('#schedDate').value = iso;
   syncViewButtons();
   $('#sLabel').textContent = periodLabel();
-  { const ds = $('#sDrivers'); if(ds){ ds.innerHTML = UI.view === 'week' || UI.view === 'month' ? '' : driverStripHtml(iso);
+  { const ds = $('#sDrivers'); if(ds){ ds.innerHTML = UI.view === 'week' || UI.view === 'month' || UI.lanes === 'drivers' ? '' : driverStripHtml(iso);
       $$('#sDrivers [data-drvday]').forEach(b=>b.onclick = ()=>openDriverDay(iso, b.dataset.drvday)); } }
+  if(UI.view !== 'day'){ const lp = $('#lanePill'); if(lp) lp.style.display = 'none'; }
   if(UI.view === 'week'){
     $('#sGrid').classList.toggle('editing', UI.gridMode==='avail');
     renderWeekView(); renderReqQueue(); renderScheduleIssues(null, iso); return;
   }
   if(UI.view === 'month'){
     renderMonthView(); renderReqQueue(); renderScheduleIssues(null, iso); return;
+  }
+  { const lp = $('#lanePill'); if(lp){ lp.style.display = '';
+      $('#laneTrucks').setAttribute('aria-pressed', String(UI.lanes !== 'drivers')); $('#laneDrivers').setAttribute('aria-pressed', String(UI.lanes === 'drivers')); } }
+  if(UI.lanes === 'drivers'){
+    if(!DB.plans[iso] && (DB.orders||[]).some(o=>o.schedDate === iso && o.waveDate)){ try{ runDay(iso); }catch(e){} }
+    renderDriverView(iso); renderReqQueue(); renderScheduleIssues(DB.plans[iso] || null, iso);
+    if(typeof renderActivity === 'function') renderActivity();
+    return;
   }
   const plan = DB.plans[iso];
   const trucks = boardTrucks();
@@ -4564,6 +4584,100 @@ function renderSchedule(){
  * A wave truck's column: the two window bands with the planned loads drawn
  * on the time axis, so you can see when the truck is actually out.
  */
+/* ------------------------------------------------------------- the schedule by driver
+ * The same day, one lane per driver: which truck they are in, and each job at its time.
+ * Click a name to move the driver between trucks; click a job to open it. */
+function renderDriverView(iso){
+  const grid = $('#sGrid'), plan = DB.plans[iso];
+  grid.classList.remove('editing','placing');
+  const {start, end, step} = gridBounds();
+  const ticks = Math.max(1, Math.ceil((end-start)/step));
+  const rowAt = m=>clamp(Math.round((m - start)/step), 0, ticks) + 2;
+  const hm24 = m=>min2hm24(m), tn = id=>(truckById(id)||{}).name || 'truck';
+  const lanes = activeDrivers().map(d=>({d, segs:driverSegments(iso, d.id), day:driverDay(iso, d), items:[]}));
+  const none = {d:null, segs:[], items:[]};
+  const laneOf = drv=>(drv && lanes.find(l=>l.d.id === drv.id)) || none;
+
+  (DB.orders||[]).forEach(o=>{                                  // a job in a time slot
+    if(o.schedDate !== iso || !o.slotTime || !o.pinTruck || o.status === 'cancelled' || isOutside(o)) return;
+    const t = truckById(o.pinTruck); if(!t) return;
+    const named = o.driverId ? byId(DB.drivers, o.driverId) : null;
+    const a = hm2min(o.slotTime), b = a + num(t.slotMinutes,60) * Math.max(1, num(o.slotSpan,1));
+    const prod = productOf(o), isBack = jobKind(o) === 'debris' && o.back;
+    laneOf(named || driverFor(iso, t.id, o.slotTime)).items.push({a, b, truckId:t.id, orderId:o.id, done:o.status === 'delivered',
+      title:jobLabel(o), sub:[isInternal(o) ? jobRoute(o) : cityOf(o), prod ? productShort(prod) : '', num(o.yards) ? (isBack ? uTxt(o.yards) : num(o.yards) + ' yd') : ''].filter(Boolean).join(' · '),
+      extra:o.back && !isBack ? `↩ ${o.back.label} ${uTxt(o.back.yards)} back` : ''});
+  });
+  if(plan) (plan.trucks||[]).forEach(pt=>{                      // a wave truck's loads
+    const t = truckById(pt.truckId); if(!t || !isWindowTruck(t)) return;
+    (pt.trips||[]).slice().sort((x,y)=>x.startMin - y.startMin).forEach((tr, k)=>{
+      const stops = (tr.stops||[]).map(st=>({st, o:orderById(st.orderId)})).filter(x=>x.o);
+      if(!stops.length) return;
+      const named = stops.map(x=>x.o.driverId && byId(DB.drivers, x.o.driverId)).find(Boolean);
+      laneOf(named || driverFor(iso, t.id, hm24(tr.startMin))).items.push({a:tr.startMin, b:Math.max(tr.endMin, tr.startMin + step), truckId:t.id, orderId:stops[0].o.id,
+        done:stops.every(x=>x.o.status === 'delivered'),
+        title:`Load ${k+1} — ${stops.length} stop${stops.length>1?'s':''}`,
+        sub:`leaves ${min2hm(tr.startMin)} · back about ${min2hm(tr.endMin)}`,
+        list:stops.map(x=>`${min2hm(x.st.arriveMin)} ${jobLabel(x.o)}${cityOf(x.o) ? ', ' + cityOf(x.o) : ''} · ${num(x.o.yards)} yd`)});
+    });
+  });
+  debrisDuty().filter(d=>d.date === iso).forEach(d=>{           // a debris day, to whoever has the truck for each part of it
+    const sh = truckShifts(iso, d.truckId);
+    const parts = sh ? sh.map(x=>({drv:byId(DB.drivers, x.d), a:Math.max(hm2min(x.from), hm2min(d.start)), b:Math.min(hm2min(x.to), hm2min(d.end))})).filter(x=>x.b > x.a)
+                     : [{drv:driverFor(iso, d.truckId), a:hm2min(d.start), b:hm2min(d.end)}];
+    parts.forEach(pt=>laneOf(pt.drv).items.push({a:pt.a, b:pt.b, truckId:d.truckId, duty:true, dutyId:d.id,
+      title:'Debris backhaul', sub:d.done ? (d.loads ? `${d.loads} load${d.loads===1?'':'s'}, ${uTxt(d.yards)} recorded` : 'none hauled') : 'from Retail Yard'}));
+  });
+
+  const show = lanes.filter(l=>l.items.length || l.segs.length || (!l.day.off && !l.d.loaner));
+  if(none.items.length) show.push(none);
+  if(!show.length){ grid.style.gridTemplateColumns = ''; grid.style.gridTemplateRows = ''; grid.innerHTML = `<div class="empty">Nobody is working ${esc(prettyDate(iso))}.</div>`; return; }
+  grid.style.gridTemplateColumns = `62px repeat(${show.length}, minmax(170px,1fr))`;
+  grid.style.gridTemplateRows = `auto repeat(${ticks}, minmax(30px, auto))`;
+  let html = `<div class="hd" style="grid-column:1;grid-row:1"></div>`;
+  show.forEach((l,i)=>{
+    const clash = l.d ? driverClashes(l.segs).length : 0;
+    const where = l.d ? (l.segs.length ? l.segs.map(s=>esc(tn(s.truckId)) + (s.whole ? '' : s.load ? ' (one load)' : ' ' + shiftSpan(s))).join(' → ') : 'not on a truck') : 'jobs with nobody to drive them';
+    html += `<div class="hd${l.d ? '' : ' nodrvlane'}" style="grid-column:${i+2};grid-row:1"${l.d ? ` data-drvday="${esc(l.d.id)}" title="Set which trucks ${esc(l.d.name)} is in, and when"` : ''}>
+      <div class="tn">${l.d ? esc(l.d.name) : '<span class="nodriver">No driver</span>'}${l.d ? ' <button class="icon-btn" title="Move between trucks">&#9662;</button>' : ''}</div>
+      <div class="meta"><span>${where}</span>${clash ? '<span class="nodriver">two trucks at once</span>' : ''}${
+        l.d && l.day.off && !l.d.loaner ? '<span>off today</span>' : ''}<span>${l.items.filter(x=>!x.duty).length} job${l.items.filter(x=>!x.duty).length===1?'':'s'}</span></div></div>`;
+  });
+  for(let k=0;k<ticks;k++){
+    const m = start + k*step, onHour = m % 60 === 0;
+    html += `<div class="tick ${onHour?'':'half'}" data-min="${m}" style="grid-column:1;grid-row:${k+2}">${onHour? min2hm(m) : min2hm(m).replace(/^\d+:/,':')}</div>`;
+  }
+  show.forEach((l,i)=>{
+    const col = i + 2;
+    html += `<div class="dlane" style="grid-column:${col};grid-row:2 / span ${ticks}"></div>`;
+    l.segs.filter(s=>!s.load).forEach(s=>{                     // the truck they are in, as a band behind the jobs
+      const a = s.whole ? start : Math.max(start, hm2min(s.from)), b = s.whole ? start + ticks*step : Math.min(start + ticks*step, hm2min(s.to));
+      if(b <= a) return;
+      const c = truckTint(truckById(s.truckId)||{});
+      html += `<div class="dband" style="grid-column:${col};grid-row:${rowAt(a)} / ${Math.max(rowAt(a)+1, rowAt(b))};background:${hexRgba(c,.05)};box-shadow:inset 3px 0 0 ${c}"><span>${esc(tn(s.truckId))}</span></div>`;
+    });
+    l.items.sort((x,y)=>x.a - y.a || (x.duty ? -1 : 1)).forEach(it=>{
+      const c = truckTint(truckById(it.truckId)||{});
+      const r = rowAt(it.a), r2 = Math.max(r + 1, rowAt(it.b));
+      if(it.duty){
+        html += `<div class="dband duty" style="grid-column:${col};grid-row:${r} / ${r2};box-shadow:inset 3px 0 0 ${c}"><span>${esc(tn(it.truckId))} · ${esc(it.title)}<small>${esc(it.sub)}</small></span></div>`;
+        return;
+      }
+      html += `<div class="scell booked djob${it.done ? ' done' : ''}" style="grid-column:${col};grid-row:${r} / ${r2};background:${hexRgba(c,.1)};box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}"
+          data-djob="${esc(it.orderId)}" title="Click to open">
+        <div class="cust">${esc(it.title)}</div>
+        <div class="sub"><b>${esc(tn(it.truckId))}</b> · ${esc(min2hm(it.a))}${it.sub ? ' · ' + esc(it.sub) : ''}</div>
+        ${it.extra ? `<div class="sub back">${esc(it.extra)}</div>` : ''}
+        ${(it.list||[]).map(x=>`<div class="sub">${esc(x)}</div>`).join('')}
+        ${it.done ? '<div class="sub when muted">delivered</div>' : ''}</div>`;
+    });
+  });
+  grid.innerHTML = html;
+  $$('#sGrid [data-drvday]').forEach(el=>el.onclick = ()=>openDriverDay(iso, el.dataset.drvday));
+  $$('#sGrid [data-djob]').forEach(el=>el.onclick = ()=>openBookingDetail(el.dataset.djob, iso));
+  try{ paintNowLine(); }catch(e){}
+}
+
 function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
   const rowAt = m => clamp(Math.round((m - start)/step), 0, ticks) + 2;
   const loads = (pt ? pt.trips.slice() : []).sort((a,b)=>a.startMin-b.startMin);
@@ -11168,6 +11282,8 @@ function wire(){
     if(el) el.onclick = ()=>{ UI.view = v; syncViewButtons(); renderSchedule(); };
   });
   $('#sToday').onclick = ()=>{ UI.date = todayISO(); syncDay(); };
+  $('#laneTrucks').onclick = ()=>{ UI.lanes = 'trucks'; renderSchedule(); };
+  $('#laneDrivers').onclick = ()=>{ UI.lanes = 'drivers'; UI.placeReq = null; UI.placeBack = null; renderSchedule(); };
   $('#sManifest').onclick = ()=>{ if(buildManifests()) setTimeout(()=>window.print(), 60); };
   $('#sExport').onclick = exportCsv;
   $('#btnFetchTimes').onclick = fetchDriveTimes;
