@@ -5200,6 +5200,8 @@ function openPlaceConfirm(id, truckId, time, iso, windowId, backKey){
   const canBack = !windowId && !isWindowTruck(t);            // the hourly trucks: 85, 98, 65
   const choices = canBack ? backChoices() : [];
   const d = r ? placeDefault(r, t) : null;
+  /* 65, 85 and 98 go to Retail Yard full: start at the truck's limit, not at what the request still owes */
+  if(d && canBack && d.why === 'request'){ d.take = d.room === null ? d.max : Math.min(d.max, d.room); d.why = 'truck'; }
   const when = windowId ? WINDOWS[windowId].label.toLowerCase() + ' wave' : min2hm(hm2min(time));
   if(r && d.take <= 0.01 && !backKey){
     toast(d.why === 'bin' ? `Bin ${r.bin||''} is full — nothing can go in until it draws down`
@@ -7235,6 +7237,23 @@ function editOrder(id, prefill){
       el.oninput = (e)=>{ if(prev) prev.call(el, e); refreshPicker(); };
       el.onchange = el.oninput; });
   m.__refreshPicker = refreshPicker;
+  /* a haul to Retail Yard on a chosen truck starts at that truck's limit for the product */
+  if(!id){
+    const yEl = m.querySelector('[name="yards"]'), pEl = m.querySelector('[name="productId"]');
+    let typed = num(o.yards,0) > 0;
+    const fillFull = ()=>{
+      const t = truckById(val(m,'pinTruck') || o.pinTruck), prod = DB.products.find(x=>x.id === val(m,'productId'));
+      if(typed || val(m,'kind') !== 'yard-haul' || !t || !prod) return;
+      const cap = Math.floor(num(haulCapacity(t, prod).cap,0)*10 + 1e-6)/10;
+      if(cap > 0 && num(yEl.value,0) !== cap){ yEl.value = cap; if(yEl.oninput) yEl.oninput(); }
+    };
+    if(yEl && pEl){
+      yEl.addEventListener('keydown', ()=>{ typed = true; });
+      pEl.addEventListener('change', fillFull);
+      const kk = m.querySelector('[name="kind"]'); if(kk) kk.addEventListener('change', fillFull);
+      fillFull();
+    }
+  }
   const kEl = m.querySelector('[name="kind"]');
   if(kEl) kEl.onchange = ()=>{ refreshKind(); refreshFit(); };
   wireAddressField(m, o);
