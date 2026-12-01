@@ -961,15 +961,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
   <!-- ======================= EMPLOYEES ======================= -->
   <section class="panel" id="panel-drivers" hidden>
     <div class="spread" style="margin-bottom:12px">
-      <div class="row">
-        <button class="icon-btn" id="empPrev" title="Earlier">&larr;</button>
-        <span class="muted small" id="empRange" style="min-width:210px"></span>
-        <button class="icon-btn" id="empNext" title="Later">&rarr;</button>
-        <button class="btn sm" id="empToday">This week</button>
-        <button class="btn sm" id="empNextMonth" title="Jump to the start of the next month">Next month &rsaquo;</button>
-        <label class="small muted" style="display:inline-flex;align-items:center;gap:6px">Go to
-          <input type="month" id="empMonth" style="width:auto;padding:4px 6px;font-size:12px"></label>
-      </div>
+      <div></div>
       <div class="row">
         <span class="modepill" id="empModePill">
           <button id="empModeOff" aria-pressed="true">Mark time off</button>
@@ -980,13 +972,20 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
       </div>
     </div>
 
-    <div id="empWarn" class="grid" style="margin-bottom:12px"></div>
-
     <div class="card" style="margin-bottom:14px">
       <div class="spread" style="margin-bottom:8px">
         <h3 style="margin:0">Who's off, and when</h3>
         <span class="muted small">Click a day to mark it off, click it again to undo · drag along a row for a stretch ·
           “Set hours” for a short day</span>
+      </div>
+      <div class="row" style="margin:4px 0 10px;flex-wrap:wrap">
+        <button class="icon-btn" id="empPrev" title="Earlier">&larr;</button>
+        <span class="muted small" id="empRange" style="min-width:210px"></span>
+        <button class="icon-btn" id="empNext" title="Later">&rarr;</button>
+        <button class="btn sm" id="empToday">This week</button>
+        <button class="btn sm" id="empNextMonth" title="Jump to the start of the next month">Next month &rsaquo;</button>
+        <label class="small muted" style="display:inline-flex;align-items:center;gap:6px">Go to
+          <input type="month" id="empMonth" style="width:auto;padding:4px 6px;font-size:12px"></label>
       </div>
       <div style="overflow:auto"><div class="egrid" id="empGrid"></div></div>
       <div class="legend" style="margin-top:10px" id="empLegend"></div>
