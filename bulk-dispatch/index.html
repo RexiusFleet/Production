@@ -498,6 +498,9 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .btn.mapbtn{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;background:var(--surface);border:1px solid #c9c9c1;box-shadow:0 1px 0 rgba(0,0,0,.06);font-weight:700}
 .btn.mapbtn:hover{border-color:var(--brand)}
 svg.pin{flex:none}
+.addrlink{color:#1a56c4;text-decoration:underline;text-underline-offset:2px}
+.addrlink:hover{color:#0b3d91}
+.wetanote{display:block;font-size:8.5px;font-weight:500;letter-spacing:.02em;text-transform:uppercase;color:var(--ink-muted);line-height:1.1;margin-top:1px;font-family:var(--sans, inherit);white-space:nowrap}
 .drvchip{display:inline-block;background:var(--ink);color:#fff;border-radius:3px;padding:1px 7px;font-size:11px;font-weight:700;letter-spacing:.02em}
 .sgrid .dwname{padding:8px 10px;border-top:1px solid var(--rule);display:flex;flex-direction:column;gap:2px;font-size:13px;background:var(--surface)}
 .sgrid .dwcell{padding:6px 7px;border-top:1px solid var(--rule);border-left:1px solid var(--rule);min-height:56px;cursor:pointer;display:flex;flex-direction:column;gap:4px;background:var(--surface)}
@@ -4610,6 +4613,7 @@ function renderSchedule(){
           <div class="cust">${esc(jobLabel(o))}</div>
           ${o.driverId && byId(DB.drivers, o.driverId) ? `<div class="sub"><span class="drvchip" title="This driver is named on this load">Driver: ${esc(byId(DB.drivers, o.driverId).name)}</span></div>` : ''}
           <div class="sub">${esc(what)}</div>
+          ${jobKind(o) === 'delivery' && o.address ? `<div class="sub">${addrLink(o, String(o.address).split(',').slice(0,2).map(x=>x.trim()).filter(x=>x && !/^OR\b/i.test(x)).join(', '))}</div>` : ''}
           ${o.status === 'delivered' ? '' : thenStrip(iso, t.id, o.id)}
           ${backTxt ? `<div class="sub back">${esc(backTxt)}</div>` : ''}
           ${when || orderNoDriver(o) ? `<div class="sub when ${whenCls}">${orderNoDriver(o) ? `<button type="button" class="adddrv" data-adddrv="${esc(o.id)}" title="Nobody is assigned to this truck or this order — click to add a driver">⚠ no driver · add</button>` + (when ? ' · ' : '') : ''}${esc(when)}</div>` : ''}
@@ -4904,10 +4908,10 @@ function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
       const prodO = productOf(o);
       return `<div class="wstop${done ? ' isdone' : ''}" data-book="${esc(st.orderId)}" data-bookday="${esc(iso)}" title="Click to open this order">
         <span class="wseq">${k+1}</span>
-        <span class="weta${late ? ' late' : ''}" title="Expected arrival${st.estimated ? ' (drive time is an estimate)' : ''}">${min2hm(st.arriveMin)}</span>
+        <span class="weta${late ? ' late' : ''}" title="Expected arrival${st.estimated ? ' (drive time is an estimate)' : ''}">${min2hm(st.arriveMin)}<small class="wetanote">est. arrival</small></span>
         <span class="wbody">
           <span class="wwho">${esc(who)} <span class="wqty">· ${st.yards} yd${prodO ? ' ' + esc(productShort(prodO)) : ''}</span></span>
-          <span class="wsub">${named && jobKind(o) === 'delivery' ? esc(streetOf(o)) + ' · ' : ''}unloaded by ${min2hm(st.arriveMin + num(st.serviceMin,0))}</span>
+          <span class="wsub">${named && jobKind(o) === 'delivery' ? addrLink(o, streetOf(o)) + ' · ' : ''}unloaded by ${min2hm(st.arriveMin + num(st.serviceMin,0))}</span>
           ${notes.length ? `<span class="wsub">${notes.join(' · ')}</span>` : ''}
         </span></div>`;
     }).join('');
@@ -7152,6 +7156,14 @@ function doubleLoadMath(truck, depot, ptOther, ptNew, product, ydOther, ydNew){
  * leaving from the yard each load leaves from and ending back at the home yard. */
 /* a plain location pin (drawn here, not anybody's logo) */
 const PIN_SVG = '<svg class="pin" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="#d93025" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7z"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></svg>';
+/** An address on a calendar card, as a link that opens it in Google Maps. */
+function addrLink(o, text){
+  const mp = mapPointOf(o); if(!mp || !text) return esc(text || '');
+  return `<a class="addrlink" data-maplink target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mp.q)}" title="Open in Google Maps">${esc(text)}</a>`;
+}
+/* a click on an address link opens the map and nothing else — not the order, not a drag */
+(function(){ const hit = e=>e.target && e.target.closest && e.target.closest('[data-maplink]');
+  ['mousedown','click'].forEach(ev=>document.addEventListener(ev, e=>{ if(hit(e)) e.stopPropagation(); }, true)); })();
 function mapPointOf(o){
   if(!o) return null;
   if(o.kind && o.kind !== 'delivery' && o.destDepot){ const d = depotPoints()[o.destDepot]; if(d) return {q:d.addr || `${d.lat},${d.lng}`, label:d.name}; }
