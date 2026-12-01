@@ -4774,7 +4774,7 @@ function thenStrip(iso, truckId, orderId){
   const trips = (pt.trips||[]).slice().sort((a,b)=>a.startMin - b.startMin);
   const i = trips.findIndex(tr=>(tr.stops||[]).some(st=>st.orderId === orderId)); if(i < 0) return '';
   const dp = depotPoints(), nx = trips[i+1];
-  if(!nx) return `<div class="wnext home" title="Last load of the day">Then → back to <b>${esc((dp.home||{}).name || 'the home yard')}</b> · done for the day</div>`;
+  if(!nx) return `<div class="wnext home" title="Nothing else is booked after this load yet">Then → back to <b>${esc((dp.home||{}).name || 'the home yard')}</b></div>`;
   const d = dp[nx.depot] || dp.home, isReload = nx.depot === 'reload';
   const what = productShort(byId(DB.products, nx.productId)) || nx.productName || '';
   return `<div class="wnext ${isReload ? 'reload' : 'home'}" title="Where the next load is loaded">Then → ${isReload ? 'reload at' : 'back to'} <b>${esc(d.name)}</b> for the next load${what ? ' (' + esc(what) + ')' : ''} · leaves ${min2hm(nx.loadDoneMin != null ? nx.loadDoneMin : nx.startMin)}</div>`;
