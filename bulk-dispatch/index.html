@@ -716,7 +716,6 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
     <button role="tab" data-tab="orders" aria-selected="false">Orders</button>
     <button role="tab" data-tab="fleet" aria-selected="false">Fleet</button>
     <button role="tab" data-tab="drivers" aria-selected="false">Employees</button>
-    <button role="tab" data-tab="products" aria-selected="false">Products</button>
     <button role="tab" data-tab="zones" aria-selected="false">Zones</button>
     <button role="tab" data-tab="settings" aria-selected="false" hidden>Settings</button>
   </nav>
@@ -9793,6 +9792,60 @@ function restoreBackup(){
  * Read-only on purpose: nothing here writes back, so there is no way for the
  * dispatch board to corrupt a list another app depends on.
  */
+/* ------------------------------------------- products come from the master Products app
+ * Bulk Dispatch no longer keeps its own product list. Names, weights and whether a product is live are
+ * read from the Products app (core.products), for the products ticked there for Bulk Dispatch.
+ * Orders keep pointing at the same product: each one here is linked to its master record once. */
+const MasterProducts = {
+  SYSTEM:['pdebris'],
+  norm(t){ return String(t||'').toLowerCase().replace(/[™®©]/g,'').replace(/\b1\s+1\/2\b/g,'1.5').replace(/[^a-z0-9.]+/g,''); },
+  async _get(path){
+    if(Auth.required) await Auth.ensureFresh(120);
+    const h = {...Store._headers(), 'Accept-Profile':'core'}; delete h['Content-Profile']; delete h.Prefer;
+    const res = await fetch(`${sbUrl()}/rest/v1/${path}`, {headers:h});
+    if(!res.ok) throw new Error('Products app read ' + res.status);
+    return res.json();
+  },
+  apply(rows, links){
+    const mine = new Set(links.map(l=>String(l.product_id)));
+    const list = DB.products || (DB.products = []);
+    const before = Store.canon(list);
+    const seen = new Set();
+    rows.filter(r=>mine.has(String(r.id))).forEach(r=>{
+      const sid = String(r.id), names = [r.name].concat(r.aliases||[]).map(x=>this.norm(x));
+      let p = list.find(x=>x.sharedId === sid) || list.find(x=>!x.sharedId && !this.SYSTEM.includes(x.id) && names.includes(this.norm(x.name)));
+      if(!p){ p = {id:'pm' + sid.replace(/-/g,'').slice(0,14), depots:['home','reload'], maxYardsPerLoad:0}; list.push(p); }
+      p.sharedId = sid; seen.add(p.id);
+      p.name = r.name;
+      if(num(r.lbs_per_yard,0) > 0) p.lbsPerYard = num(r.lbs_per_yard);
+      else if(!(num(p.lbsPerYard,0) > 0)) p.lbsPerYard = 0;
+      p.noWeight = !(num(p.lbsPerYard,0) > 0) || undefined;
+      p.active = r.active !== false;
+      if(!p.depots || !p.depots.length) p.depots = ['home','reload'];
+      delete p.needsSetup; delete p.needsReview;
+    });
+    // anything else is no longer a Bulk Dispatch product: kept so old orders still read right, but not offered
+    list.forEach(p=>{ if(!seen.has(p.id) && !this.SYSTEM.includes(p.id) && !p.internalOnly) p.active = false; });
+    return Store.canon(list) !== before;
+  },
+  async pull(){
+    if(!Store.configured) return false;
+    const [rows, links] = await Promise.all([
+      this._get('products?select=id,name,category,lbs_per_yard,aliases,active'),
+      this._get('product_apps?select=product_id&app_slug=eq.bulk-dispatch')]);
+    if(!rows.length || !links.length) return false;          // never empty the list because of an empty read
+    const changed = this.apply(rows, links);
+    DB.masterPulledAt = new Date().toISOString();
+    if(changed){ Store.save(); try{ renderAll(); showTab(UI.tab); }catch(e){} }
+    return changed;
+  },
+  start(){
+    if(this._t) return;
+    const go = ()=>this.pull().catch(e=>console.warn('products', e.message));
+    go(); this._t = setInterval(()=>{ if(!document.hidden) go(); }, 10*60*1000);
+  }
+};
+
 const Catalog = {
   get configured(){ return Tracker.configured && !!DB.settings.catalogTable; },
   _schema(){ return DB.settings.catalogSchema || DB.settings.trackerSchema || ''; },
@@ -11273,6 +11326,7 @@ async function boot(refresh){
     Auth.keepAlive();
     Store.watch();
     setTimeout(()=>ShopFeed.start(), 1500);
+    setTimeout(()=>MasterProducts.start(), 700);
   }
   if(!DB.settings.workDays) DB.settings.workDays = '1,2,3,4,5';
   if(!DB.drivers || !DB.drivers.length) DB.drivers = deep(DEFAULT_DRIVERS);
