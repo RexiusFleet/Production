@@ -723,8 +723,6 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
   </div>
   <div class="bar-actions">
     <button class="btn-bar" id="barNewOrder">New order</button>
-    <button class="btn-bar" id="barTimeOff">Time off</button>
-    <button class="btn-bar" id="barImport">Import orders</button>
     <span class="spacer"></span>
     <button class="btn-bar ghost" data-tab="settings">Settings</button>
   </div>
@@ -11545,8 +11543,6 @@ function wire(){
   $('.bar-actions [data-tab="settings"]').onclick = ()=>showTab('settings');
   { const ct = $('#cfToday'); if(ct) ct.onchange = ()=>renderConfirm(); }
   $('#barNewOrder').onclick = ()=>editOrder(null);
-  $('#barTimeOff').onclick  = ()=>{ showTab('drivers'); openTimeOffDialog(); };
-  $('#barImport').onclick   = openImport;
 
   const syncDay = ()=>{ renderSchedule(); };
   $('#schedDate').onchange = e=>{ UI.date = e.target.value || todayISO(); syncDay(); };
