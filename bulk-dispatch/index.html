@@ -257,6 +257,9 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .wband:hover .wband-label::after{content:' — book';color:var(--brand)}
 .wband{flex-direction:column;gap:6px;padding:7px 8px}
 .wband.roomy{justify-content:flex-start}
+.wband.wslot{justify-content:center;gap:2px}
+.wband.wslot.spare{border-style:none;background:transparent;cursor:pointer}
+.wslot-time{font-family:var(--mono);font-size:11px;color:var(--ink-2)}
 .bandbins{display:flex;gap:4px;width:100%;align-items:stretch}
 .bandbins.flat{display:none}
 .wband.roomy .bandbins.flat{display:flex}
@@ -4501,7 +4504,7 @@ function renderSchedule(){
         (dayDriverId(iso, t.id) || truckShifts(iso, t.id) || truckNoDriver(iso, t.id))? '<span class="chip" title="set by hand for this day">set</span>' : ''}</div>
       <div class="meta">
         <span>${esc(boxSummary(t))}</span>
-        <span>${isWindowTruck(t) ? 'AM / PM waves' : num(t.slotMinutes,60)+'-min slots'}</span>
+        <span>${isWindowTruck(t) ? Math.max(1, Math.round(num(DB.settings.waveSlotsPerDay, 6))) + ' trips a day' : num(t.slotMinutes,60)+'-min slots'}</span>
         ${drv? (isWindowTruck(t)
             ? `<span>${waveOrders(iso,'am').filter(o=>pt&&pt.trips.some(tr=>tr.stops.some(st=>st.orderId===o.id))).length
                  + waveOrders(iso,'pm').filter(o=>pt&&pt.trips.some(tr=>tr.stops.some(st=>st.orderId===o.id))).length} stops</span>`
@@ -4742,26 +4745,44 @@ function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
   }
   if(cursor < start + ticks*step) pieces.push({kind:'gap', a:cursor, b:start + ticks*step});
 
+  // how many booking slots each open stretch gets
+  const perDay = Math.max(1, Math.round(num(DB.settings.waveSlotsPerDay, 6)));
+  const openLeft = Math.max(0, perDay - loads.length);
+  const noDrv = !truckRunsOn(iso, t.id);
+  const slotPlan = new Map();
+  { const gaps = pieces.filter(x=>x.kind === 'gap' && x.b - x.a >= step);
+    const total = gaps.reduce((a,x)=>a + (x.b - x.a), 0);
+    if(openLeft > 0 && total > 0){
+      const want = gaps.map(x=>({x, f:(x.b - x.a) / total * openLeft}));
+      want.forEach(w=>{ w.n = Math.min(Math.floor(w.f), Math.max(1, Math.floor((w.x.b - w.x.a) / 45))); });       // a slot is never under 45 minutes
+      let left = openLeft - want.reduce((a,w)=>a + w.n, 0);
+      want.slice().sort((p,q)=>(q.f - q.n) - (p.f - p.n)).forEach(w=>{ if(left > 0 && w.n < Math.floor((w.x.b - w.x.a) / 45)){ w.n++; left--; } });
+      want.forEach(w=>slotPlan.set(w.x, w.n));
+    } }
+
   for(const pc of pieces){
     const r1row = rowAt(pc.a), r2row = Math.max(r1row + 1, rowAt(pc.b));
     const span = r2row - r1row;
     if(span <= 0) continue;
     if(pc.kind === 'gap'){
-      // split the gap at the window boundary so each half books the right wave
-      const bStart = windowBounds('pm').start;
-      const segs = (pc.a < bStart && pc.b > bStart)
-        ? [{a:pc.a, b:bStart}, {a:bStart, b:pc.b}] : [pc];
-      for(const g of segs){
+      /* Open time is shown as booking slots across the whole day — not as a morning block and an afternoon block.
+       * The truck gets a set number of trips a day (6 unless changed); each load booked uses one, and the slots
+       * that are left re-space themselves over whatever time is still open. */
+      const n = slotPlan.get(pc) || 0;
+      const cells = n > 0 ? Array.from({length:n}, (_, i)=>({a:pc.a + (pc.b - pc.a) * i / n, b:pc.a + (pc.b - pc.a) * (i + 1) / n, slot:true}))
+                          : [{a:pc.a, b:pc.b, slot:false}];
+      for(const g of cells){
         const gr = rowAt(g.a), g2 = Math.max(gr+1, rowAt(g.b));
         if(g2 - gr <= 0) continue;
-        const wid = bandOf(g.a);
+        const wid = bandOf(g.a + (g.b - g.a) / 2 < windowBounds('pm').start ? g.a : Math.max(g.a, windowBounds('pm').start));
         const rows = g2 - gr;
-        html += `<div class="scell wband ${wid} ${rows>=3?'roomy':''}"
+        html += `<div class="scell wband wslot ${g.slot ? '' : 'spare'}"
                    style="grid-column:${col};grid-row:${gr} / span ${rows}"
                    data-wave="${esc(t.id)}|${wid}" data-waveday="${esc(iso)}"
-                   title="Book into the ${esc(WINDOWS[wid].label.toLowerCase())} wave on ${esc(t.name)}">
-          <span class="wband-label">${WINDOWS[wid].short}</span>
-          ${bandBins(iso, t, wid, rows >= 3, g.a, g.b)}</div>`;
+                   title="Book a load on ${esc(t.name)} — ${esc(WINDOWS[wid].label.toLowerCase())}">
+          ${g.slot ? `<span class="wband-label">Open</span><span class="wslot-time">${min2hm(Math.round(g.a/5)*5)}–${min2hm(Math.round(g.b/5)*5)}</span>${
+              noDrv ? '<span class="nodriver" style="font-size:10px">no driver yet</span>' : ''}`
+            : (rows >= 2 ? `<span class="wslot-time muted">${openLeft > 0 ? '' : 'all ' + perDay + ' trips booked'}</span>` : '')}</div>`;
       }
       continue;
     }
