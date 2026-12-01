@@ -486,6 +486,9 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
   background:repeating-linear-gradient(135deg, rgba(120,120,112,.62) 0 8px, rgba(150,150,142,.5) 8px 16px)}
 .sgrid .awayband > span{background:#fff;border-radius:3px;padding:3px 7px;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
 .sgrid .awayband small{display:block;font-weight:400}
+.wnext{margin-top:5px;padding:3px 7px;border-radius:3px;font-size:11px;line-height:1.35;white-space:normal}
+.wnext.reload{background:#fff3cd;color:#5c4400;box-shadow:inset 3px 0 0 #eda100}
+.wnext.home{background:rgba(0,0,0,.05);color:var(--ink-2)}
 .adddrv{font:inherit;font-size:11px;font-weight:700;color:#fff;background:var(--crit);border:0;border-radius:3px;padding:2px 7px;cursor:pointer;white-space:nowrap}
 .adddrv:hover{filter:brightness(1.15)}
 .drvchip{display:inline-block;background:var(--ink);color:#fff;border-radius:3px;padding:1px 7px;font-size:11px;font-weight:700;letter-spacing:.02em}
@@ -4580,6 +4583,7 @@ function renderSchedule(){
           <div class="cust">${esc(jobLabel(o))}</div>
           ${o.driverId && byId(DB.drivers, o.driverId) ? `<div class="sub"><span class="drvchip" title="This driver is named on this load">Driver: ${esc(byId(DB.drivers, o.driverId).name)}</span></div>` : ''}
           <div class="sub">${esc(what)}</div>
+          ${o.status === 'delivered' ? '' : thenStrip(iso, t.id, o.id)}
           ${backTxt ? `<div class="sub back">${esc(backTxt)}</div>` : ''}
           ${when || orderNoDriver(o) ? `<div class="sub when ${whenCls}">${orderNoDriver(o) ? `<button type="button" class="adddrv" data-adddrv="${esc(o.id)}" title="Nobody is assigned to this truck or this order — click to add a driver">⚠ no driver · add</button>` + (when ? ' · ' : '') : ''}${esc(when)}</div>` : ''}
         </div>`;
@@ -4731,6 +4735,19 @@ function renderDriverView(iso){
   try{ paintNowLine(); }catch(e){}
 }
 
+/** Where the truck goes when a load is finished: the yard its next load is loaded at, or home at the end of the day.
+ *  Returns the strip shown at the bottom of the load's card, or '' when the plan does not have the load. */
+function thenStrip(iso, truckId, orderId){
+  const plan = DB.plans[iso]; if(!plan) return '';
+  const pt = (plan.trucks||[]).find(x=>x.truckId === truckId); if(!pt) return '';
+  const trips = (pt.trips||[]).slice().sort((a,b)=>a.startMin - b.startMin);
+  const i = trips.findIndex(tr=>(tr.stops||[]).some(st=>st.orderId === orderId)); if(i < 0) return '';
+  const dp = depotPoints(), nx = trips[i+1];
+  if(!nx) return `<div class="wnext home" title="Last load of the day">Then → back to <b>${esc((dp.home||{}).name || 'the home yard')}</b> · done for the day</div>`;
+  const d = dp[nx.depot] || dp.home, isReload = nx.depot === 'reload';
+  const what = productShort(byId(DB.products, nx.productId)) || nx.productName || '';
+  return `<div class="wnext ${isReload ? 'reload' : 'home'}" title="Where the next load is loaded">Then → ${isReload ? 'reload at' : 'back to'} <b>${esc(d.name)}</b> for Load ${i+2}${what ? ' (' + esc(what) + ')' : ''} · leaves ${min2hm(nx.loadDoneMin != null ? nx.loadDoneMin : nx.startMin)}</div>`;
+}
 function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
   const rowAt = m => clamp(Math.round((m - start)/step), 0, ticks) + 2;
   const loads = (pt ? pt.trips.slice() : []).sort((a,b)=>a.startMin-b.startMin);
@@ -4821,7 +4838,9 @@ function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
           ${notes.length ? `<span class="wsub">${notes.join(' · ')}</span>` : ''}
         </span></div>`;
     }).join('');
-    const depot = depotPoints()[tr.depot] || depotPoints().home;
+    // where it heads when this load is done: the yard the next load is loaded at, or home after the last one
+    const nxLoad = loads[loads.indexOf(tr) + 1];
+    const depot = (nxLoad ? depotPoints()[nxLoad.depot] : null) || depotPoints().home;
     const backMin = tr.endPos && depot && depot.lat != null ? tr.endMin + travel(tr.endPos, depot).min : null;
     const allDone = tr.stops.every(st=>(orderById(st.orderId)||{}).status === 'delivered');
     const behind = isToday && !allDone && tr.loadDoneMin < nowM && !tr.stops.some(st=>(orderById(st.orderId)||{}).status === 'delivered');
@@ -4835,9 +4854,9 @@ function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
         <span class="muted" style="margin-left:auto">${tr.stops.length > 1 ? 'double load · ' : ''}${tr.yards} yd</span>
       </div>
       <div class="wload-times"><span>Leaves ${esc(tr.depotName)} <b>${min2hm(tr.loadDoneMin)}</b></span>
-        <span class="muted">· ${tr.stops.length} stop${tr.stops.length>1?'s':''}${backMin != null ? ' · back about ' + min2hm(backMin) : ''}</span>
+        <span class="muted">· ${tr.stops.length} stop${tr.stops.length>1?'s':''}${backMin != null ? ` · at ${esc(depot.name)} about ${min2hm(backMin)}` : ''}</span>
         ${behind ? '<span class="warnline" title="The plan has this load on the road already">· should have left</span>' : ''}</div>
-      ${stops}</div>`;
+      ${stops}${allDone ? '' : thenStrip(iso, t.id, tr.stops[0].orderId)}</div>`;
   }
   return html;
 }
