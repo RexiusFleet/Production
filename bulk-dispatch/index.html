@@ -493,6 +493,7 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .wnext.home{background:#dff3e4;color:#0b5a23;box-shadow:inset 3px 0 0 #0f7a2e}
 .adddrv{font:inherit;font-size:11px;font-weight:700;color:#fff;background:var(--crit);border:0;border-radius:3px;padding:2px 7px;cursor:pointer;white-space:nowrap}
 .adddrv:hover{filter:brightness(1.15)}
+.maplink{display:inline-block;margin-left:8px;font-size:12px;font-weight:600;white-space:nowrap}
 .drvchip{display:inline-block;background:var(--ink);color:#fff;border-radius:3px;padding:1px 7px;font-size:11px;font-weight:700;letter-spacing:.02em}
 .sgrid .dwname{padding:8px 10px;border-top:1px solid var(--rule);display:flex;flex-direction:column;gap:2px;font-size:13px;background:var(--surface)}
 .sgrid .dwcell{padding:6px 7px;border-top:1px solid var(--rule);border-left:1px solid var(--rule);min-height:56px;cursor:pointer;display:flex;flex-direction:column;gap:4px;background:var(--surface)}
@@ -7309,7 +7310,9 @@ function openBookingDetail(orderId, iso){
       : (o.waveDate || o.windowId ? ', ' + WINDOWS[orderWindow(o)].label.toLowerCase() : '')}`, `
     <table>
       ${isInternal(o)? `<tr><td class="muted">Job</td><td>${esc(JOB_KINDS[jobKind(o)].label)} · ${esc(jobRoute(o))}</td></tr>`:''}
-      <tr><td class="muted">${isInternal(o)? 'Route' : 'Address'}</td><td>${esc(isInternal(o)? jobRoute(o) : (o.address||'—'))}</td></tr>
+      <tr><td class="muted">${isInternal(o)? 'Route' : 'Address'}</td><td>${esc(isInternal(o)? jobRoute(o) : (o.address||'—'))}${(()=>{ const mp = mapPointOf(o); if(!mp) return '';
+        const q = encodeURIComponent(mp.q);
+        return ` <a class="maplink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${q}" title="Open this address in Google Maps">Open in Google Maps ↗</a>`; })()}</td></tr>
       <tr><td class="muted">Product</td><td>${esc(prod? prod.name : '—')}</td></tr>
       <tr><td class="muted">Quantity</td><td>${jobKind(o) === 'debris' && o.back ? esc(uTxt(o.yards)) + ' <span class="muted">(' + num(o.yards) + ' yd)</span>' : num(o.yards) + ' yd'}</td></tr>
       ${o.back && jobKind(o) !== 'debris' ? `<tr><td class="muted">Coming back</td><td>${esc(uTxt(o.back.yards))} of ${esc(o.back.label)}</td></tr>` : ''}
