@@ -6368,6 +6368,7 @@ function wireRequestDrag(){
 }
 /* ------------------------------------------------ add a driver to a load that has none
  * One click on a name puts that driver on the load. Tick the box first to give them the truck for the whole day instead. */
+function orderWindowSafe(o){ try{ return o && o.window ? o.window : ''; }catch(e){ return ''; } }
 function openAddDriver(orderId){
   const o = orderById(orderId); if(!o || !o.schedDate || !o.pinTruck) return;
   const iso = o.schedDate, t = truckById(o.pinTruck), time = jobTime(o);
@@ -7695,6 +7696,39 @@ function editOrder(id, prefill){
     }}] : []),
     {label:'Cancel', cls:'ghost', onClick:closeModal},
     {label: id? 'Save' : 'Add order', cls:'primary', onClick:(m)=>{
+      /* Booking with nobody to drive it is allowed, but dispatch has to say yes first. */
+      if(!m.__noDrvOk && !val(m,'driverId')){
+        const sd = val(m,'schedDate'), pin = val(m,'pinTruck'), st = val(m,'slotTime'), win = val(m,'window');
+        const isBooking = sd && ((st && pin) || ['am','pm','firm'].includes(win));
+        const changed = !id || o.schedDate !== sd || (o.pinTruck||'') !== pin || (o.slotTime||'') !== st || (!st && orderWindowSafe(o) !== win);
+        let lacking = null, fallback = null;
+        if(isBooking && changed){
+          const time = st || (win === 'pm' ? min2hm24(windowBounds('pm').start) : win === 'am' ? min2hm24(windowBounds('am').start) : (val(m,'firmTime') || ''));
+          if(pin){ if(!driverFor(sd, pin, time)) lacking = (truckById(pin)||{}).name || 'that truck'; }
+          else if(!st){ const wt = boardTrucks().filter(isWindowTruck);
+            if(wt.length && !wt.some(t=>driverFor(sd, t.id, time))){ lacking = 'any wave truck'; fallback = wt.find(t=>truckHasWork(sd, t.id)) || wt[0]; } }
+        }
+        if(lacking){
+          let box = m.querySelector('#noDrvConfirm');
+          if(!box){ box = document.createElement('div'); box.id = 'noDrvConfirm';
+            box.style.cssText = 'margin-top:12px;padding:11px 12px;border:2px solid var(--crit);border-radius:var(--r-sm);background:var(--crit-bg, rgba(208,59,59,.08))';
+            (m.querySelector('.body') || m.querySelector('footer').previousElementSibling || m).appendChild(box); }
+          box.innerHTML = `<b style="color:var(--crit)">⚠ No driver.</b> ${fallback
+              ? `Nobody is driving a wave truck on ${esc(prettyDate(sd))}. It will be booked on <b>${esc(fallback.name)}</b> with no driver.`
+              : `Nobody is in <b>${esc(lacking)}</b> ${st ? 'at ' + min2hm(hm2min(st)) + ' on ' : 'on '}${esc(prettyDate(sd))}.`}
+            The order will be flagged until a driver is added.
+            <div style="display:flex;gap:8px;margin-top:9px;flex-wrap:wrap">
+              <button type="button" class="btn sm primary" id="noDrvYes">Yes, book it without a driver</button>
+              <button type="button" class="btn sm ghost" id="noDrvNo">Go back</button></div>`;
+          box.scrollIntoView({block:'nearest'});
+          box.querySelector('#noDrvNo').onclick = ()=>box.remove();
+          box.querySelector('#noDrvYes').onclick = ()=>{
+            if(fallback){ const pe = m.querySelector('[name="pinTruck"]'); if(pe){ if(pe.tagName === 'SELECT' && ![...pe.options].some(x=>x.value === fallback.id)){ const op = document.createElement('option'); op.value = fallback.id; op.textContent = fallback.name; pe.appendChild(op); } pe.value = fallback.id; } }
+            m.__noDrvOk = true; box.remove(); m.querySelector('footer .btn.primary').click(); };
+          return;
+        }
+      }
+      m.__noDrvOk = false;
       const k = val(m,'kind') || 'delivery';
       if(!val(m,'productId')){
         const ps = m.querySelector('[name="productId"]'); ps.style.borderColor = 'var(--crit)'; ps.focus();
@@ -8254,8 +8288,11 @@ function renderSlotPicker(m){
     if(windowPassed(iso, wid))
       return `<td class="pk off" title="Too little of this window is left today"><span>too late today</span></td>`;
     const live = waveT.filter(t=>truckRunsOn(iso, t.id));
-    if(!live.length)
-      return `<td class="pk off"><span>no driver</span></td>`;
+    if(!live.length)                       // nobody is driving a wave truck that day: it can still be booked, and saving asks first
+      return `<td class="pk yes nodrvpick" data-pick="${esc(iso)}|${wid}" title="No driver on ${esc(prettyDate(iso))} yet — it can still be booked">
+        <span class="pk-open" style="color:var(--crit)">no driver</span>
+        <span class="pk-trucks">${waveT.map(t=>
+          `<b data-pin="${esc(iso)}|${wid}|${esc(t.id)}" title="Put it on ${esc(t.name)}">${esc(t.name.replace(/^Truck\s*/,'#'))}</b>`).join('')}</span></td>`;
     const perTruck = live.map(t=>({t, room: boxRoom(iso, t.id, wid, yd, ro)}));
     const open = perTruck.filter(x=>x.room.ok);
     if(!open.length){
