@@ -275,6 +275,7 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .bandslots{display:flex;flex-direction:column;gap:6px;width:100%}
 .bandslot{display:flex;flex-direction:column;gap:3px;padding:5px 6px 6px;border-radius:3px;
   background:rgba(255,255,255,.6);border:1px solid var(--grid)}
+.bandslot.timeonly{padding:4px 6px}
 .bandslot.over{border-style:dashed;border-color:rgba(179,38,30,.35)}
 .bandslot-when{display:flex;align-items:baseline;gap:6px;font-size:10px;color:var(--ink-2);
   flex-wrap:wrap}
@@ -4806,12 +4807,12 @@ function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
       <div class="wload-head">
         <b>Load ${loads.indexOf(tr)+1}</b>
         <span>${esc(productShort(byId(DB.products, tr.productId)) || tr.productName)}</span>
-        <span class="muted" style="margin-left:auto">${tr.yards}/${tr.capacity} yd · ${Math.round(tr.fill*100)}%</span>
+        <span class="muted" style="margin-left:auto">${tr.stops.length > 1 ? 'double load · ' : ''}${tr.yards} yd</span>
       </div>
       <div class="wload-times"><span>Leaves ${esc(tr.depotName)} <b>${min2hm(tr.loadDoneMin)}</b></span>
         <span class="muted">· ${tr.stops.length} stop${tr.stops.length>1?'s':''}${backMin != null ? ' · back about ' + min2hm(backMin) : ''}</span>
         ${behind ? '<span class="warnline" title="The plan has this load on the road already">· should have left</span>' : ''}</div>
-      ${binBar(t, tr, c)}${stops}</div>`;
+      ${stops}</div>`;
   }
   return html;
 }
@@ -4923,44 +4924,22 @@ function countFiller(row){
  * bins are still sellable. Shown on the empty stretches of a wave column.
  */
 function bandBins(iso, t, windowId, tall, gapFrom, gapTo){
-  const boxes = truckBoxes(t);
-  if(!boxes.length) return '';
-  const total = boxes.reduce((a,b)=>a + num(b.yards,0), 0) || 1;
-
-  if(!tall){
-    // too short to list trips — just name the bins
-    return `<div class="bandbins flat">${boxes.map(b=>
-      `<div class="bandbin" style="flex:${(num(b.yards,0)/total*100).toFixed(2)} 0 0">
-        <span class="bandbin-cap">${num(b.yards,0)} yd</span>
-        <span class="bandbin-name">${esc(b.label)}</span></div>`).join('')}</div>`;
-  }
-
+  if(!tall) return '';
   const slots = tripSlots(iso, t.id, windowId).filter(sl=>
-    sl.anyFree &&
+    sl.allFree &&
     (gapFrom == null || sl.startMin >= gapFrom - 30) &&
     (gapTo   == null || sl.startMin <  gapTo + 1));
-
   if(!slots.length)
     return `<div class="bandnone">no further trip fits this ${
       esc(WINDOWS[windowId].label.toLowerCase())}</div>`;
-
+  // just the times a truck could still go out — no boxes
   return `<div class="bandslots">${slots.map(sl=>`
-    <div class="bandslot ${sl.overruns? 'over':''}">
+    <div class="bandslot timeonly ${sl.overruns? 'over':''}">
       <div class="bandslot-when">
-        <b>Trip ${sl.n}</b>
+        <b>Open</b>
         <span>${min2hm(sl.startMin)}–${min2hm(sl.backBy)}</span>
         ${sl.overruns? `<span class="chip late">past ${min2hm(windowBounds(windowId).end)}</span>` : ''}
       </div>
-      <div class="bandbins">${sl.bins.map(bn=>`
-        <div class="bandbin ${bn.free? 'free':'taken'}"
-             style="flex:${(bn.yards/total*100).toFixed(2)} 0 0"
-             title="${esc(bn.label)} — ${bn.yards} yd${bn.free
-               ? ' · free on this trip' : ` · ${esc(bn.who||'')} ${bn.used} yd`}">
-          <span class="bandbin-cap">${bn.yards} yd</span>
-          <span class="bandbin-name">${esc(bn.label)}</span>
-          ${bn.free? '<span class="bandbin-room">free</span>'
-                   : `<span class="bandbin-took">${esc(bn.who||'')}</span>`}
-        </div>`).join('')}</div>
     </div>`).join('')}</div>`;
 }
 
@@ -6949,6 +6928,29 @@ function openYardTruckBooking(truckId, time, iso, span){
     openDutyBooking(truckId, iso, {start: time, end: endM ? min2hm24(endM) : (t.shiftEnd && t.shiftEnd > time ? t.shiftEnd : '')}); };
 }
 
+/** Loads already booked that this order could ride with to make a double load: a trip with one order on it and an empty box big enough. */
+function pairCandidates(iso, productId, yards, skipId){
+  if(!iso || !(yards > 0)) return [];
+  let plan = DB.plans[iso];
+  if(!plan && (DB.orders||[]).some(o=>o.waveDate === iso)){ try{ plan = runDay(iso); }catch(e){} }
+  if(!plan) return [];
+  const pmStart = windowBounds('pm').start, out = [];
+  (plan.trucks||[]).forEach(pt=>{
+    const t = truckById(pt.truckId); if(!t || !isWindowTruck(t)) return;
+    const boxes = truckBoxes(t);
+    (pt.trips||[]).slice().sort((a,b)=>a.startMin - b.startMin).forEach((tr, k)=>{
+      const stops = (tr.stops||[]).filter(st=>st.orderId !== skipId);
+      if(stops.length !== 1) return;
+      const other = orderById(stops[0].orderId);
+      if(!other || other.status === 'delivered' || other.status === 'cancelled') return;
+      const used = new Set(); stops.forEach(st=>(st.boxIds||[]).forEach(id=>used.add(id)));
+      const free = boxes.filter(b=>!used.has(b.id)).map(b=>num(b.yards,0)).sort((a,b)=>b-a)[0] || 0;
+      if(free + 0.01 < yards) return;
+      out.push({truckId:t.id, truck:t.name, windowId: tr.windowId || (tr.startMin < pmStart ? 'am' : 'pm'), load:k+1, leaves:tr.loadDoneMin, other, room:free});
+    });
+  });
+  return out;
+}
 /** A click on a wave truck's morning or afternoon opens a new order already set to that truck, day and window. */
 function newOrderInWave(truckId, windowId, iso){
   editOrder(null, {schedDate:iso, window:windowId, pinTruck:truckId, slotTime:null});
@@ -7460,11 +7462,12 @@ function editOrder(id, prefill){
         value="${esc(o.yards)}" list="sizeList"><datalist id="sizeList"></datalist></label>
     </div>
 
+    <div id="pairNote" hidden style="margin:2px 0 8px;padding:8px 10px;border:1px solid rgba(15,122,46,.45);border-left:4px solid #0f7a2e;border-radius:var(--r-sm);background:rgba(15,122,46,.07);font-size:12.5px"></div>
     ${(()=>{ const ft = !id && o.pinTruck && o.schedDate ? truckById(o.pinTruck) : null;
       const inWave = ft && isWindowTruck(ft) && !o.slotTime && ['am','pm'].includes(o.window);
       const fixed = ft && (inWave || (o.slotTime && !isWindowTruck(ft)));          // started from a click on the calendar: truck and time are already chosen
       return fixed ? `<div class="small" style="padding:7px 10px;border:1px solid var(--rule);border-left:4px solid var(--brand);border-radius:var(--r-sm);background:var(--surface-2)">
-          Booking <b>${esc(ft.name)}</b> · ${esc(prettyDate(o.schedDate))} · ${inWave ? esc(WINDOWS[o.window].label) + ' wave' : min2hm(hm2min(o.slotTime)) + (num(o.slotSpan,1) > 1 ? '–' + min2hm(hm2min(o.slotTime) + num(o.slotSpan,1) * num(ft.slotMinutes,60)) : '')}</div>
+          Booking <b id="fixedTruck">${esc(ft.name)}</b> · ${esc(prettyDate(o.schedDate))} · <span id="fixedWhen">${inWave ? esc(WINDOWS[o.window].label) + ' wave' : min2hm(hm2min(o.slotTime)) + (num(o.slotSpan,1) > 1 ? '–' + min2hm(hm2min(o.slotTime) + num(o.slotSpan,1) * num(ft.slotMinutes,60)) : '')}</span></div>
         <span id="schedHint" hidden></span><div id="schedPicker" data-off="1" hidden></div>`
       : `<div class="spread" style="align-items:baseline;gap:10px;margin-top:2px">
       <span class="pk-title">The schedule</span>
@@ -7695,6 +7698,34 @@ function editOrder(id, prefill){
       el.oninput = (e)=>{ if(prev) prev.call(el, e); refreshPicker(); };
       el.onchange = el.oninput; });
   m.__refreshPicker = refreshPicker;
+  /* Double loads: say so when this order can ride with a load that is already booked, and offer to put it there. */
+  const refreshPair = ()=>{
+    const box = m.querySelector('#pairNote'); if(!box) return;
+    const iso = val(m,'schedDate'), yd = num(val(m,'yards'),0), win = val(m,'window'), pin = val(m,'pinTruck');
+    const tPin = pin ? truckById(pin) : null;
+    if(val(m,'kind') !== 'delivery' || !iso || !(yd > 0) || !val(m,'productId') || val(m,'slotTime') || (tPin && !isWindowTruck(tPin))){ box.hidden = true; return; }
+    const cands = pairCandidates(iso, val(m,'productId'), yd, id);
+    if(!cands.length){ box.hidden = true; return; }
+    const here = cands.find(c=>c.windowId === win && (!pin || c.truckId === pin));
+    const c = here || cands[0];
+    const who = `${esc(jobLabel(c.other))}${cityOf(c.other) ? ', ' + esc(cityOf(c.other)) : ''} · ${num(c.other.yards)} yd`;
+    box.hidden = false;
+    const html = here
+      ? `<b>Double load.</b> This will go out with Load ${c.load} on ${esc(c.truck)} (${who}), leaving about ${min2hm(c.leaves)}.`
+      : `<b>This could be a double load.</b> ${esc(c.truck)} already has a load in the ${esc(WINDOWS[c.windowId].label.toLowerCase())} with room for ${yd} yd (${who}), leaving about ${min2hm(c.leaves)}.
+         <button type="button" class="btn sm primary" id="pairGo" style="margin-left:8px">Book it with that load</button>`;
+    box.__cand = c;
+    if(box.__html !== html){ box.__html = html; box.innerHTML = html; }       // left alone when nothing changed, so a click on the button always lands
+    box.onclick = e=>{ if(!e.target.closest('#pairGo')) return;
+      const k = box.__cand, w = m.querySelector('[name="window"]'), p2 = m.querySelector('[name="pinTruck"]');
+      if(w){ w.value = k.windowId; if(w.onchange) w.onchange(); } if(p2) p2.value = k.truckId;
+      const fw = m.querySelector('#fixedWhen'), ft2 = m.querySelector('#fixedTruck');
+      if(fw) fw.textContent = WINDOWS[k.windowId].label + ' wave'; if(ft2) ft2.textContent = k.truck;
+      refreshPair(); };
+  };
+  ['yards','productId','schedDate','window','pinTruck','kind'].forEach(n=>{ const el = m.querySelector(`[name="${n}"]`);
+    if(el){ el.addEventListener('input', refreshPair); el.addEventListener('change', refreshPair); } });
+  setTimeout(refreshPair, 0);
   /* a haul to Retail Yard on a chosen truck starts at that truck's limit for the product */
   if(!id){
     const yEl = m.querySelector('[name="yards"]'), pEl = m.querySelector('[name="productId"]');
