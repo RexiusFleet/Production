@@ -516,15 +516,16 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .warnbox.nodrv a{color:inherit;font-weight:600}
 .nodrv-list{display:grid;gap:5px;margin-top:10px;justify-items:center}
 .nodrv-list .btn{background:#fff}
-.sgrid .hd.extlane-hd{box-shadow:inset 0 3px 0 #8a5a1c}
-.extlane{background:repeating-linear-gradient(135deg,#faf5ec,#faf5ec 10px,#f5ecdc 10px,#f5ecdc 20px);border-radius:3px;padding:6px;display:flex;flex-direction:column;gap:6px;cursor:pointer;min-height:120px}
-.extcard{background:var(--surface);border-radius:3px;padding:6px 8px;box-shadow:inset 3px 0 0 #8a5a1c, inset 0 0 0 1px rgba(138,90,28,.4);display:grid;gap:3px;font-size:12px}
-.extcard:hover{box-shadow:inset 3px 0 0 #8a5a1c, inset 0 0 0 2px rgba(138,90,28,.55)}
+:root{--outside:#3f4f8f}
+.sgrid .hd.extlane-hd{box-shadow:inset 0 3px 0 var(--outside)}
+.extlane{background:repeating-linear-gradient(135deg,#f3f5fb,#f3f5fb 10px,#e7ebf6 10px,#e7ebf6 20px);border-radius:3px;padding:6px;display:flex;flex-direction:column;gap:6px;cursor:pointer;min-height:120px}
+.extcard{background:var(--surface);border-radius:3px;padding:6px 8px;box-shadow:inset 3px 0 0 var(--outside), inset 0 0 0 1px rgba(63,79,143,.4);display:grid;gap:3px;font-size:12px}
+.extcard:hover{box-shadow:inset 3px 0 0 var(--outside), inset 0 0 0 2px rgba(63,79,143,.55)}
 .extcard .cust{font-weight:600}
 .extcard .sub{color:var(--ink-muted);font-size:11.5px}
 .extcard .chips{display:flex;gap:4px;flex-wrap:wrap}
 .extcard.done{opacity:.6}
-.extlane .extadd{margin-top:auto;font-size:11.5px;color:#8a5a1c;text-align:center;padding:6px;border:1px dashed rgba(138,90,28,.5);border-radius:3px}
+.extlane .extadd{margin-top:auto;font-size:11.5px;color:var(--outside);text-align:center;padding:6px;border:1px dashed rgba(63,79,143,.5);border-radius:3px}
 .reqqueue .qhead{display:flex;align-items:center;gap:8px;padding:8px 11px;
   border-bottom:1px solid var(--rule);background:var(--surface-2);font-size:12px}
 .reqqueue .qwrap{overflow-x:auto;max-height:262px;overflow-y:auto}
@@ -1779,39 +1780,156 @@ const Store = {
       return true;
     }catch(e){ console.warn('local load failed', e); return false; }
   },
+  /* ---- sharing one set of data between several people ----------------------------------------
+   * Each collection is one row. Two people (or two tabs) used to overwrite each other: whoever saved
+   * last sent their whole copy, wiping out what the other had just done. Now every save
+   *   1. looks at what changed on the server since this page last saw it,
+   *   2. merges that with what changed here, record by record (and field by field inside a record),
+   *   3. writes only the collections this page actually changed, and only if nobody wrote in between
+   *      — if somebody did, it merges again and retries.
+   * The same merge runs every 20 seconds and whenever the tab comes back into view, so other
+   * people's changes show up without a refresh. */
+  _base:{}, _seen:{},
+  _clean(c){
+    let data = DB[c];
+    if(c === 'settings'){ data = {...DB.settings}; delete data.sbKey; delete data.mapsKey; }
+    return data;
+  },
+  _adopt(c, data){
+    if(c === 'settings'){
+      const local = {mapsKey:DB.settings.mapsKey, sbUrl:DB.settings.sbUrl, sbKey:DB.settings.sbKey, sbTable:DB.settings.sbTable};
+      DB.settings = {...DEFAULT_SETTINGS, ...(data||{}), ...local};
+    } else DB[c] = data;
+  },
+  /** Three-way merge. `base` is what both sides started from. Whatever only one side changed is kept;
+   *  when both changed the very same field, this page's value wins. */
+  merge3(base, local, remote){
+    const J = JSON.stringify, lj = J(local), bj = J(base), rj = J(remote);
+    if(lj === rj || rj === bj) return local;
+    if(lj === bj) return remote;
+    const isRec = x=>x && typeof x === 'object' && !Array.isArray(x);
+    const idList = a=>Array.isArray(a) && a.length > 0 && a.every(x=>isRec(x) && x.id != null);
+    if(Array.isArray(local) && Array.isArray(remote) && (idList(local) || !local.length) && (idList(remote) || !remote.length) && (local.length || remote.length)){
+      const B = new Map((Array.isArray(base) ? base : []).filter(isRec).map(x=>[String(x.id), x]));
+      const L = new Map(local.map(x=>[String(x.id), x])), R = new Map(remote.map(x=>[String(x.id), x]));
+      const out = [], seen = new Set();
+      const take = id=>{
+        if(seen.has(id)) return; seen.add(id);
+        const b = B.get(id), l = L.get(id), r = R.get(id);
+        if(l && r) out.push(this.merge3(b, l, r));
+        else if(l){ if(!b || J(l) !== J(b)) out.push(l); }           // new here, or removed there but changed here → keep
+        else if(r){ if(!b || J(r) !== J(b)) out.push(r); }           // new there, or removed here but changed there → keep
+      };
+      remote.forEach(x=>take(String(x.id))); local.forEach(x=>take(String(x.id)));
+      return out;
+    }
+    if(isRec(local) && isRec(remote)){
+      const b = isRec(base) ? base : {}, out = {};
+      new Set([...Object.keys(remote), ...Object.keys(local)]).forEach(k=>{
+        const inL = k in local, inR = k in remote, inB = k in b;
+        if(inL && inR) out[k] = this.merge3(b[k], local[k], remote[k]);
+        else if(inL){ if(!inB || J(local[k]) !== J(b[k])) out[k] = local[k]; }
+        else if(inR){ if(!inB || J(remote[k]) !== J(b[k])) out[k] = remote[k]; }
+      });
+      return out;
+    }
+    if(Array.isArray(local) && Array.isArray(remote) && local.every(isRec) && remote.every(isRec)){   // a log (no ids): keep every line from both
+      const seen = new Set(), out = [];
+      local.concat(remote).forEach(x=>{ const k = J(x); if(!seen.has(k)){ seen.add(k); out.push(x); } });
+      return out.sort((a,b)=>String(b.ts||'').localeCompare(String(a.ts||''))).slice(0, Math.max(local.length, remote.length, 400));
+    }
+    return local;
+  },
+  async _get(q){
+    if(Auth.required) await Auth.ensureFresh(120);
+    let res = await fetch(this._url(q), {headers:this._headers()});
+    if(res.status === 401 && Auth.required && await Auth.refresh()) res = await fetch(this._url(q), {headers:this._headers()});
+    if(!res.ok) throw new Error('Supabase read '+res.status+' '+(await res.text()).slice(0,180));
+    return res.json();
+  },
   async pull(){
     if(!this.configured) return false;
-    const res = await fetch(this._url('?select=collection,data'), {headers:this._headers()});
-    if(!res.ok) throw new Error('Supabase read '+res.status+' '+(await res.text()).slice(0,180));
-    const rows = await res.json();
+    const rows = await this._get('?select=collection,data,updated_at');
     for(const row of rows){
       if(!COLLECTIONS.includes(row.collection)) continue;
-      if(row.collection==='settings'){
-        const local = {mapsKey:DB.settings.mapsKey, sbUrl:DB.settings.sbUrl, sbKey:DB.settings.sbKey, sbTable:DB.settings.sbTable};
-        DB.settings = {...DEFAULT_SETTINGS, ...(row.data||{}), ...local};
-      } else DB[row.collection] = row.data;
+      this._adopt(row.collection, row.data);
+      this._base[row.collection] = JSON.stringify(row.data);
+      this._seen[row.collection] = row.updated_at;
     }
     UI.remote = true;
     try{ Undo.rebase(); }catch(e){}
     this.saveLocal();
     return true;
   },
-  async push(which){
-    if(!this.configured) return false;
-    const cols = which ? [which] : COLLECTIONS;
-    const payload = cols.map(c=>{
-      let data = DB[c];
-      if(c==='settings'){ data = {...DB.settings}; delete data.sbKey; delete data.mapsKey; }
-      return { collection:c, data, updated_at:new Date().toISOString() };
-    });
-    if(Auth.required) await Auth.ensureFresh(120);
-    const send = ()=>fetch(this._url('?on_conflict=collection'), {
-      method:'POST', headers:this._headers(), body:JSON.stringify(payload)});
-    let res = await send();
-    if(res.status === 401 && Auth.required && await Auth.refresh()) res = await send();     // the sign-in had run out: renew it and send again
-    if(!res.ok){ this._failed = true; throw new Error('Supabase write '+res.status+' '+(await res.text()).slice(0,180)); }
-    this._failed = false;
-    return true;
+  /** Merge in what others changed, then write what this page changed. Returns {pulled:[…], pushed:[…]}. */
+  async sync(){
+    if(!this.configured) return {pulled:[], pushed:[]};
+    if(this._syncing){ this._again = true; return this._syncing; }
+    const run = async ()=>{
+      const pulled = new Set(), pushed = new Set();
+      for(let round = 0; round < 4; round++){
+        const heads = await this._get('?select=collection,updated_at');
+        const exists = new Set(heads.map(h=>h.collection));
+        const stale = heads.filter(h=>COLLECTIONS.includes(h.collection) && h.updated_at !== this._seen[h.collection]).map(h=>h.collection);
+        if(stale.length){
+          const rows = await this._get(`?select=collection,data,updated_at&collection=in.(${stale.map(encodeURIComponent).join(',')})`);
+          for(const row of rows){
+            const c = row.collection, mine = this._clean(c);
+            const dirty = this._base[c] !== undefined && JSON.stringify(mine) !== this._base[c];
+            const merged = dirty ? this.merge3(JSON.parse(this._base[c]), JSON.parse(JSON.stringify(mine)), row.data) : row.data;
+            this._adopt(c, merged);
+            this._base[c] = JSON.stringify(row.data); this._seen[c] = row.updated_at; pulled.add(c);
+          }
+        }
+        const dirty = COLLECTIONS.filter(c=>DB[c] !== undefined && JSON.stringify(this._clean(c)) !== this._base[c]);
+        if(!dirty.length) break;
+        let conflict = false;
+        for(const c of dirty){
+          const data = this._clean(c), body = JSON.stringify(data);
+          const h = {...this._headers(), Prefer:'return=representation'};
+          let res;
+          if(exists.has(c) && this._seen[c]){
+            res = await fetch(this._url(`?collection=eq.${encodeURIComponent(c)}&updated_at=eq.${encodeURIComponent(this._seen[c])}&select=collection,updated_at`),
+              {method:'PATCH', headers:h, body:JSON.stringify({data})});
+          } else {
+            res = await fetch(this._url('?on_conflict=collection&select=collection,updated_at'),
+              {method:'POST', headers:{...h, Prefer:'resolution=merge-duplicates,return=representation'}, body:JSON.stringify([{collection:c, data}])});
+          }
+          if(res.status === 401 && Auth.required){ await Auth.refresh(); conflict = true; continue; }
+          if(!res.ok){ this._failed = true; throw new Error('Supabase write '+res.status+' '+(await res.text()).slice(0,180)); }
+          const back = await res.json();
+          if(Array.isArray(back) && back.length){ this._base[c] = body; this._seen[c] = back[0].updated_at; pushed.add(c); }
+          else conflict = true;                         // somebody wrote this collection in between: merge and try again
+        }
+        if(!conflict) break;
+      }
+      this._failed = false;
+      this.saveLocal();
+      return {pulled:[...pulled], pushed:[...pushed]};
+    };
+    this._syncing = run().finally(()=>{ this._syncing = null; if(this._again){ this._again = false; this.sync().then(r=>this._afterSync(r)).catch(()=>{}); } });
+    return this._syncing;
+  },
+  async push(){ const r = await this.sync(); this._afterSync(r); return true; },
+  /** Other people's changes arrived: show them, without yanking a dialog out from under anyone. */
+  _afterSync(r){
+    if(!r || !r.pulled.length) return;
+    if(!r.pulled.some(c=>['orders','requests','trucks','drivers','products','zones','avail','driverAvail','dayDrivers','settings'].includes(c))) return;
+    try{ Undo.rebase(); }catch(e){}
+    const paint = ()=>{
+      const sc = document.getElementById('scrim'), a = document.activeElement;
+      const busy = (sc && !sc.hidden) || UI.dragMove || UI.dragNew || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+      if(busy){ clearTimeout(this._paintT); this._paintT = setTimeout(paint, 1500); return; }
+      try{ renderAll(); showTab(UI.tab); markTabCounts(); }catch(e){ console.warn(e); }
+    };
+    paint();
+  },
+  /** Keep this page current while it is open. */
+  watch(){
+    if(this._watch || !this.configured) return;
+    const tick = ()=>{ if(document.hidden) return; this.sync().then(r=>this._afterSync(r)).catch(e=>console.warn('sync', e.message)); };
+    this._watch = setInterval(tick, 20000);
+    document.addEventListener('visibilitychange', tick); window.addEventListener('focus', tick);
   },
   save(which){
     try{ Undo.note(); }catch(e){ console.warn('undo', e); }
@@ -2926,7 +3044,7 @@ function openOrders(){
   return DB.orders.filter(o=>o.status!=='delivered' && o.status!=='cancelled');
 }
 function scheduledOn(iso){
-  return openOrders().filter(o=>o.schedDate===iso);
+  return openOrders().filter(o=>o.schedDate===iso && !isOutside(o));
 }
 function availableFor(iso){
   return openOrders().filter(o=>!o.schedDate && (!o.earliest || o.earliest<=iso));
@@ -3026,6 +3144,7 @@ function waveOrders(iso, windowId){
 }
 function bookWave(o, iso, windowId, opts){
   opts = opts || {};
+  delete o.outside;
   const sameSpot = o.waveDate === iso && o.windowId === windowId;
   o.waveDate = iso; o.schedDate = iso; o.windowId = windowId;
   o.slotTime = null; o.slotSpan = 1;
@@ -3188,10 +3307,11 @@ function waveBookings(iso){
   return DB.orders.filter(o=>o.waveDate===iso && o.status!=='cancelled');
 }
 function unslottedOn(iso){
-  return DB.orders.filter(o=>o.schedDate===iso && !o.slotTime && !o.waveDate &&
+  return DB.orders.filter(o=>o.schedDate===iso && !o.slotTime && !o.waveDate && !isOutside(o) &&
                              o.status!=='delivered' && o.status!=='cancelled');
 }
 function bookOrder(o, iso, truckId, time){
+  delete o.outside;
   o.schedDate = iso; o.pinTruck = truckId; o.slotTime = time;
   o.bookedAt = new Date().toISOString();
   clampSpan(o);
@@ -4235,7 +4355,7 @@ function renderSchedule(){
         const d = dutyOn(iso, t.id);
         if(!d) return `<div class="dutybar"><button class="btn sm" data-dutyadd="${esc(t.id)}" title="Book this truck onto debris backhaul for the day, or a run of days">Put on debris</button></div>`;
         const jobs = dutyJobs(d).length;
-        return `<div class="dutybar on"><span class="chip duty">${d.done ? 'debris — ' + (d.loads ? d.loads + ' load' + (d.loads===1?'':'s') + ' recorded' : 'none hauled') : 'on debris'}</span>
+        return `<div class="dutybar on"><span class="chip duty">${d.done ? 'debris — ' + (d.loads ? d.loads + ' load' + (d.loads===1?'':'s') + ', ' + uTxt(d.yards) : 'none hauled') : 'on debris'}</span>
           <span class="small">${min2hm(hm2min(d.start))}–${min2hm(hm2min(d.end))}${jobs ? ` · ${jobs} other haul${jobs>1?'s':''}` : ''}</span>
           ${d.done ? '' : `<button class="btn sm" data-dutyjob="${esc(d.id)}" title="Add a product haul inside this debris day">+ Haul</button>
           <button class="btn sm" data-dutyloads="${esc(d.id)}" title="Record the debris loads actually hauled">Record loads</button>
@@ -4321,17 +4441,24 @@ function renderSchedule(){
 
   if(lane){
     const col = trucks.length + 2, list = extOn(iso), openN = list.filter(x=>!x.done);
+    const outs = outsideOn(iso), outsOpen = outs.filter(o=>o.status !== 'delivered');
+    const bits = [];
+    if(outs.length) bits.push(`${outsOpen.length} deliver${outsOpen.length===1?'y':'ies'} · ${r1(outsOpen.reduce((a,o)=>a+num(o.yards,0),0))} yd`);
+    if(list.length) bits.push(`${openN.length} debris haul${openN.length===1?'':'s'} · ${uTxt(openN.reduce((a,x)=>a+num(x.yards,0),0))}`);
     html += `<div class="hd extlane-hd" style="grid-column:${col};grid-row:1">
-      <div class="tn"><i class="swatch" style="background:#8a5a1c"></i>Outside haulers</div>
-      <div class="meta"><span>Ground Debris off Retail Yard</span>${
-        list.length ? `<span>${openN.length} scheduled · ${uTxt(openN.reduce((a,x)=>a+num(x.yards,0),0))}</span>` : '<span>none this day</span>'}</div></div>
-      <div class="extlane" data-extlane="${esc(iso)}" style="grid-column:${col};grid-row:2 / span ${ticks}" title="Click to add an outside haul on this day">
+      <div class="tn"><i class="swatch" style="background:var(--outside)"></i>Outside haulers</div>
+      <div class="meta"><span>Not our trucks</span>${bits.length ? bits.map(b=>`<span>${esc(b)}</span>`).join('') : '<span>none this day</span>'}</div></div>
+      <div class="extlane" data-extlane="${esc(iso)}" style="grid-column:${col};grid-row:2 / span ${ticks}" title="Click to give a job to an outside hauler on this day">
+        ${outs.map(o=>{ const prod = productOf(o), done = o.status === 'delivered';
+          return `<div class="extcard${done ? ' done' : ''}" data-outorder="${esc(o.id)}" title="Click to open">
+          <div class="cust">${esc(o.outside.hauler)}</div>
+          <div class="sub">${o.outside.time ? esc(min2hm(hm2min(o.outside.time))) + ' · ' : ''}Delivery — ${esc(jobLabel(o))}${cityOf(o) ? ', ' + esc(cityOf(o)) : ''}</div>
+          <div class="sub">${num(o.yards)} yd${prod ? ' ' + esc(productShort(prod)) : ''} · ${done ? 'delivered' : (o.schedDate < todayISO() ? '<b class="warnline">past due</b>' : 'scheduled')}</div></div>`; }).join('')}
         ${list.map(x=>`<div class="extcard${x.done ? ' done' : ''}" data-extopen="${esc(x.id)}" title="Click to open">
           <div class="cust">${esc(x.hauler)}</div>
-          <div class="sub">${x.time ? esc(min2hm(hm2min(x.time))) + ' · ' : ''}Ground Debris${x.note ? ' · ' + esc(x.note) : ''}</div>
-          <div class="chips"><span class="chip kind">outside</span><span class="chip">${esc(uTxt(x.yards))}</span>${
-            x.done ? '<span class="chip done">hauled</span>' : (x.date < todayISO() ? '<span class="chip late">past due</span>' : '<span class="chip ok">scheduled</span>')}</div></div>`).join('')}
-        <div class="extadd">+ Add an outside haul</div></div>`;
+          <div class="sub">${x.time ? esc(min2hm(hm2min(x.time))) + ' · ' : ''}Ground Debris from Retail Yard${x.note ? ' · ' + esc(x.note) : ''}</div>
+          <div class="sub">${esc(uTxt(x.yards))} · ${x.done ? 'hauled' : (x.date < todayISO() ? '<b class="warnline">past due</b>' : 'scheduled')}</div></div>`).join('')}
+        <div class="extadd">+ Give a job to an outside hauler</div></div>`;
   }
   grid.innerHTML = html;
   wireGrid();
@@ -4979,8 +5106,13 @@ function canTagBack(o){
 /** Yards booked to come back off a pile that the truck has not hauled yet. */
 function extHauls(){ return (DB.settings.extHauls = DB.settings.extHauls || []); }
 function extOpen(){ return extHauls().filter(x=>!x.done); }
+/* A customer delivery given to an outside hauler: an ordinary order with o.outside = {hauler, time}. It keeps its day
+ * (schedDate) but has no truck, slot or wave of ours, so the planner and the truck columns leave it alone. */
+function isOutside(o){ return !!(o && o.outside && o.outside.hauler); }
+function outsideOn(iso){ return (DB.orders||[]).filter(o=>isOutside(o) && o.schedDate === iso && o.status !== 'cancelled')
+  .sort((a,b)=>String(a.outside.time||'99').localeCompare(String(b.outside.time||'99'))); }
 function extOn(iso){ return extHauls().filter(x=>x.date === iso).sort((a,b)=>String(a.time||'99').localeCompare(String(b.time||'99'))); }
-function showExtLane(){ return Piles.configured || extHauls().length > 0; }
+function showExtLane(){ return true; }
 function pileBooked(pileId, skipOrderId){   // yards
   return r1(extOpen().reduce((a,x)=>a + (x.pileId === pileId ? num(x.yards,0) : 0), 0) + (DB.orders||[]).reduce((a,o)=>a + (o.back && o.back.pileId === pileId && o.id !== skipOrderId &&
     o.status !== 'cancelled' && o.status !== 'delivered' ? num(o.back.yards, 0) : 0), 0));
@@ -5266,25 +5398,28 @@ function openDutyLoads(id){
   openModal(`${t.name} — debris hauled ${prettyDate(d.date)}`, `
     <div class="two">
       <label class="field">Loads hauled back<input type="number" inputmode="numeric" id="dlLoads" min="0" step="1" placeholder="0"></label>
-      <label class="field">Units per load<input type="number" inputmode="decimal" id="dlPer" min="0.25" step="0.25" value="${per}"></label>
+      <label class="field">Total units for the day<input type="number" inputmode="decimal" id="dlTotalU" min="0" step="0.25" placeholder="0"></label>
     </div>
     <div id="dlTotal" class="small" style="font-weight:600"></div>
     <div class="small muted" style="margin-top:6px">${yardRuns ? `Count the ${yardRuns} return trip${yardRuns>1?'s':''} from product run${yardRuns>1?'s':''} to Retail Yard that day as loads too. ` : ''}${
-      tagged ? `Leave out the ${tagged} haul${tagged>1?'s':''} back already tagged on a delivery — ${tagged>1?'those are':'that is'} counted separately. ` : ''}One unit is ${unitYd()} yd. ${esc(pl.name)} is at ${esc(uTxt(pl.onHand))}.</div>
+      tagged ? `Leave out the ${tagged} haul${tagged>1?'s':''} back already tagged on a delivery — ${tagged>1?'those are':'that is'} counted separately. ` : ''}One unit is ${unitYd()} yd; ${esc(t.name)} carries about ${per} a load. ${esc(pl.name)} is at ${esc(uTxt(pl.onHand))}.</div>
     <div class="small" id="dlHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
     {label:'Cancel', cls:'ghost', onClick:closeModal},
     {label:'Record', cls:'primary', onClick: async m=>{
-      const hint = $('#dlHint'), loads = Math.round(num($('#dlLoads').value, -1)), perU = num($('#dlPer').value, 0);
+      const hint = $('#dlHint'), loads = Math.round(num($('#dlLoads').value, -1)), totalU = num($('#dlTotalU').value, 0);
       if($('#dlLoads').value === '' || loads < 0){ hint.textContent = 'Enter the loads hauled — 0 if none.'; return; }
-      if(loads > 0 && !(perU > 0)){ hint.textContent = 'Enter the units per load.'; return; }
-      const yards = r1(u2yd(loads * perU));
+      if(loads > 0 && !(totalU > 0)){ hint.textContent = 'Enter the total units hauled that day.'; return; }
+      if(loads === 0 && totalU > 0){ hint.textContent = 'There is a volume but no loads — enter how many loads it took.'; return; }
+      const yards = r1(u2yd(totalU));
+      const perLoad = loads > 0 ? Math.round(totalU / loads * 100) / 100 : 0;         // units per trip, worked out here and kept with the day
+      if(loads > 0 && perLoad > per * 1.6){ hint.textContent = `That is ${perLoad} units a load — ${t.name} carries about ${per}. Check the loads and the total.`; return; }
       if(loads > 60 || yards > 3000){ hint.textContent = 'That is more than a truck hauls in a day — check the numbers.'; return; }
       const btn = m.querySelector('footer .btn.primary'); btn.disabled = true;
       if(loads > 0){
         let row = null;
         try{
           row = await BackSync._send('POST', '', {kind:'removal', bin_id:pl.id, qty_yd:yards, hauler:String(t.name).slice(0,60), loads,
-            happened_on:d.date, status:'scheduled', notes:`Debris duty (Bulk Dispatch) — ${loads} load${loads>1?'s':''}`});
+            happened_on:d.date, status:'scheduled', notes:`Debris duty (Bulk Dispatch) — ${loads} load${loads>1?'s':''}, about ${perLoad} unit${perLoad===1?'':'s'} a load`});
           if(!row || !row.id) throw new Error('Retail Yard did not confirm it');
           d.eventId = String(row.id);
           await BackSync._send('PATCH', `?id=eq.${encodeURIComponent(row.id)}&status=eq.scheduled`, {status:'done'});
@@ -5293,14 +5428,91 @@ function openDutyLoads(id){
           hint.textContent = 'Not recorded — ' + e.message; btn.disabled = false; return;
         }
       }
-      d.done = true; d.loads = loads; d.yards = yards;
+      d.done = true; d.loads = loads; d.yards = yards; d.perLoad = perLoad;
       Store.save(); closeModal(); renderSchedule(); try{ renderConfirm(); }catch(e){} Piles.refresh();
       toast(loads ? `${t.name}: ${loads} load${loads>1?'s':''}, ${uTxt(yards)} off the pile` : `${t.name}: no debris hauled that day`, 5000);
     }}
   ]);
-  const upd = ()=>{ const l = num($('#dlLoads').value, 0), u = num($('#dlPer').value, 0);
-    $('#dlTotal').textContent = l > 0 && u > 0 ? `${uTxt(u2yd(l*u))} (${r1(u2yd(l*u))} yd) comes off the pile` : ''; };
-  $('#dlLoads').oninput = upd; $('#dlPer').oninput = upd; $('#dlLoads').focus();
+  const upd = ()=>{ const l = num($('#dlLoads').value, 0), u = num($('#dlTotalU').value, 0);
+    $('#dlTotal').textContent = u > 0 ? `${uTxt(u2yd(u))} (${r1(u2yd(u))} yd) comes off the pile` + (l > 0 ? ` · works out to ${Math.round(u/l*100)/100} units a load` : '') : ''; };
+  $('#dlLoads').oninput = upd; $('#dlTotalU').oninput = upd; $('#dlLoads').focus();
+}
+
+/* --------------------------------------------- outside haulers: a customer delivery */
+function openOutsideChooser(iso){
+  openModal('Outside hauler — what are they doing?', `
+    <div style="display:grid;gap:8px">
+      <button type="button" class="btn" id="ocDeliver" style="text-align:left;padding:10px 12px;text-transform:none;letter-spacing:0">
+        <b>Delivering product to a customer</b><br><span class="small muted">Give one of our orders to an outside hauler for ${esc(prettyDate(iso))}.</span></button>
+      <button type="button" class="btn" id="ocDebris" style="text-align:left;padding:10px 12px;text-transform:none;letter-spacing:0">
+        <b>Hauling Ground Debris from Retail Yard</b><br><span class="small muted">Schedule or record a debris haul; it comes off the pile at Retail Yard.</span></button>
+    </div>`, [{label:'Cancel', cls:'ghost', onClick:closeModal}]);
+  $('#ocDeliver').onclick = ()=>{ closeModal(); openOutsideAssign(null, {date: iso}); };
+  $('#ocDebris').onclick = ()=>{ closeModal(); openExtHaul(null, {date: iso}); };
+}
+/** Give an order to an outside hauler (or change the hauler / day on one already given). */
+function openOutsideAssign(orderId, opt){
+  opt = opt || {};
+  const cur = orderId ? orderById(orderId) : null;
+  const waiting = cur ? [cur] : (DB.orders||[]).filter(o=>jobKind(o) === 'delivery' && o.status !== 'delivered' && o.status !== 'cancelled' && !o.schedDate && !isOutside(o))
+    .sort((a,b)=>String(a.customer||'').localeCompare(String(b.customer||'')));
+  const names = [...new Set((DB.orders||[]).filter(isOutside).map(o=>o.outside.hauler).concat(extHauls().map(x=>x.hauler), DB.settings.lastExtHauler || []).filter(Boolean))];
+  const line = o=>`${o.customer || 'No name'} — ${num(o.yards)} yd ${productShort(productOf(o)) || ''}${cityOf(o) ? ' · ' + cityOf(o) : ''}`;
+  const onTruck = cur && (cur.pinTruck || cur.waveDate) && !isOutside(cur);
+  openModal(cur ? `Outside hauler — ${jobLabel(cur)}` : 'Give a delivery to an outside hauler', `
+    ${cur ? `<p style="margin:0 0 8px"><b>${esc(line(cur))}</b>${onTruck ? `<br><span class="small muted">It comes off ${esc((truckById(cur.pinTruck)||{}).name || 'our schedule')} for ${esc(prettyDate(cur.schedDate))}.</span>` : ''}</p>`
+      : (waiting.length ? `<label class="field">Order<select id="oaOrder">${waiting.map(o=>`<option value="${esc(o.id)}">${esc(line(o))}</option>`).join('')}</select></label>`
+        : `<div class="warnbox"><span>No orders are waiting to be scheduled. Take the order first with “New order”, or open one that is already on a truck and use “Give to an outside hauler”.</span></div>`)}
+    <div class="two">
+      <label class="field">Hauler<input type="text" id="oaWho" maxlength="60" list="oaNames" placeholder="company or driver" value="${esc(cur && isOutside(cur) ? cur.outside.hauler : (DB.settings.lastExtHauler || ''))}">
+        <datalist id="oaNames">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist></label>
+      <label class="field">Day<input type="date" id="oaDate" value="${esc(opt.date || (cur && cur.schedDate) || todayISO())}"></label>
+    </div>
+    <label class="field" style="max-width:220px">Time <span class="muted">(optional)</span><input type="time" id="oaTime" step="900" value="${esc(cur && isOutside(cur) ? (cur.outside.time||'') : '')}"></label>
+    <div class="small muted">It shows in the Outside haulers lane, not on our trucks, and comes up on Confirm deliveries like any other delivery.</div>
+    <div class="small" id="oaHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
+    {label:'Cancel', cls:'ghost', onClick:closeModal},
+    ...(!cur ? [{label:'New order…', onClick:()=>{ closeModal(); editOrder(null); }}] : []),
+    {label: cur && isOutside(cur) ? 'Save' : 'Give to outside hauler', cls:'primary', onClick:()=>{
+      const hint = $('#oaHint'), who = $('#oaWho').value.trim(), d = $('#oaDate').value, time = $('#oaTime').value || '';
+      const o = cur || orderById(($('#oaOrder')||{}).value);
+      if(!o){ hint.textContent = 'Pick the order.'; return; }
+      if(!who){ hint.textContent = 'Enter who is hauling it.'; return; }
+      if(!d){ hint.textContent = 'Pick the day.'; return; }
+      const was = o.schedDate;
+      if(isWaveBooking(o)) unbookWave(o); else if(o.slotTime) unbookOrder(o);
+      o.outside = {hauler: who.slice(0,60), time}; o.schedDate = d; o.pinTruck = null; o.slotTime = null; o.status = 'scheduled'; o.bookedAt = new Date().toISOString();
+      DB.settings.lastExtHauler = who;
+      logActivity('booked', o, `outside hauler ${who}, ${prettyDate(d)}`);
+      if(was) try{ runDay(was); }catch(e){}
+      Store.save(); closeModal(); renderOrders(); renderSchedule(); try{ renderConfirm(); renderIntake(); }catch(e){}
+      toast(`${jobLabel(o)}: ${who}, ${prettyDate(d)}`, 4500);
+    }}
+  ]);
+}
+function outsideRelease(o){            // back to the waiting list
+  delete o.outside; o.schedDate = null; o.pinTruck = null; o.slotTime = null; o.status = 'pending';
+}
+function openOutsideDetail(orderId){
+  const o = orderById(orderId); if(!o || !isOutside(o)) return;
+  const prod = productOf(o), done = o.status === 'delivered';
+  openModal(`${o.outside.hauler} — outside delivery`, `
+    <table>
+      <tr><td class="muted">Customer</td><td>${esc(jobLabel(o))}${o.phone ? ' · ' + esc(o.phone) : ''}</td></tr>
+      <tr><td class="muted">Address</td><td>${esc(o.address || '—')}</td></tr>
+      <tr><td class="muted">Load</td><td>${num(o.yards)} yd${prod ? ' ' + esc(prod.name) : ''}</td></tr>
+      <tr><td class="muted">Day</td><td>${esc(prettyDate(o.schedDate))}${o.outside.time ? ' · ' + esc(min2hm(hm2min(o.outside.time))) : ''}</td></tr>
+      <tr><td class="muted">Status</td><td>${done ? 'delivered' : (o.schedDate < todayISO() ? 'scheduled — past due' : 'scheduled')}</td></tr>
+      ${o.notes ? `<tr><td class="muted">Notes</td><td>${esc(o.notes)}</td></tr>` : ''}
+    </table>`, done ? [{label:'Close', cls:'primary', onClick:closeModal}] : [
+    {label:'Close', cls:'ghost', onClick:closeModal},
+    {label:'Take it back', title:'Back to the waiting list, to go on one of our trucks', onClick:()=>{
+      outsideRelease(o); logActivity('unbooked', o, 'taken back from the outside hauler');
+      Store.save(); closeModal(); renderOrders(); renderSchedule(); try{ renderConfirm(); renderIntake(); }catch(e){}
+      toast('Back in the waiting list — book it from the Schedule'); }},
+    {label:'Change hauler or day', onClick:()=>{ closeModal(); openOutsideAssign(o.id); }},
+    {label:'Mark delivered', cls:'primary', onClick:()=>{ confirmDelivered(o, true); closeModal(); afterCloseout(); toast(`${jobLabel(o)} delivered by ${o.outside.hauler}`); }}
+  ]);
 }
 
 /* --------------------------------------------- hauls by an outside hauler
@@ -5401,6 +5613,17 @@ function extHaulFinish(id, to){
  * The close-out list: every booked delivery, Retail Yard haul, haul back and
  * outside haul from before today that nobody has marked done. Kevin confirms
  * what happened, or reschedules what didn't. */
+/** Who drove a job: the driver named on the order, else whoever was on that truck that day (for a wave order, the truck the plan put it on). */
+function driverOfJob(o){
+  if(isOutside(o)) return o.outside.hauler + ' (outside)';
+  const named = o.driverId ? byId(DB.drivers, o.driverId) : null;
+  if(named) return named.name;
+  let tid = o.pinTruck;
+  if(!tid){ const plan = DB.plans && DB.plans[o.schedDate];
+    if(plan) (plan.trucks||[]).forEach(pt=>(pt.trips||[]).forEach(tr=>(tr.stops||[]).forEach(st=>{ if(st.orderId === o.id) tid = pt.truckId; }))); }
+  const d = tid ? driverFor(o.schedDate, tid) : null;
+  return d ? d.name : '';
+}
 function closeoutItems(withToday){
   const today = todayISO(), past = d=>d && (withToday ? d <= today : d < today);
   const out = [];
@@ -5410,8 +5633,10 @@ function closeoutItems(withToday){
     out.push({type:'order', id:o.id, date:o.schedDate,
       when: o.slotTime ? min2hm(hm2min(o.slotTime)) : (o.waveDate ? WINDOWS[orderWindow(o)].label + ' wave' : ''),
       sort: o.schedDate + ' ' + (o.slotTime || (orderWindow(o) === 'pm' ? '12:00' : '00:00')),
-      truck: (t && t.name) || 'no truck',
-      kind: k === 'delivery' ? 'Customer delivery' : (k === 'yard-haul' ? 'Retail Yard delivery' : 'Haul back'),
+      truck: (t && t.name) || (isOutside(o) ? 'Outside hauler' : (()=>{ let n = ''; const pl = DB.plans && DB.plans[o.schedDate];
+        if(pl) (pl.trucks||[]).forEach(pt=>(pt.trips||[]).forEach(tr=>(tr.stops||[]).forEach(st=>{ if(st.orderId === o.id) n = (truckById(pt.truckId)||{}).name || ''; }))); return n || 'no truck'; })()),
+      driver: driverOfJob(o), when2: isOutside(o) && o.outside.time ? min2hm(hm2min(o.outside.time)) : '',
+      kind: isOutside(o) ? 'Outside delivery' : (k === 'delivery' ? 'Customer delivery' : (k === 'yard-haul' ? 'Retail Yard delivery' : 'Haul back')),
       chip: k === 'delivery' ? '' : 'kind',
       what: k === 'delivery' ? (o.customer || '—') + (cityOf(o) ? ' · ' + cityOf(o) : '') : jobLabel(o),
       load: k === 'debris' && o.back ? uTxt(o.yards) + ' ' + o.back.label : `${num(o.yards)} yd${prod ? ' ' + productShort(prod) : ''}`,
@@ -5421,13 +5646,13 @@ function closeoutItems(withToday){
     if(d.done || !past(d.date)) return;
     const jobs = dutyJobs(d).length;
     out.push({type:'duty', id:d.id, date:d.date, when:`${min2hm(hm2min(d.start))}–${min2hm(hm2min(d.end))}`, sort:d.date + ' ' + d.start + ' z',
-      truck:(truckById(d.truckId)||{}).name || 'truck', kind:'Debris duty', chip:'duty',
+      truck:(truckById(d.truckId)||{}).name || 'truck', driver:(driverFor(d.date, d.truckId)||{}).name || '', kind:'Debris duty', chip:'duty',
       what:'Debris backhaul from Retail Yard' + (jobs ? ` · ${jobs} other haul${jobs>1?'s':''} that day` : ''), load:'loads to enter', back:null});
   });
   extOpen().forEach(x=>{
     if(!past(x.date)) return;
     out.push({type:'ext', id:x.id, date:x.date, when:x.time ? min2hm(hm2min(x.time)) : '', sort:x.date + ' ' + (x.time || '23:59'),
-      truck:x.hauler, kind:'Outside haul', chip:'kind', what:'Ground Debris from Retail Yard' + (x.note ? ' · ' + x.note : ''),
+      truck:'Outside hauler', driver:x.hauler + ' (outside)', kind:'Outside haul', chip:'kind', what:'Ground Debris from Retail Yard' + (x.note ? ' · ' + x.note : ''),
       load:uTxt(x.yards), back:null});
   });
   return out.sort((a,b)=>b.date.localeCompare(a.date) || a.sort.localeCompare(b.sort));
@@ -5452,10 +5677,11 @@ function renderConfirm(){
         ${orders.length > 1 ? `<button class="btn sm primary" data-cfall="${esc(d)}">Confirm all ${orders.length} delivered</button>` : ''}
       </div>
       <div style="overflow-x:auto"><table>
-        <thead><tr><th>Time</th><th>Truck</th><th>Type</th><th>Job</th><th>Load</th><th>Coming back</th><th></th></tr></thead>
+        <thead><tr><th>Time</th><th>Truck</th><th>Driver</th><th>Type</th><th>Job</th><th>Load</th><th>Coming back</th><th></th></tr></thead>
         <tbody>${list.map(i=>`<tr data-cf="${esc(i.type)}|${esc(i.id)}">
-          <td style="white-space:nowrap">${esc(i.when || '—')}</td>
+          <td style="white-space:nowrap">${esc(i.when || i.when2 || '—')}</td>
           <td style="white-space:nowrap">${esc(i.truck)}</td>
+          <td style="white-space:nowrap">${i.driver ? esc(i.driver) : '<span class="warnline">no driver</span>'}</td>
           <td><span class="chip ${i.chip}">${esc(i.kind)}</span></td>
           <td>${esc(i.what)}</td>
           <td style="white-space:nowrap">${esc(i.load)}</td>
@@ -5532,6 +5758,7 @@ function openSlotsFor(o, fromISO, days){
 function openDidntHappen(orderId){
   const o = orderById(orderId); if(!o) return;
   const old = o.schedDate, wave = isWaveBooking(o), t = truckById(o.pinTruck);
+  const wasOutside = isOutside(o) ? o.outside.hauler : '';
   const done = msg=>{ if(old) try{ runDay(old); }catch(e){} closeModal(); afterCloseout(); toast(msg, 5000); };
   let body;
   if(wave){
@@ -5550,14 +5777,15 @@ function openDidntHappen(orderId){
         || '<div class="empty">No open slots found — put it back in the waiting list and book it from the Schedule.</div>'}</div>`;
   }
   openModal(`Didn’t happen — ${jobLabel(o)}`, `
-    <p style="margin:0 0 10px">Was booked ${esc(prettyDate(old))}${o.slotTime ? ' · ' + min2hm(hm2min(o.slotTime)) : ''}${t ? ' on ' + esc(t.name) : ''}
+    <p style="margin:0 0 10px">Was booked ${esc(prettyDate(old))}${o.slotTime ? ' · ' + min2hm(hm2min(o.slotTime)) : ''}${t ? ' on ' + esc(t.name) : (wasOutside ? ' with ' + esc(wasOutside) + ' (outside hauler)' : '')}
       — ${num(o.yards)} yd${productOf(o) ? ' ' + esc(productOf(o).name) : ''}${o.back && jobKind(o) !== 'debris' ? `, with ${esc(uTxt(o.back.yards))} ${esc(o.back.label)} coming back` : ''}.</p>
-    <h4 style="margin:0 0 6px">Reschedule it</h4>${body}
+    <h4 style="margin:0 0 6px">${wasOutside ? 'Put it on one of our trucks' : 'Reschedule it'}</h4>${body}
     <div class="small" id="dhHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
     {label:'Close', cls:'ghost', onClick:closeModal},
+    ...(isOutside(o) ? [{label:'Outside hauler, another day', onClick:()=>{ closeModal(); openOutsideAssign(o.id, {date: todayISO()}); }}] : []),
     {label:'Back to the waiting list', onClick:()=>{
       logActivity('unbooked', o, `did not happen ${prettyDate(old)}`);
-      if(wave) unbookWave(o); else unbookOrder(o);
+      if(isOutside(o)) outsideRelease(o); else if(wave) unbookWave(o); else unbookOrder(o);
       done('Back in the waiting list — book it again from the Schedule');
     }},
     {label:'Cancel the order…', cls:'danger', onClick:()=>{
@@ -5754,8 +5982,10 @@ function wireGrid(){
   });
   $$('#sGrid [data-extlane]').forEach(el=>{ el.onclick = e=>{
     if(UI.dragJustFinished || UI.gridMode === 'avail') return;
-    const c = e.target.closest('[data-extopen]');
-    if(c) openExtDetail(c.dataset.extopen); else openExtHaul(null, {date: el.dataset.extlane});
+    const c = e.target.closest('[data-extopen]'), oc = e.target.closest('[data-outorder]');
+    if(c) openExtDetail(c.dataset.extopen);
+    else if(oc) openOutsideDetail(oc.dataset.outorder);
+    else openOutsideChooser(el.dataset.extlane);
   }; });
   $$('#sGrid [data-slot]').forEach(el=>{
     const [truckId, time] = el.dataset.slot.split('|');
@@ -6141,7 +6371,7 @@ function openSlotBooking(truckId, time, iso, span){
   iso = iso || UI.date;
   span = Math.max(1, num(span, 1));
   const t = truckById(truckId);
-  const pool = DB.orders.filter(o=>!o.slotTime && o.status!=='delivered' && o.status!=='cancelled')
+  const pool = DB.orders.filter(o=>!o.slotTime && !isOutside(o) && o.status!=='delivered' && o.status!=='cancelled')
     .filter(o=>!o.earliest || o.earliest <= iso);
   const cap = t ? effCapacity(t, null).cap : 0;
   const scored = pool.map(o=>{
@@ -6325,6 +6555,7 @@ function openBookingDetail(orderId, iso){
       renderSchedule(); renderOrders(); toast('Slot cleared');
     }},
     {label:'Move…', onClick:()=>{ closeModal(); openMoveDialog(o); }},
+    ...(jobKind(o) === 'delivery' && o.status !== 'delivered' ? [{label:'Give to an outside hauler', onClick:()=>{ closeModal(); openOutsideAssign(o.id); }}] : []),
     ...(canTagBack(o) ? [{label: o.back ? 'Change haul back' : 'Add a haul back', onClick:()=>{ closeModal(); openTagBack(o.id); }}] : []),
     {label:'Edit order', cls:'ghost', onClick:()=>{ closeModal(); editOrder(o.id); }},
     {label: o.status==='delivered'? 'Mark not delivered':'Mark delivered', cls:'primary', onClick:()=>{
@@ -6454,7 +6685,7 @@ function renderWeekView(){
           `<span>${sum.yards} yd</span>` +
           (sum.added? `<span class="mnew">${sum.added} new</span>`:'') +
           (sum.late? `<span style="color:#b3261e">${sum.late} late</span>`:'')}${
-        extOn(iso).length ? `<span style="color:#8a5a1c" title="${esc(extOn(iso).map(x=>x.hauler + ' — ' + uTxt(x.yards) + (x.done ? ' (hauled)' : '')).join('\n'))}">${extOn(iso).length} outside haul${extOn(iso).length>1?'s':''}</span>` : ''}</div></div>`;
+        extOn(iso).length + outsideOn(iso).length ? `<span style="color:var(--outside)" title="${esc(outsideOn(iso).map(o=>o.outside.hauler + ' — ' + jobLabel(o)).concat(extOn(iso).map(x=>x.hauler + ' — ' + uTxt(x.yards) + ' debris' + (x.done ? ' (hauled)' : ''))).join('\n'))}">${extOn(iso).length + outsideOn(iso).length} outside</span>` : ''}</div></div>`;
     trucks.forEach((t, ti)=>{
       const drv = driverFor(iso, t.id);
       html += `<div class="hd wk-truck" style="grid-column:${col+ti};grid-row:2;box-shadow:inset 0 2px 0 ${truckTint(t)}">
@@ -10706,6 +10937,7 @@ async function boot(refresh){
     showApp();
     stampWhoami();
     Auth.keepAlive();
+    Store.watch();
     setTimeout(()=>ShopFeed.start(), 1500);
   }
   if(!DB.settings.workDays) DB.settings.workDays = '1,2,3,4,5';
