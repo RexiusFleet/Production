@@ -5546,7 +5546,8 @@ function openTagBack(orderId, backKey){
 }
 
 /* --------------------------------------------- debris duty: book it, record it */
-function openDutyBooking(truckId, iso){
+function openDutyBooking(truckId, iso, opt){
+  opt = opt || {};
   const pool = dutyTrucks(); if(!pool.length) return;
   const t0 = truckById(truckId) || pool[0];
   openModal('Put trucks on debris backhaul', `
@@ -5559,8 +5560,8 @@ function openDutyBooking(truckId, iso){
       <label class="field">Through<input type="date" id="dtTo" value="${esc(iso)}"></label>
     </div>
     <div class="two">
-      <label class="field">Starts<input type="time" id="dtStart" step="900" value="${esc(t0.shiftStart || '08:00')}"></label>
-      <label class="field">Ends<input type="time" id="dtEnd" step="900" value="${esc(t0.shiftEnd || '17:00')}"></label>
+      <label class="field">Starts<input type="time" id="dtStart" step="900" value="${esc(opt.start || t0.shiftStart || '08:00')}"></label>
+      <label class="field">Ends<input type="time" id="dtEnd" step="900" value="${esc(opt.end || t0.shiftEnd || '17:00')}"></label>
     </div>
     <div class="small muted">Days we are closed are skipped.</div>
     <div class="small" id="dtHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
@@ -6881,7 +6882,7 @@ function openYardTruckBooking(truckId, time, iso, span){
       <div style="border:1px solid var(--rule);border-radius:var(--r-sm);padding:10px 12px">
         <b>Debris hauling</b>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
-          ${ground ? `<button type="button" class="btn sm" data-ybback="pile:${esc(ground.id)}">Ground debris</button>` : ''}
+          <button type="button" class="btn sm" id="ybDuty" title="Put this truck on debris backhaul from this time">Ground debris</button>
           ${food ? `<button type="button" class="btn sm" data-ybback="${esc(food.key)}">Food waste</button>` : ''}
         </div>
       </div>
@@ -6892,6 +6893,11 @@ function openYardTruckBooking(truckId, time, iso, span){
   $('#ybYard').onclick = ()=>{ closeModal();
     editOrder(null, {schedDate:iso, pinTruck:truckId, slotTime:time, slotSpan:span, kind:'yard-haul', forceDepot:'home', destDepot: DB.settings.retailDepot || 'reload'}); };
   $('#ybNew').onclick = ()=>{ closeModal(); editOrder(null, {schedDate:iso, pinTruck:truckId, slotTime:time, slotSpan:span}); };
+  /* Ground debris works exactly like "Put on debris": the truck is on debris from the time picked
+   * (to the end of the stretch dragged, or the end of its day), and the loads are recorded afterwards. */
+  $('#ybDuty').onclick = ()=>{ closeModal();
+    const endM = span > 1 ? hm2min(time) + span * num(t.slotMinutes,60) : 0;
+    openDutyBooking(truckId, iso, {start: time, end: endM ? min2hm24(endM) : (t.shiftEnd && t.shiftEnd > time ? t.shiftEnd : '')}); };
 }
 
 /** A click on a wave truck's morning or afternoon opens a new order already set to that truck, day and window. */
