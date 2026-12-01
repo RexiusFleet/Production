@@ -6304,7 +6304,7 @@ function wireGrid(){
         UI.dragJustFinished = true;
         setTimeout(()=>{ UI.dragJustFinished = false; }, 350);
         const wid = d.wins.includes('am') ? 'am' : d.wins[0];
-        openWaveBooking(d.truckId, wid, d.iso, {startNew:true, spanned:d.wins.length > 1});
+        newOrderInWave(d.truckId, wid, d.iso);
       }
       return;
     }
@@ -6330,7 +6330,7 @@ function wireGrid(){
       if(UI.gridMode === 'avail'){ toast('Wave trucks are scheduled by window, not by slot'); return; }
       if(UI.placeBack){ toast('Hauls back from Retail Yard go on truck 85, 98 or 65 — pick one of their slots'); return; }
       if(UI.placeReq){ openPlaceConfirm(UI.placeReq, truckId, null, iso, windowId); return; }
-      openWaveBooking(truckId, windowId, iso);
+      newOrderInWave(truckId, windowId, iso);
     };
     el.onmousedown = e=>{
       if(UI.gridMode === 'avail') return;
@@ -6730,6 +6730,10 @@ function openYardTruckBooking(truckId, time, iso, span){
   $('#ybNew').onclick = ()=>{ closeModal(); editOrder(null, {schedDate:iso, pinTruck:truckId, slotTime:time, slotSpan:span}); };
 }
 
+/** A click on a wave truck's morning or afternoon opens a new order already set to that truck, day and window. */
+function newOrderInWave(truckId, windowId, iso){
+  editOrder(null, {schedDate:iso, window:windowId, pinTruck:truckId, slotTime:null});
+}
 /** Book an order into a day + wave. The optimizer places it from there. */
 function openWaveBooking(truckId, windowId, iso, opts){
   opts = opts || {};
@@ -7242,10 +7246,11 @@ function editOrder(id, prefill){
         value="${esc(o.yards)}" list="sizeList"><datalist id="sizeList"></datalist></label>
     </div>
 
-    ${(()=>{ const ft = !id && o.slotTime && o.pinTruck ? truckById(o.pinTruck) : null;
-      const fixed = ft && !isWindowTruck(ft) && isYardTruck(ft);
+    ${(()=>{ const ft = !id && o.pinTruck && o.schedDate ? truckById(o.pinTruck) : null;
+      const inWave = ft && isWindowTruck(ft) && !o.slotTime && ['am','pm'].includes(o.window);
+      const fixed = ft && (inWave || (o.slotTime && !isWindowTruck(ft)));          // started from a click on the calendar: truck and time are already chosen
       return fixed ? `<div class="small" style="padding:7px 10px;border:1px solid var(--rule);border-left:4px solid var(--brand);border-radius:var(--r-sm);background:var(--surface-2)">
-          Booking <b>${esc(ft.name)}</b> · ${esc(prettyDate(o.schedDate))} · ${min2hm(hm2min(o.slotTime))}</div>
+          Booking <b>${esc(ft.name)}</b> · ${esc(prettyDate(o.schedDate))} · ${inWave ? esc(WINDOWS[o.window].label) + ' wave' : min2hm(hm2min(o.slotTime))}</div>
         <span id="schedHint" hidden></span><div id="schedPicker" data-off="1" hidden></div>`
       : `<div class="spread" style="align-items:baseline;gap:10px;margin-top:2px">
       <span class="pk-title">The schedule</span>
