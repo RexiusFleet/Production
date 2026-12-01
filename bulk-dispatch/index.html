@@ -475,9 +475,10 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
   border:1px dashed #cfcfc8;border-radius:var(--r-sm);background:var(--surface-2)}
 .sgrid .dlane{border-left:1px solid var(--rule);pointer-events:none}
 .sgrid .dband{margin:0 1px;border-radius:3px;font-size:11px;color:var(--ink-muted);padding:3px 7px;pointer-events:none;display:flex;justify-content:flex-end;align-items:flex-start;text-align:right}
-.sgrid .dband.duty{background:repeating-linear-gradient(135deg, rgba(138,90,28,.10) 0 8px, rgba(138,90,28,.04) 8px 16px);justify-content:flex-end;align-items:flex-end;text-align:right;color:#6b4513;font-weight:600}
+.sgrid .dband.duty{background:repeating-linear-gradient(135deg, rgba(138,90,28,.10) 0 8px, rgba(138,90,28,.04) 8px 16px);justify-content:flex-start;align-items:flex-start;text-align:left;color:#6b4513;font-weight:600}
 .sgrid .dband small{display:block;font-weight:400}
-.sgrid .djob{margin-right:64px;z-index:1;cursor:pointer}
+.sgrid .djob{z-index:1;cursor:pointer}
+.sgrid .djob.induty{margin-left:34%}
 .sgrid .djob.done{opacity:.6}
 .sgrid .hd[data-drvday]{cursor:pointer}
 .drvstrip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
@@ -4657,20 +4658,16 @@ function renderDriverView(iso){
   show.forEach((l,i)=>{
     const col = i + 2;
     html += `<div class="dlane" style="grid-column:${col};grid-row:2 / span ${ticks}"></div>`;
-    l.segs.filter(s=>!s.load).forEach(s=>{                     // the truck they are in, as a band behind the jobs
-      const a = s.whole ? start : Math.max(start, hm2min(s.from)), b = s.whole ? start + ticks*step : Math.min(start + ticks*step, hm2min(s.to));
-      if(b <= a) return;
-      const c = truckTint(truckById(s.truckId)||{});
-      html += `<div class="dband" style="grid-column:${col};grid-row:${rowAt(a)} / ${Math.max(rowAt(a)+1, rowAt(b))};background:${hexRgba(c,.05)};box-shadow:inset 3px 0 0 ${c}"><span>${esc(tn(s.truckId))}</span></div>`;
-    });
+    // only what they are actually doing is drawn: a time with no job or debris work on the truck stays blank
     l.items.sort((x,y)=>x.a - y.a || (x.duty ? -1 : 1)).forEach(it=>{
       const c = truckTint(truckById(it.truckId)||{});
       const r = rowAt(it.a), r2 = Math.max(r + 1, rowAt(it.b));
       if(it.duty){
-        html += `<div class="dband duty" style="grid-column:${col};grid-row:${r} / ${r2};box-shadow:inset 3px 0 0 ${c}"><span>${esc(tn(it.truckId))} · ${esc(it.title)}<small>${esc(it.sub)}</small></span></div>`;
+        html += `<div class="dband duty" style="grid-column:${col};grid-row:${r} / ${r2};box-shadow:inset 3px 0 0 ${c}"><span><b>${esc(tn(it.truckId))}</b> · ${esc(it.title)}<small>${esc(min2hm(it.a))}–${esc(min2hm(it.b))} · ${esc(it.sub)}</small></span></div>`;
         return;
       }
-      html += `<div class="scell booked djob${it.done ? ' done' : ''}" style="grid-column:${col};grid-row:${r} / ${r2};background:${hexRgba(c,.1)};box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}"
+      const inDuty = l.items.some(x=>x.duty && x.a <= it.a && it.a < x.b);
+      html += `<div class="scell booked djob${it.done ? ' done' : ''}${inDuty ? ' induty' : ''}" style="grid-column:${col};grid-row:${r} / ${r2};background:${hexRgba(c,.1)};box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}"
           data-djob="${esc(it.orderId)}" title="Click to open">
         <div class="cust">${esc(it.title)}</div>
         <div class="sub"><b>${esc(tn(it.truckId))}</b> · ${esc(min2hm(it.a))}${it.sub ? ' · ' + esc(it.sub) : ''}</div>
