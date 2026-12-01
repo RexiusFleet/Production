@@ -4777,11 +4777,13 @@ function thenStrip(iso, truckId, orderId){
   const pt = (plan.trucks||[]).find(x=>x.truckId === truckId); if(!pt) return '';
   const trips = (pt.trips||[]).slice().sort((a,b)=>a.startMin - b.startMin);
   const i = trips.findIndex(tr=>(tr.stops||[]).some(st=>st.orderId === orderId)); if(i < 0) return '';
-  const dp = depotPoints(), nx = trips[i+1];
-  if(!nx) return `<div class="wnext home" title="Nothing else is booked after this load yet">Then → back to <b>${esc((dp.home||{}).name || 'the home yard')}</b></div>`;
+  const dp = depotPoints(), nx = trips[i+1], cur = trips[i];
+  // when the truck should be there: the end of the last drop plus the drive to that yard
+  const eta = y=>{ if(!cur.endPos || !y || y.lat == null) return ''; return ` · there about <b>${min2hm(Math.round(cur.endMin + travel(cur.endPos, y).min))}</b>`; };
+  if(!nx) return `<div class="wnext home" title="Nothing else is booked after this load yet">Then → back at <b>${esc((dp.home||{}).name || 'the home yard')}</b>${eta(dp.home).replace(' · there about', ' about')}</div>`;
   const d = dp[nx.depot] || dp.home, isReload = nx.depot === 'reload';
   const what = productShort(byId(DB.products, nx.productId)) || nx.productName || '';
-  return `<div class="wnext ${isReload ? 'reload' : 'home'}" title="Where the next load is loaded">Then → ${isReload ? 'reload at' : 'back to'} <b>${esc(d.name)}</b> for the next load${what ? ' (' + esc(what) + ')' : ''} · leaves ${min2hm(nx.loadDoneMin != null ? nx.loadDoneMin : nx.startMin)}</div>`;
+  return `<div class="wnext ${isReload ? 'reload' : 'home'}" title="Where the next load is loaded">Then → ${isReload ? 'reload at' : 'back to'} <b>${esc(d.name)}</b>${eta(d)} · next load${what ? ' (' + esc(what) + ')' : ''} leaves ${min2hm(nx.loadDoneMin != null ? nx.loadDoneMin : nx.startMin)}</div>`;
 }
 /** The week by driver: a row for each driver, a column for each day — which truck they are in and what they are doing. */
 function renderDriverWeek(){
@@ -4922,7 +4924,7 @@ function renderWaveColumn(iso, t, col, start, step, ticks, pt, c){
                                      : `background:${hexRgba(c,.07)};box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}`}">
       ${tr.stops.length > 1 ? `<div class="wload-head dbl"><b>Double load</b><span>${tr.stops.length} stops on one trip</span><span style="margin-left:auto">${tr.yards} yd</span></div>` : ''}
       <div class="wload-times"><span>Leaves ${esc(tr.depotName)} <b>${min2hm(tr.loadDoneMin)}</b></span>
-        <span class="muted">· ${tr.stops.length} stop${tr.stops.length>1?'s':''}${backMin != null ? ` · at ${esc(depot.name)} about ${min2hm(backMin)}` : ''}</span>
+        <span class="muted">· ${tr.stops.length} stop${tr.stops.length>1?'s':''}</span>
         ${behind ? '<span class="warnline" title="The plan has this load on the road already">· should have left</span>' : ''}</div>
       ${stops}${allDone ? '' : thenStrip(iso, t.id, tr.stops[0].orderId)}</div>`;
   }
