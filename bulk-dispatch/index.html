@@ -3943,8 +3943,10 @@ function planWave(iso, windowId, carry){
   const trucks = windowTrucks(iso);
   const issues = [];
   const pool = waveOrders(iso, windowId).filter(o=>{
-    if(o.status === 'delivered') return false;
     const prod = productOf(o), pt = orderPoint(o);
+    /* A delivered order stays in its load: it happened, and the day's calendar should keep showing it.
+     * (It used to be dropped here, so the card vanished the next time the day was worked out.) */
+    if(o.status === 'delivered' && (!(num(o.yards,0) > 0) || !prod || !pt || !depotsFor(prod).length)) return false;
     if(!(num(o.yards,0) > 0)){ issues.push({orderId:o.id, kind:'data', msg:'no quantity'}); return false; }
     if(!prod){ issues.push({orderId:o.id, kind:'data', msg:'product not set'}); return false; }
     if(!pt){ issues.push({orderId:o.id, kind:'data', msg:'no address coordinates or zone'}); return false; }
@@ -4400,7 +4402,7 @@ function renderSchedule(){
   $('#schedDate').value = iso;
   syncViewButtons();
   $('#sLabel').textContent = periodLabel();
-  { const ds = $('#sDrivers'); if(ds){ ds.innerHTML = UI.view === 'week' || UI.view === 'month' || UI.lanes === 'drivers' ? '' : driverStripHtml(iso);
+  { const ds = $('#sDrivers'); if(ds){ ds.innerHTML = '';
       $$('#sDrivers [data-drvday]').forEach(b=>b.onclick = ()=>openDriverDay(iso, b.dataset.drvday)); } }
   if(UI.view !== 'day'){ const lp = $('#lanePill'); if(lp) lp.style.display = 'none'; }
   if(UI.view === 'week'){
@@ -6529,7 +6531,7 @@ function dayDriverDialog(iso, truckId){
          Replace those with the day driver too</label></div>` : ''}
     <div class="small muted" style="margin-top:8px">A load's own driver wins over the day driver,
       so you can keep one run on someone else without changing the rest. To move one person between
-      trucks during the day, click their name in the Drivers row above the schedule.</div>`, [
+      trucks during the day, switch the schedule to Drivers and click their name.</div>`, [
     {label:'Save', cls:'primary', onClick:()=>{
       const pick = ($('#ddPick')||{}).value || null;
       if(pick === '__keep'){ closeModal(); return; }
