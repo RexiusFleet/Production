@@ -151,7 +151,7 @@
     return (u.length > 3 && /s$/.test(u) ? u.slice(0, -1) : u).slice(0, 20);
   }
   function costCell(i) {
-    if (i.owner === 'customer') return '<span class="muted" title="Paid for by the customer. Counted here, but adds no cost to a mix.">No cost</span>';
+    if (i.owner === 'customer') return '<span class="tag ok" title="The customer paid for this stock. Counted here, but adds no cost to a mix.">Customer paid</span>';
     if (i.cost == null) return i.basis ? '<span class="tag bad">No cost</span>' : '<span class="muted">—</span>';
     return '<span class="mono">' + esc(money(i.cost, 4)) + '</span><span class="muted"> / ' + esc(costUnit(i.basis, i.package)) + '</span>' +
       (i.needs_cost_check ? ' <span class="tag warn">Check</span>' : '');
@@ -268,9 +268,10 @@
       '<td>' + pick('who', { any: 'Any customer', some: 'Reserved for…' }) +
         (v.who === 'some' ? '<button type="button" class="linkbtn" data-pick="' + id + '">' + (held.length ? esc(held.join(', ')) : 'Pick customers') + '</button>' : '') + '</td>' +
       '<td class="n">' + onHandCell(i, last) + '</td>' +
-      (S.canCost ? '<td><div class="pair">' + box('cost', 'num', 'inputmode="decimal" placeholder="' + (paid ? '0.00' : 'no cost') + '"' + (paid ? '' : ' disabled')) + '<span class="muted u">/ ' + esc(unit) + '</span></div></td>' +
-        '<td><div class="pair">' + box('next', 'num', 'inputmode="decimal" placeholder="' + (paid ? 'same' : '') + '"' + (paid ? '' : ' disabled')) +
-        (paid && v.next.trim() !== '' ? '<button type="button" class="linkbtn" data-arrived="' + id + '" title="The new stock is here: make this the cost and clear the incoming cost">Arrived</button>' : '') + '</div></td>'
+      (!paid ? '<td colspan="2"><span class="tag ok" title="The customer paid for this stock. Counted here, but adds no cost to a mix.">Customer paid</span> <span class="muted" style="font-size:.78rem">adds no cost to a mix</span></td>'
+        : S.canCost ? '<td><div class="pair">' + box('cost', 'num', 'inputmode="decimal" placeholder="0.00"') + '<span class="muted u">/ ' + esc(unit) + '</span></div></td>' +
+        '<td><div class="pair">' + box('next', 'num', 'inputmode="decimal" placeholder="same"') +
+        (v.next.trim() !== '' ? '<button type="button" class="linkbtn" data-arrived="' + id + '" title="The new stock is here: make this the cost and clear the incoming cost">Arrived</button>' : '') + '</div></td>'
         : '<td class="muted">—</td><td class="muted">—</td>') +
       '<td>' + box('mix_name', '', 'maxlength="160" placeholder="' + esc(i.name) + '"' + (mix ? '' : ' disabled')) + '</td>' +
       '<td><select class="cell" data-f="org"' + (mix ? '' : ' disabled') + ' aria-label="' + esc('Organic class for ' + i.name) + '"><option value="">Not classified</option>' +

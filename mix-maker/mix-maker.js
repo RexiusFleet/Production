@@ -717,7 +717,6 @@
         (f ? '<label class="chk sub"><input type="checkbox" data-large="' + esc(i.id) + '"' + (l.use_large !== false ? ' checked' : '') + '> Use ' + esc(f.large.package) + 's, then ' + esc(f.small.package) + 's</label>'
            : i.basis === 'volume' && i.package !== 'yard' ? '<span class="sub">By the ' + esc(i.package) + '</span>' : '') +
         (flagged ? ' <span class="tag warn">Check cost</span>' : '') + (i.active ? '' : ' <span class="tag">Inactive</span>') +
-        (i.customerSupplied ? ' <span class="tag" title="Supplied by the customer, so it adds no cost">Customer-supplied</span>' : '') +
         (i.reserved.length ? ' <span class="tag' + (heldFor(i) ? ' ok' : ' bad') + '" title="This stock is held for specific customers">' +
           esc(heldFor(i) ? 'Reserved for this customer' : 'Reserved for ' + i.reserved.map(custName).filter(Boolean).join(', ')) + '</span>' : '') +
         (i.source === 'fert' && i.stockName !== i.name ? '<span class="sub">' + esc(i.stockName) + '</span>' : '') + '</td>' +
@@ -792,9 +791,10 @@
       if (ing.source === 'group') drawFit(l, ing, r, Y, w.batches);
       var c = $('[data-cost="' + l.ingredient_id + '"]');
       c.innerHTML = !r ? '—' : r.missing ? '<span class="tag bad">Not stocked</span>' : r.cost == null ? '<span class="tag bad">No cost</span>' : Y ? esc(money(r.cost)) +
-        (r.edited ? '<span class="sub"><span class="tag warn" title="Priced at a cost typed for this mix, not the on-hand cost">Cost changed</span></span>' : '') : '—';
+        (r.edited ? '<span class="sub"><span class="tag warn" title="Priced at a cost typed for this mix, not the on-hand cost">Cost changed</span></span>' : '') +
+        (paidBy(ing, r) ? '<span class="sub"><span class="tag paid" title="The customer paid for this stock, so it adds no cost to the mix">' + paidBy(ing, r) + '</span></span>' : '') : '—';
       var ub = $('[data-ucbox="' + l.ingredient_id + '"]');   /* the cost-each box, unless it is being typed in */
-      if (ub && ing.source !== 'group' && !ub.querySelector('.muted:only-child') && !(ub.contains(document.activeElement) && document.activeElement.classList.contains('uc'))) ub.innerHTML = costBox(l, ing);
+      if (ub && ing.source !== 'group' && !ub.querySelector(':scope > .muted:only-child') && !(ub.contains(document.activeElement) && document.activeElement.classList.contains('uc'))) ub.innerHTML = costBox(l, ing);
     });
     var off = M.round(100 - w.man.pct, 3), good = addsUp(w.man.pct), pt = $('#pctTotal');
     pt.textContent = qty(w.man.pct, good ? 2 : 3) + '% ' + (good ? '— adds up' : off > 0 ? '— ' + qty(off, 3) + '% still to assign' : '— ' + qty(-off, 3) + '% over');
@@ -826,6 +826,13 @@
     if (!Y) $('#mBreak').innerHTML = '<dt class="muted">Enter a mix size to price this mix.</dt><dd></dd>';
     drawVessels(w, Y);
   }
+  /* "Customer paid" when the customer bought everything this line uses; for a packaged
+     material drawing on several sizes, says so when only some of them are the customer's. */
+  function paidBy(ing, r) {
+    if (ing.source !== 'group') return ing.customerSupplied ? 'Customer paid' : '';
+    var parts = (r && r.parts) || [], mine = parts.filter(function (x) { var i = S.ingredients.find(function (y) { return y.id === x.item_id; }); return i && i.customerSupplied; }).length;
+    return !mine ? '' : mine === parts.length ? 'Customer paid' : 'Part customer paid';
+  }
   /* What the last count found. Bulk materials by the yard are not counted. */
   function onHandText(i) {
     if (i.source !== 'fert') return '<span class="muted" title="Loose bulk materials are not counted">—</span>';
@@ -833,7 +840,7 @@
   }
   /* The cost of one unit, as used for this mix: the on-hand cost until someone types over it. */
   function costBox(l, x) {
-    if (x.customerSupplied) return '<span class="muted" title="Paid for by the customer, so it adds no cost">No cost</span>';
+    if (x.customerSupplied) return '<span class="tag paid" title="The customer paid for this stock, so it adds no cost to the mix">Customer paid</span>';
     var base = x.cost == null ? null : Number(x.cost), typed = typedCosts([l])[x.id];
     var edited = typed != null && typed !== base, used = edited ? typed : base, line = esc(l.ingredient_id), id = esc(x.id);
     return '<div class="costin' + (edited ? ' edited' : '') + '"><span class="muted">$</span><input class="numin uc" inputmode="decimal" data-uc="' + id + '" data-line="' + line +
