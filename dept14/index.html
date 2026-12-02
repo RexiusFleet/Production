@@ -1902,10 +1902,10 @@ function eomData(month){
     const sum=(dir,pred)=>jr.reduce((a,r)=>a+linesSum(r,dir,pred),0);return {labor:hrs-eq,equip:eq,sum}};
   const w=job('wash'),b=job('bag'),s=job('sock');
   const bags=rs.reduce((a,r)=>a+linesSum(r,'out',l=>l.item.startsWith('BAG')),0); // bags made on any job (sock runs make some too)
-  const totedIn=w.sum('in',l=>l.item==='CB2:tote');
+  const totedIn=w.sum('in',l=>l.item==='CB2:tote'),logoIn=w.sum('in',l=>l.item==='MAT:Stormwater logo totes');
   return [
-    {title:'Washing totals',acc:'wash',totedIn,cols:['Labor hours','Labor hours w/ equip','14-14-CB2 in','Totes in','14-14-CC1 out'],
-      vals:[w.labor,w.equip,w.sum('in',l=>l.item==='CB2'),w.sum('in',l=>l.item==='MAT:Blank white totes'),w.sum('out',l=>l.item.startsWith('CC1'))]},
+    {title:'Washing totals',acc:'wash',totedIn,logoIn,cols:['Labor hours','Labor hours w/ equip','14-14-CB2 in','Blank white totes in','14-14-CC1 out','Stormwater logo totes in'],
+      vals:[w.labor,w.equip,w.sum('in',l=>l.item==='CB2'),w.sum('in',l=>l.item==='MAT:Blank white totes'),w.sum('out',l=>l.item.startsWith('CC1')),logoIn]},
     {title:'Bag totals',acc:'bag',cols:['Labor hours','Labor hours w/ equip','14-14-CC1 in','07-86-15W made'],
       vals:[b.labor,b.equip,b.sum('in',l=>l.item.startsWith('CC1')),bags]},
     {title:'Sock totals',acc:'sock',cols:['Labor hours','Labor hours w/ equip','14-14-SO1 made'],
@@ -1924,7 +1924,9 @@ function renderEOM(target){
   const [W,B,S]=data;
   const cell=(v,code,unit)=>v==null?'<td class="eom-na" aria-label="Not used">—</td>':`<td><span class="eom-v num">${fmtN(v,1)}</span>${unit?`<span class="eom-u">${unit}</span>`:''}${code?`<span class="eom-code num">${code}</span>`:''}</td>`;
   const rows=[
-    {name:'Washing',acc:'wash',c:[cell(W.vals[0],'','hours'),cell(W.vals[1],'','hours'),(W.totedIn?`<td><span class="eom-v num">${fmtN(W.vals[2],1)}</span><span class="eom-u">yd</span> <span class="eom-v num">+ ${fmtN(W.totedIn,1)}</span><span class="eom-u">totes</span><span class="eom-code num">14-14-CB2</span></td>`:cell(W.vals[2],'14-14-CB2','yd')),cell(W.vals[3],'Blank white','totes'),cell(W.vals[4],'14-14-CC1','yd')]},
+    {name:'Washing',acc:'wash',c:[cell(W.vals[0],'','hours'),cell(W.vals[1],'','hours'),(W.totedIn?`<td><span class="eom-v num">${fmtN(W.vals[2],1)}</span><span class="eom-u">yd</span> <span class="eom-v num">+ ${fmtN(W.totedIn,1)}</span><span class="eom-u">totes</span><span class="eom-code num">14-14-CB2</span></td>`:cell(W.vals[2],'14-14-CB2','yd')),
+      `<td><div><span class="eom-v num">${fmtN(W.vals[3],1)}</span><span class="eom-u">totes</span><span class="eom-code num">Blank white</span></div><div><span class="eom-v num">${fmtN(W.logoIn,1)}</span><span class="eom-u">totes</span><span class="eom-code num">Stormwater logo</span></div></td>`,
+      cell(W.vals[4],'14-14-CC1','yd')]},
     {name:'Bags',acc:'bag',c:[cell(B.vals[0],'','hours'),cell(B.vals[1],'','hours'),cell(B.vals[2],'14-14-CC1','yd'),cell(null),cell(B.vals[3],'07-86-15W','bags')]},
     {name:'Socks',acc:'sock',c:[cell(S.vals[0],'','hours'),cell(S.vals[1],'','hours'),cell(null),cell(null),cell(S.vals[2],'14-14-SO1','socks')]},
   ];
@@ -1939,7 +1941,7 @@ function renderEOM(target){
   box.querySelector('#eomMonth').onchange=e=>{UI.month=e.target.value;renderEOM(box)};
   box.querySelector('#eomCopy').onclick=()=>{
     const v=(x,u,code)=>x==null?'—':`${fmtN(x,1)} ${u}${code?` (${code})`:''}`;
-    const R=[['Washing',v(W.vals[0],'hours'),v(W.vals[1],'hours'),W.totedIn?`${fmtN(W.vals[2],1)} yd + ${fmtN(W.totedIn,1)} totes (14-14-CB2)`:v(W.vals[2],'yd','14-14-CB2'),v(W.vals[3],'totes'),v(W.vals[4],'yd','14-14-CC1')],
+    const R=[['Washing',v(W.vals[0],'hours'),v(W.vals[1],'hours'),W.totedIn?`${fmtN(W.vals[2],1)} yd + ${fmtN(W.totedIn,1)} totes (14-14-CB2)`:v(W.vals[2],'yd','14-14-CB2'),`${fmtN(W.vals[3],1)} blank white + ${fmtN(W.logoIn,1)} Stormwater logo totes`,v(W.vals[4],'yd','14-14-CC1')],
       ['Bags',v(B.vals[0],'hours'),v(B.vals[1],'hours'),v(B.vals[2],'yd','14-14-CC1'),'—',v(B.vals[3],'bags','07-86-15W')],
       ['Socks',v(S.vals[0],'hours'),v(S.vals[1],'hours'),'—','—',v(S.vals[2],'socks','14-14-SO1')]];
     copyTable(`Dept 14 Biochar · Month-end · ${monthLabel(UI.month)}`,['','Labor hours','Labor hours w/ equip','Material in','Totes in','Made / out'],R,$('#eomCopy'));
@@ -2539,8 +2541,8 @@ const EXPORTS_BIO={
     rows:rs=>rs.flatMap(r=>r.lines.map(l=>[r.date,r.job,r.crew.join('; '),r.hours,l.dir==='in'?'Used':'Made',itemCode(l.item),itemLabel(l.item,l.size),l.qty,unitOf(l.item),l.size||'',r.status]))},
   runs:{label:'Production sheets (one row per submission)',head:['Date','Job','Crew','Hours','Used','Made','Boxes','Pallets','Orders','Notes','Status'],
     rows:rs=>rs.map(r=>[r.date,r.job,r.crew.join('; '),r.hours,summary(r,'in'),summary(r,'out'),r.boxes||'',r.pallets||'',r.orders.join('; '),r.notes,r.status])},
-  months:{label:'Month-end totals (one row per month)',head:['Month','Wash labor h','Wash labor h w/ equip','14-14-CB2 in','Totes in','14-14-CC1 out','Bag labor h','Bag labor h w/ equip','14-14-CC1 in (bags)','07-86-15W made','Sock labor h','Sock labor h w/ equip','14-14-SO1 made'],
-    rows:(rs,from,to)=>dataMonths().filter(m=>m>=from.slice(0,7)&&m<=to.slice(0,7)).sort().map(m=>{const d=eomData(m);return [m,...[d[0].vals[0],d[0].vals[1],d[0].vals[2],d[0].vals[3],d[0].vals[4],d[1].vals[0],d[1].vals[1],d[1].vals[2],d[1].vals[3],d[2].vals[0],d[2].vals[1],d[2].vals[2]].map(r1)]})},
+  months:{label:'Month-end totals (one row per month)',head:['Month','Wash labor h','Wash labor h w/ equip','14-14-CB2 in','Blank white totes in','14-14-CC1 out','Bag labor h','Bag labor h w/ equip','14-14-CC1 in (bags)','07-86-15W made','Sock labor h','Sock labor h w/ equip','14-14-SO1 made','Stormwater logo totes in'],
+    rows:(rs,from,to)=>dataMonths().filter(m=>m>=from.slice(0,7)&&m<=to.slice(0,7)).sort().map(m=>{const d=eomData(m);return [m,...[d[0].vals[0],d[0].vals[1],d[0].vals[2],d[0].vals[3],d[0].vals[4],d[1].vals[0],d[1].vals[1],d[1].vals[2],d[1].vals[3],d[2].vals[0],d[2].vals[1],d[2].vals[2],d[0].logoIn].map(r1)]})},
   purchased:{get label(){return PURCH_EXPORT.label},get head(){return PURCH_EXPORT.head},own:true},
   inventory:{label:'Inventory counts (right now)',head:['Section','Item','Count','Unit'],
     rows:()=>{const h=onHand();return INV_SECTIONS.flatMap(sec=>secItems(sec,h).map(x=>[sec.title,x.name,r1(h[x.key]||0),x.unit]))}},
