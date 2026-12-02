@@ -131,6 +131,21 @@ tr.gdetail td{padding:0 12px 12px}
 .gwarn{flex-basis:100%;font-size:.8rem}
 .sheet td .sub{font-weight:400}
 .sheet td.mono,.sheet td.mono .sub,.stepsel+.sub{white-space:nowrap}
+.invlink{margin-left:auto;align-self:center;text-decoration:none}
+/* which costs the price is built on */
+.costbasis{margin:0 0 16px;padding:12px 14px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:var(--r);background:var(--surface)}
+.costbasis.inc{border-left-color:var(--warn)}
+.costbasis.quiet{border-left-color:var(--line);font-size:.86rem;color:var(--muted)}
+.cbhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.cbhead .seg button{font-family:inherit}
+.costbasis.inc .seg button.on{background:var(--warn);color:#fff}
+.cbsay{margin:8px 0 0;font-size:.9rem}
+.cbtable{width:auto;margin-top:8px}
+.cbtable th,.cbtable td{padding:4px 18px 4px 0;border:0;font-size:.84rem}
+.cbtable th{background:none;font-size:.68rem}
+.cbtable td.used{font-weight:600;color:var(--ink)}
+.cbtable td.used::after{content:" ✓";color:var(--accent)}
+.cbtable td:not(.used).mono{color:var(--muted)}
 .linkbtn{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:.76rem}
 .chk.sub input{width:14px;height:14px}
 .otherrow,.otherhead{display:grid;grid-template-columns:minmax(0,1fr) 64px 96px 84px auto;gap:6px;margin-bottom:6px;align-items:center}
@@ -244,7 +259,7 @@ fieldset.choices small{color:var(--muted)}
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="mix-math.js?v=6"></script>
-<script src="mix-maker.js?v=12"></script>
+<script src="mix-math.js?v=7"></script>
+<script src="mix-maker.js?v=13"></script>
 </body>
 </html>

@@ -139,19 +139,44 @@
   }
 
   /* Everything worked out for one recipe at one size. `batches` blank = suggested. */
+  /* The ingredients at the costs a recipe is priced with. 'incoming' swaps in the cost of
+     stock on the way for every item that has one; everything else keeps its on-hand cost. */
+  function costed(basis) {
+    if (basis !== 'incoming') return S.ingredients;
+    return S.ingredients.map(function (i) { return i.nextCost != null ? Object.assign({}, i, { cost: i.nextCost, onNext: true }) : i; });
+  }
+  function costUnit(i) { return i.basis === 'weight' ? 'lb' : i.basis === 'per_yard' ? 'yd of mix' : i.package || 'package'; }
+  function unitCost(v) { return v == null ? '—' : '$' + Number(v).toFixed(4).replace(/(\.\d\d)0+$/, '$1'); }
+  /* Every stocked item this recipe can draw on whose incoming cost differs from its on-hand cost. */
+  function costChoices(recipe) {
+    var byId = ingMap(), out = [], seen = {};
+    (recipe.lines || []).forEach(function (l) {
+      var i = ingOf(l, byId), list = !i ? [] : i.source === 'group' ? M.eligible(i.group.items, l.supplier, recipe.customerId) : [i];
+      list.forEach(function (x) {
+        if (x.nextCost == null || Number(x.nextCost) === Number(x.cost) || seen[x.id]) return;
+        seen[x.id] = 1; out.push({ name: x.stockName || x.name, unit: costUnit(x), cost: x.cost, next: x.nextCost });
+      });
+    });
+    return out;
+  }
   function work(recipe, yards, batches, overrides) {
     var Y = Number(yards) || 0, m = Number(recipe.multiplier) || 1;
     var suggested = M.suggestBatches(M.rawYards(Y, m), Number(S.settings.max_batch_yards) || 20);
     var B = batches > 0 ? Math.round(batches) : suggested;
-    var man = M.manifest({ lines: recipe.lines, ingredients: S.ingredients, yards: Y, multiplier: m, batches: B, overrides: overrides, customerId: recipe.customerId || null });
+    var basis = recipe.costBasis === 'incoming' ? 'incoming' : 'current', ings = costed(basis), swapped = {};
+    var man = M.manifest({ lines: recipe.lines, ingredients: ings, yards: Y, multiplier: m, batches: B, overrides: overrides, customerId: recipe.customerId || null });
+    if (basis === 'incoming') {                          /* mark each line that was priced at an incoming cost */
+      ings.forEach(function (i) { if (i.onNext) swapped[i.id] = 1; });
+      man.rows.forEach(function (r) { r.onNext = !!swapped[r.ingredient_id] || (r.parts || []).some(function (x) { return swapped[x.item_id]; }); });
+    }
     var prod = M.production(activeOptions(), recipe.processing, Y);
     var price = M.price({ yards: Y, ingredientsCost: man.cost, productionCost: prod.cost, margin: recipe.margin,
                           freight: recipe.freight, other: recipe.other, pricePerYard: recipe.price });
-    return { man: man, prod: prod, price: price, batches: B, suggested: suggested };
+    return { man: man, prod: prod, price: price, batches: B, suggested: suggested, basis: basis };
   }
   function recipeOfMix(m) {
     return { multiplier: m.multiplier, processing: m.processing || [], margin: marginOf(m.target_margin), freight: m.freight,
-             other: m.other_charges || [], price: m.price_per_yard, customerId: m.customer_id || null,
+             other: m.other_charges || [], price: m.price_per_yard, customerId: m.customer_id || null, costBasis: m.cost_basis || 'current',
              lines: linesOf(m.id).map(function (l) { return lineOf(l, Number(l.amount)); }) };
   }
 
@@ -224,7 +249,8 @@
       var c = fc[f.id] || {}, mine = m.owner === 'customer';
       out.push({ id: 'f:' + f.id, source: 'fert', name: (m.mix_name || '').trim() || f.name, stockName: f.name, basis: m.basis,
                  package: m.basis === 'weight' ? 'lb' : m.basis === 'per_yard' ? 'yard' : m.package, yards_per_package: m.yards_per_package,
-                 package_cf: m.package_cf, supplier: (m.supplier || '').trim(),
+                 package_cf: m.package_cf, min_lbs: m.min_lbs, supplier: (m.supplier || '').trim(),
+                 nextCost: mine || c.next_cost == null ? null : Number(c.next_cost),
                  cost: mine ? 0 : c.cost, needs_cost_check: !mine && !!c.needs_cost_check, lbs_per_yard: m.lbs_per_yard,
                  organic_class: m.organic_class || null, active: !!f.active, notes: mine ? 'Customer-supplied' : '',
                  reserved: rs[f.id] || [], customerSupplied: mine, onHand: f.on_hand, unit: f.unit || '' });
@@ -243,7 +269,7 @@
       db.from('orders').select('*').order('number', { ascending: false }),
       core.from('bulk_inventory').select('*'),
       core.rpc('fert_inventory'),
-      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,supplier,lbs_per_yard,mix_name,organic_class,owner'),
+      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner'),
       core.from('fert_costs').select('*'),
       core.from('fert_reserved').select('*')
     ]);
@@ -273,12 +299,18 @@
   async function refresh(msg) { await load(); render(); if (msg) toast(msg); }
 
   /* ================= frame ================= */
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-basis]'); if (!b) return;
+    var v = b.dataset.basis === 'incoming' ? 'incoming' : 'current';
+    if (O && O.status === 'draft') { O.costBasis = v; drawOrder(); }
+    else if (E) { E.costBasis = v; drawCalc(); }
+  });
   var TABS = ['mixes', 'orders', 'customers', 'settings'];
   function render() {
     if (O) { renderOrder(); return; }
     if (E) { renderEditor(); return; }
     app.innerHTML =
-      '<div class="head"><h1>Mix Maker</h1><span class="count" id="count"></span></div>' +
+      '<div class="head"><h1>Mix Maker</h1><span class="count" id="count"></span><a class="btn sm invlink" href="../products/#fertilizer" target="_blank" rel="noopener" title="Opens the Fertilizers sheet in the Products tool: what is on hand, at what cost">Inventory on hand &#8599;</a></div>' +
       '<div class="tabs" role="tablist">' + TABS.map(function (t) {
         return '<button class="tab" role="tab" data-tab="' + t + '" aria-selected="' + (S.tab === t) + '">' +
           t.charAt(0).toUpperCase() + t.slice(1) + '</button>';
@@ -357,6 +389,7 @@
       bagSize: mix && Number(mix.bag_size_cf) ? Number(mix.bag_size_cf) : 1.5,
       toteSize: mix && Number(mix.tote_size_yd) ? Number(mix.tote_size_yd) : 2,
       notes: mix ? mix.notes : '',
+      costBasis: mix && mix.cost_basis === 'incoming' ? 'incoming' : 'current',
       lines: src.map(function (l) { return lineOf(l, String(Number(l.amount))); })
     };
     O = null; render(); window.scrollTo(0, 0);
@@ -381,7 +414,7 @@
   }
   function editorRecipe() {
     return { multiplier: num(E.multiplier) > 0 ? num(E.multiplier) : 1, processing: E.processing, margin: marginOf(E.margin),
-             freight: num(E.freight) > 0 ? num(E.freight) : 0, other: cleanOther(E.other), price: num(E.price), lines: cleanLines(), customerId: E.customer_id || null };
+             freight: num(E.freight) > 0 ? num(E.freight) : 0, other: cleanOther(E.other), price: num(E.price), lines: cleanLines(), customerId: E.customer_id || null, costBasis: E.costBasis };
   }
 
   function priceBoxHtml(prefix, ladderOnly) {
@@ -390,12 +423,40 @@
       '<label class="field">Final price per yard<input id="' + prefix + 'Price" inputmode="decimal" placeholder="0.00" autocomplete="off">' +
       '<small id="' + prefix + 'PriceNote"></small></label></div>';
   }
+  /* Which costs the price is built on: the stock on hand, or the stock on the way. Says which
+     is in use, lists every ingredient where the two differ, and what the other choice would do. */
+  function drawBasis(prefix, recipe, w, other) {
+    var box = $('#' + prefix + 'Basis'); if (!box) return;
+    var list = costChoices(recipe), inc = w.basis === 'incoming';
+    if (!list.length && !inc) {
+      box.className = 'costbasis quiet';
+      box.innerHTML = 'Priced with <b>on-hand costs</b>. No ingredient in this mix has an incoming cost set in <a href="../products/#fertilizer" target="_blank" rel="noopener">Fertilizers</a>.';
+      return;
+    }
+    var seg = function (v, label) { return '<button type="button" class="' + ((v === 'incoming') === inc ? 'on' : '') + '" data-basis="' + v + '" aria-pressed="' + ((v === 'incoming') === inc) + '">' + label + '</button>'; };
+    var alt = w.man.finishedYards > 0 && w.man.complete ? other(inc ? 'current' : 'incoming') : null, say = '';
+    if (alt && alt.man.complete) {
+      var d = alt.price.costPerYard - w.price.costPerYard;
+      say = ' With ' + (inc ? 'on-hand' : 'incoming') + ' costs it would cost ' + esc(money(alt.price.costPerYard)) + ' / yd' +
+        (Math.abs(d) >= 0.005 ? ' (' + (d > 0 ? '+' : '−') + esc(money(Math.abs(d))) + ' / yd)' : ' (no change at this size)') + '.';
+    }
+    box.className = 'costbasis' + (inc ? ' inc' : '');
+    box.innerHTML = '<div class="cbhead"><span class="glabel">Ingredient costs used for this price</span>' +
+      '<div class="seg">' + seg('current', 'On-hand costs') + seg('incoming', 'Incoming costs') + '</div></div>' +
+      '<p class="cbsay">This price uses <b>' + (inc ? 'incoming costs' : 'on-hand costs') + '</b>' +
+      (list.length ? ' for the ' + list.length + ' ' + plural('ingredient', list.length) + ' below' + (inc ? '; everything else is at its on-hand cost.' : '.') : '. Nothing in this mix has an incoming cost, so both give the same price.') + say + '</p>' +
+      (list.length ? '<table class="cbtable"><thead><tr><th>Ingredient</th><th class="n">On hand</th><th class="n">Incoming</th></tr></thead><tbody>' +
+        list.map(function (x) {
+          return '<tr><td>' + esc(x.name) + '</td><td class="n mono' + (inc ? '' : ' used') + '">' + esc(unitCost(x.cost)) + ' <span class="muted">/ ' + esc(x.unit) + '</span></td>' +
+            '<td class="n mono' + (inc ? ' used' : '') + '">' + esc(unitCost(x.next)) + ' <span class="muted">/ ' + esc(x.unit) + '</span></td></tr>';
+        }).join('') + '</tbody></table>' : '');
+  }
   /* The cost-to-price ladder, the same on a mix and on an order. */
   function drawBreak(prefix, w, margin) {
     var p = w.price, has = w.man.rows.length > 0, floor = Number(S.settings.min_margin) || 0;
     function line(k, v, cls) { return '<dt class="' + (cls || '') + '">' + k + '</dt><dd class="mono ' + (cls || '') + '">' + v + '</dd>'; }
     $('#' + prefix + 'Break').innerHTML = !has ? '<dt class="muted">Add ingredients to see the price.</dt><dd></dd>' :
-      line('Ingredients', esc(money(w.man.cost))) +
+      line('Ingredients <span class="tag' + (w.basis === 'incoming' ? ' warn">Incoming costs' : '">On-hand costs') + '</span>', esc(money(w.man.cost))) +
       line('Production', esc(money(w.prod.cost))) +
       line('Cost', esc(money(p.subtotal)) + ' <span class="muted">· ' + esc(money(p.costPerYard)) + ' / yd</span>', 'sum') +
       line('With ' + esc(qty(margin)) + '% margin', esc(money(p.finalTotal))) +
@@ -467,7 +528,7 @@
     }
     app.innerHTML =
       '<div class="editor">' +
-      '<div class="head"><button class="link" id="back">&#8249; All mixes</button></div>' +
+      '<div class="head"><button class="link" id="back">&#8249; All mixes</button><a class="btn sm invlink" href="../products/#fertilizer" target="_blank" rel="noopener" title="Opens the Fertilizers sheet in the Products tool: what is on hand, at what cost">Inventory on hand &#8599;</a></div>' +
       '<div class="head"><h1 id="title"></h1><span class="tag" id="stTag"></span><span class="tag" id="orgTag" hidden></span></div>' +
 
       '<div class="panel"><div class="grid2">' +
@@ -511,7 +572,7 @@
       '<div class="grid2"><fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset>' +
       '<fieldset class="choices"><legend>Organic</legend><div id="orgList"></div><small id="orgNote"></small></fieldset></div></div>' +
 
-      '<div class="panel" data-sec="price"><div class="sect"><h2>Pricing</h2></div><div class="grid2">' +
+      '<div class="panel" data-sec="price"><div class="sect"><h2>Pricing</h2></div><div class="costbasis" id="mBasis"></div><div class="grid2">' +
       '<div class="stack"><label class="field">Target margin, %<input id="margin" inputmode="decimal" autocomplete="off">' +
       '<small>Margin on the selling price. Blank uses the default.</small></label>' +
       '<div class="stack" id="passBox">' + passHtml(E.freight) + '</div></div>' +
@@ -733,10 +794,16 @@
         var packs = r && t && (r.kind === 'split' || r.kind === 'package' || r.kind === 'weighed' || r.kind === 'fit');
         pb.textContent = packs ? t.perBatch + (r.kind === 'split' ? ' (' + qty(r.suggested, 1) + ' ' + plural(r.parts[1].package, r.suggested) + ' worked out)' : '') : '';
         tt.textContent = packs ? t.total.replace(/ \(.*\)$/, '') : r && t && r.units != null ? qty(r.units) + ' u' : '';
+        /* Weighed out in steps (whole 50 lb bags, or to the pound): say what the batch really takes. */
+        if (r && Y && r.kind === 'lbs' && r.rounded) {
+          pb.textContent = 'Uses ' + qty(r.perBatchLbs) + ' lb · ' + qty(r.minLbs) + ' lb steps';
+          tt.textContent = 'Uses ' + qty(r.totalLbs) + ' lb';
+        }
       }
       if (ing.source === 'group') drawFit(l, ing, r, Y, w.batches);
       var c = $('[data-cost="' + l.ingredient_id + '"]');
-      c.innerHTML = !r ? '—' : r.missing ? '<span class="tag bad">Not stocked</span>' : r.cost == null ? '<span class="tag bad">No cost</span>' : Y ? esc(money(r.cost)) : '—';
+      c.innerHTML = !r ? '—' : r.missing ? '<span class="tag bad">Not stocked</span>' : r.cost == null ? '<span class="tag bad">No cost</span>' : Y ? esc(money(r.cost)) +
+        (r.onNext ? '<span class="sub"><span class="tag warn" title="Priced at the cost of stock on the way">Incoming cost</span></span>' : '') : '—';
     });
     var off = M.round(100 - w.man.pct, 3), good = addsUp(w.man.pct), pt = $('#pctTotal');
     pt.textContent = qty(w.man.pct, good ? 2 : 3) + '% ' + (good ? '— adds up' : off > 0 ? '— ' + qty(off, 3) + '% still to assign' : '— ' + qty(-off, 3) + '% over');
@@ -764,6 +831,7 @@
     var sn = $('#sizeNote'); sn.textContent = Y ? wn.text : ''; sn.className = wn.bad ? 'badtext' : '';
     drawOrganic();
     drawBreak('m', Y ? w : { man: { rows: [] }, prod: {}, price: {} }, rec.margin);
+    drawBasis('m', rec, w, function (b) { return work(Object.assign({}, rec, { costBasis: b }), Y); });
     if (!Y) $('#mBreak').innerHTML = '<dt class="muted">Enter a mix size to price this mix.</dt><dd></dd>';
     drawVessels(w, Y);
   }
@@ -930,7 +998,7 @@
                   price_per_yard: price, notes: E.notes.trim(), default_yards: yards, multiplier: mult, target_margin: margin,
                   processing: E.processing.filter(function (id) { return activeOptions().some(function (o) { return o.id === id; }); }),
                   freight: freight, other_charges: cleanOther(E.other), organic_status: E.organic || null,
-                  price_per_bag: priceBag, price_per_tote: priceTote, bag_size_cf: E.bagSize, tote_size_yd: E.toteSize };
+                  price_per_bag: priceBag, price_per_tote: priceTote, bag_size_cf: E.bagSize, tote_size_yd: E.toteSize, cost_basis: E.costBasis };
       var saved = E.id ? must(await db.from('mixes').update(row).eq('id', E.id).select().single())
                        : must(await db.from('mixes').insert(row).select().single());
       E.id = saved.id;
@@ -998,7 +1066,7 @@
     O = { id: null, number: null, status: 'draft', mix_id: mix.id, customer_id: mix.customer_id, mix_name: mix.name, customer_name: custName(mix.customer_id),
           yards: mix.default_yards != null ? qty(mix.default_yards) : '', multiplier: qty(mix.multiplier), batches: '', date: '', overrides: {},
           price: mix.price_per_yard != null ? String(mix.price_per_yard) : '', freight: Number(mix.freight) ? qty(mix.freight) : '',
-          other: otherIn(mix.other_charges),
+          other: otherIn(mix.other_charges), costBasis: mix.cost_basis === 'incoming' ? 'incoming' : 'current',
           notes: '', saved: null, checks: {} };
     E = null; render(); window.scrollTo(0, 0);
   }
@@ -1016,7 +1084,7 @@
           yards: qty(o.finished_yards), multiplier: qty(o.multiplier), batches: String(o.batch_count), date: o.mix_date || '',
           overrides: Object.assign({}, o.overrides || {}), price: o.price_per_yard != null ? String(o.price_per_yard) : '',
           freight: Number(p.freight) ? qty(p.freight) : '',
-          other: otherIn(p.other),
+          other: otherIn(p.other), costBasis: p.costBasis === 'incoming' ? 'incoming' : 'current',
           notes: o.notes || '', saved: { order: o, lines: lines }, checks: checks };
     E = null; render(); window.scrollTo(0, 0);
   }
@@ -1028,6 +1096,7 @@
     var r = recipeOfMix(Object.assign({ id: O.mix_id }, mix));
     r.multiplier = num(O.multiplier) > 0 ? num(O.multiplier) : 1;
     r.freight = num(O.freight) > 0 ? num(O.freight) : 0; r.other = cleanOther(O.other); r.price = num(O.price);
+    r.costBasis = O.costBasis; r.customerId = O.customer_id || r.customerId;
     return r;
   }
   function orderWork() {
@@ -1046,7 +1115,7 @@
   function renderOrder() {
     var draft = O.status === 'draft';
     app.innerHTML = '<div class="editor">' +
-      '<div class="head noprint"><button class="link" id="back">&#8249; All orders</button></div>' + sheetHeadHtml() +
+      '<div class="head noprint"><button class="link" id="back">&#8249; All orders</button><a class="btn sm invlink" href="../products/#fertilizer" target="_blank" rel="noopener" title="Opens the Fertilizers sheet in the Products tool: what is on hand, at what cost">Inventory on hand &#8599;</a></div>' + sheetHeadHtml() +
       (draft ? '<div class="panel noprint"><div class="gridauto">' +
         '<label class="field">Finished yards<input id="oYards" inputmode="decimal" autocomplete="off"></label>' +
         '<label class="field">Volume Loss Factor<input id="oMult" inputmode="decimal" autocomplete="off"></label>' +
@@ -1060,6 +1129,7 @@
       '<div class="sheetfoot"><div id="oProd"></div><div id="oWeightLocked"></div><div id="oNotesOut" class="printonly"></div></div></div>' +
 
       '<div class="panel noprint"><div class="sect"><h2>Price</h2>' + (draft ? '' : '<span class="muted">As saved with the order.</span>') + '</div>' +
+      (draft ? '<div class="costbasis" id="oBasis"></div>' : '') +
       '<div class="grid2">' + (draft ? '<div class="stack" id="oPass">' + passHtml(O.freight) + '</div>' : '<div class="stack" id="oPassOut"></div>') +
       (draft ? priceBoxHtml('o') : '<div class="pricebox"><dl class="break" id="oBreak"></dl><div id="oPriceOut"></div></div>') + '</div></div>' +
 
@@ -1126,6 +1196,7 @@
         : 'Worked out from a ' + qty(max) + ' yd blender. Type a number to change it.';
       bn.className = max && per > max ? 'badtext' : '';
       drawBreak('o', w, orderRecipe().margin);
+      drawBasis('o', orderRecipe(), w, function (b) { var keep = O.costBasis; O.costBasis = b; var r = orderWork(); O.costBasis = keep; return r; });
       var mx = mixById(O.mix_id) || {};
       $('#oProd').textContent = sheetLine(prodLabel(mx.processing), ORGANIC[mx.organic_status]);
     } else {
@@ -1194,7 +1265,7 @@
   }
   function drawSavedPrice(p) {
     function line(k, v, cls) { return '<dt class="' + (cls || '') + '">' + k + '</dt><dd class="mono ' + (cls || '') + '">' + v + '</dd>'; }
-    $('#oBreak').innerHTML = line('Ingredients', esc(money(p.ingredientsCost))) + line('Production', esc(money(p.productionCost))) +
+    $('#oBreak').innerHTML = line('Ingredients <span class="tag' + (p.costBasis === 'incoming' ? ' warn">Incoming costs' : '">On-hand costs') + '</span>', esc(money(p.ingredientsCost))) + line('Production', esc(money(p.productionCost))) +
       line('Cost', esc(money(p.subtotal)) + ' <span class="muted">· ' + esc(money(p.costPerYard)) + ' / yd</span>', 'sum') +
       line('With ' + esc(qty(p.margin || 0)) + '% margin', esc(money(p.finalTotal))) + line('Freight and additions', esc(money(p.passThrough))) +
       line('Suggested total', esc(money(p.grandTotal)) + ' <span class="muted">· ' + esc(money(p.suggestedPerYard)) + ' / yd</span>', 'sum');
@@ -1251,7 +1322,7 @@
     var p = w.price, wn = weightNote(w.man);
     var mx = mixById(O.mix_id) || {};
     if (finalize && !mx.organic_status) return stop('The mix has no organic choice yet. Set it on the mix before finalizing.');
-    var pricing = { productionLabel: prodLabel(mx.processing), organicLabel: ORGANIC[mx.organic_status] || '', organicStatus: mx.organic_status || '',
+    var pricing = { costBasis: w.basis, productionLabel: prodLabel(mx.processing), organicLabel: ORGANIC[mx.organic_status] || '', organicStatus: mx.organic_status || '',
                     ingredientsCost: w.man.cost, productionCost: w.prod.cost, production: w.prod.rows, subtotal: p.subtotal, costPerYard: p.costPerYard,
                     margin: rec.margin, finalTotal: p.finalTotal, freight: rec.freight, other: rec.other, passThrough: p.passThrough,
                     grandTotal: p.grandTotal, suggestedPerYard: p.suggestedPerYard, pricePerYard: p.pricePerYard, orderTotal: p.orderTotal,

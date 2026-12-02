@@ -27,7 +27,9 @@ var MixMath = (function () {
   function round(v, places) { var f = Math.pow(10, places); return Math.round((v + (v >= 0 ? EPS : -EPS)) * f) / f; }
   function money(v) { return round(v, 2); }
   function norm(s) { return String(s == null ? '' : s).toLowerCase().replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
-  function isWhole(pkg) { return !!WHOLE[pkg]; }
+  /* Sold by the whole package: anything that is not loose by the yard or weighed by the pound.
+     The word itself (bag, bale, pallet …) comes from how the item is counted. */
+  function isWhole(pkg) { return !!pkg && pkg !== 'yard' && pkg !== 'lb' && pkg !== 'unit'; }
 
   /* ---------- batches ---------- */
   function rawYards(finished, multiplier) { return finished * (multiplier || 1); }
@@ -197,7 +199,13 @@ var MixMath = (function () {
       if (ing.needs_cost_check) out.unchecked = true;
 
       if (ing.basis === 'weight') {                      /* pounds per FINISHED yard */
-        row.kind = 'lbs'; row.totalLbs = round(Y * amount, 2); row.perBatchLbs = round(Y * amount / B, 2);
+        row.kind = 'lbs';
+        var perLb = Y * amount / B, step = n(ing.min_lbs);
+        if (ok(step) && step > 0 && perLb > 0) {         /* weighed out in steps: whole 50 lb bags, or to the pound */
+          var each = Math.max(step, Math.round(perLb / step + 1e-9) * step);
+          row.minLbs = step; row.targetLbs = round(perLb, 2); row.rounded = Math.abs(each - perLb) > 0.005;
+          row.perBatchLbs = round(each, 2); row.totalLbs = round(each * B, 2);
+        } else { row.totalLbs = round(Y * amount, 2); row.perBatchLbs = round(Y * amount / B, 2); }
         row.cost = ok(cost) ? row.totalLbs * cost : null;
         out.lbs += row.totalLbs;
       } else if (ing.basis === 'per_yard') {             /* applied to every FINISHED yard */

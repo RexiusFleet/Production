@@ -140,6 +140,24 @@ tr.grp th{position:static;background:var(--sunken);color:var(--ink);font-family:
 .hist td.v.new{background:color-mix(in srgb,var(--accent) 7%,transparent);font-weight:500}
 .hist tr.grp th{text-align:left}
 .hist tr.grp th span.stick{position:sticky;left:10px}
+/* the fertilizer sheet while setting up: every cell a box */
+table.setup td{padding:4px 5px}
+table.setup td.name{min-width:0}
+.cell{width:100%;min-width:92px;padding:5px 7px;background:var(--bg);border:1px solid var(--line);border-radius:4px;font:inherit;font-size:.84rem;color:var(--ink)}
+.cell.wide{min-width:210px;font-weight:600}
+.cell.short{min-width:70px}
+.cell.num{min-width:0;width:74px;text-align:right;font-family:var(--f-mono)}
+.cell:disabled{opacity:.45}
+select.cell{min-width:118px}
+.pair{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.pair .u{font-size:.76rem}
+tr.dirty td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+tr.dirty .cell.wide{border-color:var(--warn)}
+.linkbtn{display:block;border:0;background:none;padding:2px 0 0;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:.76rem;text-align:left}
+.pair .linkbtn{display:inline}
+.warntext{color:var(--warn)}
+th .sub{text-transform:none;letter-spacing:0;font-weight:400}
+table.sheet8 td{vertical-align:top}
 .ponly{display:none}
 @media (max-width:560px){
   #ferthist td.name{min-width:130px;max-width:150px;padding:7px 6px}
@@ -184,6 +202,6 @@ tr.grp th{position:static;background:var(--sunken);color:var(--ink);font-family:
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="products.js?v=5"></script>
 <script src="bulk.js?v=1"></script>
-<script src="fertilizer.js?v=4"></script>
+<script src="fertilizer.js?v=5"></script>
 </body>
 </html>

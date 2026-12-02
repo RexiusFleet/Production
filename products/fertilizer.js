@@ -86,7 +86,7 @@
     showTab();
   });
   window.addEventListener('beforeunload', function (e) {
-    if (S.counting && entered().length) { e.preventDefault(); e.returnValue = ''; }
+    if ((S.counting && entered().length) || (S.setup && dirtyIds().length)) { e.preventDefault(); e.returnValue = ''; }
   });
 
   /* ================= load ================= */
@@ -94,14 +94,15 @@
     S.loaded = true;
     view.innerHTML = '<p class="muted">Loading…</p>';
     try {
-      var res = await Promise.all([R.myHub(), core.rpc('can_count_fert'), fetchItems()]);
+      var res = await Promise.all([R.myHub(), core.rpc('can_count_fert'), fetchItems(), core.rpc('can_see_costs')]);
       S.me = res[0].me || {};
       S.can = must(res[1]) === true;
+      S.canCost = !res[3].error && res[3].data === true;
       S.items = res[2];
       listView();
     } catch (err) { S.loaded = false; failScreen(err); }
   }
-  var MORE = 'id,basis,package,yards_per_package,package_cf,supplier,lbs_per_yard,mix_name,organic_class,owner';
+  var MORE = 'id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner';
   /* Cubic feet in one package: entered in cu ft; rows from before that only have yards. */
   function cfOf(i) { return i.package_cf != null ? Number(i.package_cf) : i.yards_per_package != null ? Math.round(Number(i.yards_per_package) * 2700) / 100 : null; }
   var DOSE = { weight: 'Additive, dosed by the pound', per_yard: 'Additive, applied per finished yard', volume: 'Packaged bulk material (perlite, peat)' };
@@ -119,32 +120,46 @@
     items.forEach(function (i) {
       Object.assign(i, more[i.id] || {});
       i.cost = cost[i.id] ? cost[i.id].cost : null; i.needs_cost_check = !!(cost[i.id] && cost[i.id].needs_cost_check);
+      i.next_cost = cost[i.id] && cost[i.id].next_cost != null ? cost[i.id].next_cost : null;
       i.reserved = held[i.id] || [];
     });
     return items;
   }
   function custName(id) { var c = (S.customers || []).find(function (x) { return x.id === id; }); return c ? c.name : ''; }
   function money(v, places) { return '$' + Number(v).toFixed(places || 2).replace(/(\.\d\d)0+$/, '$1'); }
-  function doseCell(i) {
-    if (!i.basis) return '<span class="muted">—</span>';
-    if (i.basis === 'weight') return 'By the lb';
+  /* "Minimum for a mix": the smallest amount a mix may take of this item. */
+  function minCell(i) {
+    if (!i.basis) return '<span class="muted">Not used in mixes</span>';
     if (i.basis === 'per_yard') return 'Per finished yard';
-    return (cfOf(i) ? '<span class="mono">' + esc(cfOf(i)) + '</span> cu ft ' : '') + esc(i.package || 'package') + (cfOf(i) ? '' : ' <span class="tag bad">No size</span>') +
-      (i.supplier ? '<span class="sub">' + esc(i.supplier) + '</span>' : '');
+    if (i.basis === 'weight') return i.min_lbs == null ? 'Any amount, by the lb' : Number(i.min_lbs) === 1 ? 'To the pound' : '<span class="mono">' + esc(qty(i.min_lbs)) + '</span> lb steps';
+    return cfOf(i) ? '<span class="mono">' + esc(qty(cfOf(i))) + '</span> cu ft<span class="sub">whole ' + esc(i.package || 'package') + '</span>' : '<span class="tag bad">No size</span>';
+  }
+  function costUnit(basis, pkg) { return basis === 'weight' ? 'lb' : basis === 'per_yard' ? 'yd of mix' : basis === 'volume' ? pkg || 'package' : 'each'; }
+  /* The singular counting word, for "whole bale" and "$ / bale": bags -> bag. */
+  function packWord(unit) {
+    var u = String(unit || '').trim().toLowerCase(), known = { bags: 'bag', totes: 'tote', bales: 'bale', jumbos: 'jumbo bale', pallets: 'pallet', boxes: 'box', sacks: 'sack' };
+    if (known[u]) return known[u];
+    if (!u || /^(lb|lbs|pound|pounds)$/.test(u)) return 'package';
+    return (u.length > 3 && /s$/.test(u) ? u.slice(0, -1) : u).slice(0, 20);
   }
   function costCell(i) {
-    if (i.owner === 'customer') return '<span class="tag" title="Supplied by the customer. Counted here, but adds no cost to a mix.">Customer-supplied</span>';
+    if (i.owner === 'customer') return '<span class="muted" title="Paid for by the customer. Counted here, but adds no cost to a mix.">No cost</span>';
     if (i.cost == null) return i.basis ? '<span class="tag bad">No cost</span>' : '<span class="muted">—</span>';
-    return '<span class="mono">' + esc(money(i.cost, 4)) + '</span><span class="muted"> / ' +
-      (i.basis === 'weight' ? 'lb' : i.basis === 'per_yard' ? 'yd of mix' : i.basis === 'volume' ? esc(i.package || 'package') : 'each') + '</span>' +
+    return '<span class="mono">' + esc(money(i.cost, 4)) + '</span><span class="muted"> / ' + esc(costUnit(i.basis, i.package)) + '</span>' +
       (i.needs_cost_check ? ' <span class="tag warn">Check</span>' : '');
+  }
+  function nextCell(i) {
+    if (i.owner === 'customer' || i.next_cost == null) return '<span class="muted">—</span>';
+    var d = i.cost == null ? null : Number(i.next_cost) - Number(i.cost);
+    return '<span class="mono">' + esc(money(i.next_cost, 4)) + '</span><span class="muted"> / ' + esc(costUnit(i.basis, i.package)) + '</span>' +
+      (d ? '<span class="sub ' + (d > 0 ? 'down' : 'up') + '">' + (d > 0 ? '+' : '−') + esc(money(Math.abs(d), 4)) + '</span>' : '');
   }
   function forCell(i) {
     if (!i.reserved.length) return '<span class="muted">Any customer</span>';
     return '<span class="tag warn">Reserved</span> ' + esc(i.reserved.map(custName).filter(Boolean).join(', ') || 'a customer');
   }
   async function reload(msg) {
-    try { S.items = await fetchItems(); if (!S.counting) rows(); if (msg) toast(msg); }
+    try { S.items = await fetchItems(); if (!S.counting) { rows(); setupBar(); } if (msg) toast(msg); }
     catch (err) { toast(R.friendly(err)); }
   }
   function failScreen(err) {
@@ -155,41 +170,234 @@
   }
 
   /* ================= inventory list ================= */
+  /* The sheet has two modes. Looking: the eight things a mix needs to know about each item,
+     plus the incoming cost. Setting up: the same columns as boxes, edited down the list like a
+     spreadsheet and saved together. */
+  var D = {};                                        /* item id -> edited values, while setting up */
+  function valsOf(i) {
+    var b = i.basis || '';
+    return { name: i.name, supplier: i.supplier || '', unit: i.unit || '',
+             minUnit: b === 'volume' ? 'cf' : b === 'weight' ? 'lb' : b === 'per_yard' ? 'yd' : '',
+             minQty: b === 'volume' ? (cfOf(i) == null ? '' : String(cfOf(i))) : b === 'weight' && i.min_lbs != null ? String(Number(i.min_lbs)) : '',
+             owner: i.owner || 'rexius', who: (i.reserved || []).length ? 'some' : 'any', reserved: (i.reserved || []).slice().sort(),
+             cost: i.cost == null ? '' : String(Number(i.cost)), next: i.next_cost == null ? '' : String(Number(i.next_cost)),
+             mix_name: i.mix_name || '', org: i.organic_class || '' };
+  }
+  function tidy(v) {                                 /* what would be saved, for telling a real change from a retyped one */
+    var mix = v.minUnit !== '', paid = v.owner !== 'customer';
+    return JSON.stringify([v.name.trim(), v.supplier.trim(), v.unit.trim(), v.minUnit, v.minUnit === 'cf' || v.minUnit === 'lb' ? v.minQty.trim() : '',
+      v.owner, v.who === 'some' ? v.reserved.slice().sort() : [], paid ? v.cost.trim() : '', paid ? v.next.trim() : '', mix ? v.mix_name.trim() : '', mix ? v.org : '']);
+  }
+  function dirtyIds() { return Object.keys(D).filter(function (id) { var i = byId(id); return i && tidy(D[id]) !== tidy(valsOf(i)); }); }
+
   function listView() {
     S.counting = false;
-    var admin = !!S.me.is_admin;
+    var admin = !!S.me.is_admin, setup = !!S.setup;
     view.innerHTML =
       '<div class="head"><h1>Fertilizers</h1><span class="count" id="f-count"></span>' +
-      (S.can ? '' : '<span class="tag noprint">View only</span>') + '</div>' +
+      (S.can ? '' : '<span class="tag noprint">View only</span>') + (setup ? '<span class="tag warn noprint">Setting up items</span>' : '') + '</div>' +
       '<p class="ponly psheet">Inv. date: ______________ &nbsp;&nbsp; Counted by: ______________________</p>' +
       '<div class="tools">' +
       '<input type="search" id="f-q" placeholder="Search fertilizer" aria-label="Search fertilizer">' +
       '<select id="f-grp" aria-label="Filter by group"></select>' +
       '<label class="chk"><input type="checkbox" id="f-off"> Show inactive</label><span class="sp"></span>' +
-      '<button class="btn" id="f-print">Print count sheet</button>' +
-      '<button class="btn" id="f-hist">Count history</button><a class="btn" href="#fertilizer-history">Last 12 counts</a>' +
-      (admin ? '<button class="btn" id="f-who">Counters</button>' : '') +
-      (S.can ? '<button class="btn" id="f-add">Add item</button><button class="btn primary" id="f-new">Enter a count</button>' : '') +
+      (setup ? '<span class="muted" style="font-size:.84rem">Type down the list, then save once. Tab moves to the next box.</span>'
+        : '<button class="btn" id="f-print">Print count sheet</button>' +
+          '<button class="btn" id="f-hist">Count history</button><a class="btn" href="#fertilizer-history">Last 12 counts</a>' +
+          (admin ? '<button class="btn" id="f-who">Counters</button>' : '') +
+          (S.can ? '<button class="btn" id="f-add">Add item</button><button class="btn" id="f-setup">Set up items</button><button class="btn primary" id="f-new">Enter a count</button>' : '')) +
       '</div>' +
-      '<div class="scroll"><table><thead><tr><th>Product</th><th class="n">On hand</th>' +
-      '<th class="noprint wide">Counted</th><th class="n noprint">Change</th><th class="ponly pbox">Count</th>' +
-      '<th class="noprint">In a mix</th><th class="noprint">Cost</th><th class="noprint">Organic</th><th class="noprint">For</th>' +
-      '<th class="noprint"></th></tr></thead><tbody id="f-rows"></tbody></table></div>';
+      '<div class="scroll"><table class="' + (setup ? 'setup' : 'sheet8') + '"><thead><tr><th>Product</th>' +
+      '<th class="noprint">Supplier</th><th class="noprint">Counted in</th><th class="noprint">Minimum for a mix</th>' +
+      '<th class="noprint">Paid for by</th><th class="noprint">Can be used by</th>' +
+      '<th class="n">On hand<span class="sub noprint">last count</span></th><th class="ponly pbox">Count</th>' +
+      '<th class="noprint">Cost<span class="sub">stock on hand</span></th><th class="noprint">Incoming cost<span class="sub">stock on the way</span></th>' +
+      (setup ? '<th class="noprint">Name in a recipe</th><th class="noprint">Organic</th>' : '<th class="noprint"></th>') +
+      '</tr></thead><tbody id="f-rows"></tbody></table></div>' +
+      (setup ? '<div class="countbar"><span id="s-n" class="mono"></span><span class="hint" id="s-hint" role="alert"></span><span class="sp"></span>' +
+        '<button class="btn" id="s-done">Done</button><button class="btn primary" id="s-save">Save changes</button></div>' +
+        '<datalist id="s-sups"></datalist><datalist id="s-units">' + UNITS.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' : '');
     $('#f-q').value = S.q; $('#f-off').checked = S.showOff;
     $('#f-q').addEventListener('input', function (e) { S.q = e.target.value; rows(); });
     $('#f-grp').addEventListener('change', function (e) { S.grp = e.target.value; rows(); });
     $('#f-off').addEventListener('change', function (e) { S.showOff = e.target.checked; rows(); });
-    $('#f-print').addEventListener('click', function () { window.print(); });
-    $('#f-hist').addEventListener('click', historyDialog);
-    if (admin) $('#f-who').addEventListener('click', countersDialog);
-    if (S.can) {
-      $('#f-add').addEventListener('click', function () { itemDialog(null); });
-      $('#f-new').addEventListener('click', function () { countView(null); });
+    if (setup) wireSetup();
+    else {
+      $('#f-print').addEventListener('click', function () { window.print(); });
+      $('#f-hist').addEventListener('click', historyDialog);
+      if (admin) $('#f-who').addEventListener('click', countersDialog);
+      if (S.can) {
+        $('#f-add').addEventListener('click', function () { itemDialog(null); });
+        $('#f-new').addEventListener('click', function () { countView(null); });
+        $('#f-setup').addEventListener('click', function () { S.setup = true; D = {}; listView(); });
+      }
+      $('#f-rows').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-item]'); if (b) itemDialog(byId(b.dataset.item));
+      });
     }
-    $('#f-rows').addEventListener('click', function (e) {
-      var b = e.target.closest('[data-item]'); if (b) itemDialog(byId(b.dataset.item));
+    rows(); setupBar();
+  }
+  function onHandCell(i, last) {
+    return '<span class="mono">' + esc(qty(i.on_hand)) + '</span>' +
+      '<span class="sub noprint">' + (i.counted_on ? esc(day(i.counted_on)) + (i.counted_on < last ? ' · <span class="warntext" title="This item was not in the latest count">older</span>' : '') : 'never counted') + '</span>';
+  }
+
+  /* ----- setting up: one row of boxes per item ----- */
+  function setupRow(i, last) {
+    var v = D[i.id] || valsOf(i), id = esc(i.id), paid = v.owner !== 'customer', mix = v.minUnit !== '';
+    var basis = { cf: 'volume', lb: 'weight', yd: 'per_yard' }[v.minUnit] || null, unit = costUnit(basis, packWord(v.unit));
+    var box = function (f, cls, extra) { return '<input class="cell ' + (cls || '') + '" data-f="' + f + '" value="' + esc(v[f]) + '" ' + (extra || '') + ' aria-label="' + esc(f + ' for ' + i.name) + '">'; };
+    var pick = function (f, map) { return '<select class="cell" data-f="' + f + '" aria-label="' + esc(f + ' for ' + i.name) + '">' + Object.keys(map).map(function (k) {
+      return '<option value="' + esc(k) + '"' + (v[f] === k ? ' selected' : '') + '>' + esc(map[k]) + '</option>'; }).join('') + '</select>'; };
+    var held = v.reserved.map(custName).filter(Boolean);
+    return '<tr data-row="' + id + '" class="' + (i.active ? '' : 'off') + (D[i.id] && tidy(D[i.id]) !== tidy(valsOf(i)) ? ' dirty' : '') + '">' +
+      '<td class="name">' + box('name', 'wide', 'maxlength="160"') + '</td>' +
+      '<td>' + box('supplier', '', 'maxlength="80" list="s-sups"') + '</td>' +
+      '<td>' + box('unit', 'short', 'maxlength="20" list="s-units" placeholder="bags"') + '</td>' +
+      '<td><div class="pair">' + box('minQty', 'num', 'inputmode="decimal" placeholder="' + (v.minUnit === 'cf' ? 'size' : v.minUnit === 'lb' ? 'any' : '') + '"' + (v.minUnit === 'cf' || v.minUnit === 'lb' ? '' : ' disabled')) +
+        pick('minUnit', { '': 'Not used in mixes', cf: 'cu ft · whole ' + packWord(v.unit), lb: 'lb · weighed out', yd: 'per finished yard' }) + '</div></td>' +
+      '<td>' + pick('owner', { rexius: 'Rexius', customer: 'Customer' }) + '</td>' +
+      '<td>' + pick('who', { any: 'Any customer', some: 'Reserved for…' }) +
+        (v.who === 'some' ? '<button type="button" class="linkbtn" data-pick="' + id + '">' + (held.length ? esc(held.join(', ')) : 'Pick customers') + '</button>' : '') + '</td>' +
+      '<td class="n">' + onHandCell(i, last) + '</td>' +
+      (S.canCost ? '<td><div class="pair">' + box('cost', 'num', 'inputmode="decimal" placeholder="' + (paid ? '0.00' : 'no cost') + '"' + (paid ? '' : ' disabled')) + '<span class="muted u">/ ' + esc(unit) + '</span></div></td>' +
+        '<td><div class="pair">' + box('next', 'num', 'inputmode="decimal" placeholder="' + (paid ? 'same' : '') + '"' + (paid ? '' : ' disabled')) +
+        (paid && v.next.trim() !== '' ? '<button type="button" class="linkbtn" data-arrived="' + id + '" title="The new stock is here: make this the cost and clear the incoming cost">Arrived</button>' : '') + '</div></td>'
+        : '<td class="muted">—</td><td class="muted">—</td>') +
+      '<td>' + box('mix_name', '', 'maxlength="160" placeholder="' + esc(i.name) + '"' + (mix ? '' : ' disabled')) + '</td>' +
+      '<td><select class="cell" data-f="org"' + (mix ? '' : ' disabled') + ' aria-label="' + esc('Organic class for ' + i.name) + '"><option value="">Not classified</option>' +
+        Object.keys(ORG).map(function (k) { return '<option value="' + k + '"' + (v.org === k ? ' selected' : '') + '>' + esc(ORG[k]) + '</option>'; }).join('') + '</select></td></tr>';
+  }
+  function setupBar() {
+    if (!S.setup || !$('#s-n')) return;
+    var n = dirtyIds().length;
+    $('#s-n').textContent = n ? n + ' item' + (n === 1 ? '' : 's') + ' changed' : 'No changes yet';
+    $('#s-save').disabled = !n;
+    $('#s-done').textContent = 'Done'; delete $('#s-done').dataset.armed;      /* anything changing un-arms the discard */
+    var sups = {}; S.items.forEach(function (x) { if ((x.supplier || '').trim()) sups[x.supplier.trim()] = 1; });
+    Object.keys(D).forEach(function (k) { if (D[k].supplier.trim()) sups[D[k].supplier.trim()] = 1; });
+    $('#s-sups').innerHTML = Object.keys(sups).sort().map(function (x) { return '<option value="' + esc(x) + '">'; }).join('');
+  }
+  function redrawRow(id) {
+    var tr = view.querySelector('tr[data-row="' + id + '"]'), i = byId(id); if (!tr || !i) return;
+    var t = document.createElement('tbody'); t.innerHTML = setupRow(i, latestDate());
+    tr.replaceWith(t.firstChild); setupBar();
+  }
+  function wireSetup() {
+    var body = $('#f-rows'), hint = $('#s-hint');
+    function take(el) {                               /* a box changed: remember it */
+      var tr = el.closest('tr[data-row]'), id = tr.dataset.row, i = byId(id);
+      D[id] = D[id] || valsOf(i); D[id][el.dataset.f] = el.value;
+      tr.classList.toggle('dirty', tidy(D[id]) !== tidy(valsOf(i)));
+      hint.textContent = ''; $('#s-done').textContent = 'Done'; delete $('#s-done').dataset.armed;
+      return id;
+    }
+    body.addEventListener('input', function (e) { if (e.target.dataset.f && e.target.tagName === 'INPUT') { take(e.target); setupBar(); } });
+    body.addEventListener('change', function (e) {      /* a choice, or leaving a box that other boxes depend on */
+      var f = e.target.dataset.f; if (!f) return;
+      var id = take(e.target);
+      if (e.target.tagName === 'SELECT' || f === 'next' || f === 'unit') {
+        if (f === 'who' && e.target.value === 'some' && !D[id].reserved.length) { redrawRow(id); pickCustomers(id); return; }
+        redrawRow(id);
+      }
     });
-    rows();
+    body.addEventListener('keydown', function (e) {     /* Enter and the arrows walk down a column */
+      if (e.target.tagName !== 'INPUT' || ['Enter', 'ArrowDown', 'ArrowUp'].indexOf(e.key) === -1) return;
+      var col = Array.prototype.slice.call(body.querySelectorAll('input[data-f="' + e.target.dataset.f + '"]:not([disabled])'));
+      var next = col[col.indexOf(e.target) + (e.key === 'ArrowUp' ? -1 : 1)];
+      e.preventDefault(); if (next) { next.focus(); next.select(); }
+    });
+    body.addEventListener('click', function (e) {
+      var p = e.target.closest('[data-pick]'), a = e.target.closest('[data-arrived]');
+      if (p) pickCustomers(p.dataset.pick);
+      if (a) { var id = a.dataset.arrived, i = byId(id); D[id] = D[id] || valsOf(i); D[id].cost = D[id].next; D[id].next = ''; redrawRow(id); }
+    });
+    $('#s-done').addEventListener('click', function () {
+      if (dirtyIds().length && !this.dataset.armed) { this.dataset.armed = '1'; this.textContent = 'Discard changes?'; return; }
+      S.setup = false; D = {}; listView();
+    });
+    $('#s-save').addEventListener('click', saveSetup);
+  }
+  /* Which customers an item is held for. */
+  function pickCustomers(id) {
+    var i = byId(id); D[id] = D[id] || valsOf(i);
+    var chosen = new Set(D[id].reserved);
+    var m = openModal('<h2>Reserved for</h2><p class="muted" style="margin:0">' + esc(D[id].name) + ' can only go into mixes for the customers ticked here.</p>' +
+      '<div id="p-list" class="checks"></div>' +
+      '<div class="actions"><input id="p-new" maxlength="160" placeholder="Add a customer" style="flex:1;min-width:0;padding:7px 10px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r)">' +
+      '<button class="btn sm" id="p-add" type="button">Add</button></div><div class="hint" id="p-hint" role="alert"></div>' +
+      '<div class="actions"><span class="sp"></span><button class="btn primary" id="p-ok">Done</button></div>');
+    function draw() {
+      $('#p-list', m).innerHTML = S.customers === null ? '<span class="muted">Mix Maker has not been set up yet, so there are no customers to pick.</span>'
+        : S.customers.length ? S.customers.filter(function (c) { return c.active || chosen.has(c.id); }).map(function (c) {
+            return '<label class="chk"><input type="checkbox" data-cust="' + esc(c.id) + '"' + (chosen.has(c.id) ? ' checked' : '') + '> ' + esc(c.name) + '</label>'; }).join('')
+        : '<span class="muted">No customers yet. Add one below.</span>';
+    }
+    draw();
+    $('#p-list', m).addEventListener('change', function (e) {
+      var c = e.target.dataset.cust; if (!c) return;
+      if (e.target.checked) chosen.add(c); else chosen.delete(c);
+    });
+    $('#p-add', m).addEventListener('click', async function () {
+      var name = $('#p-new', m).value.trim(), hint = $('#p-hint', m); if (!name) return;
+      var hit = (S.customers || []).find(function (c) { return norm(c.name) === norm(name); });
+      if (!hit) {
+        var r = await R.client.schema('mixmaker').from('customers').insert({ name: name }).select('id,name,active').single();
+        if (r.error) { hint.textContent = R.friendly(r.error); return; }
+        hit = r.data; S.customers = (S.customers || []).concat(hit).sort(function (a, b) { return a.name.localeCompare(b.name); });
+      }
+      chosen.add(hit.id); $('#p-new', m).value = ''; draw();
+    });
+    $('#p-ok', m).addEventListener('click', function () {
+      D[id].reserved = Array.from(chosen).sort();
+      if (!D[id].reserved.length) D[id].who = 'any';
+      closeModal(); redrawRow(id);
+    });
+  }
+  async function saveSetup() {
+    var ids = dirtyIds(), hint = $('#s-hint'), btn = $('#s-save'), k, v, q;
+    function stop(id, f, msg) { hint.textContent = msg; var el = view.querySelector('tr[data-row="' + id + '"] [data-f="' + f + '"]'); if (el) el.focus(); }
+    for (k = 0; k < ids.length; k++) {                  /* check everything before anything is written */
+      v = D[ids[k]]; q = num(v.minQty);
+      var who = v.name.trim() || byId(ids[k]).name;
+      if (!v.name.trim()) return stop(ids[k], 'name', 'Every item needs a name.');
+      if (v.minUnit === 'cf' && !(q > 0 && q < 1000)) return stop(ids[k], 'minQty', who + ': enter how many cubic feet are in one ' + packWord(v.unit) + '.');
+      if (v.minUnit === 'lb' && v.minQty.trim() !== '' && !(q > 0 && q <= 5000)) return stop(ids[k], 'minQty', who + ': the smallest weighed amount has to be a number of pounds, or blank for any amount.');
+      if (v.owner !== 'customer' && v.cost.trim() !== '' && !(num(v.cost) >= 0)) return stop(ids[k], 'cost', who + ': the cost has to be a number.');
+      if (v.owner !== 'customer' && v.next.trim() !== '' && !(num(v.next) >= 0)) return stop(ids[k], 'next', who + ': the incoming cost has to be a number.');
+      if (v.who === 'some' && !v.reserved.length) return stop(ids[k], 'who', who + ': pick at least one customer, or choose "Any customer".');
+    }
+    btn.disabled = true; hint.textContent = '';
+    var done = 0;
+    try {
+      for (k = 0; k < ids.length; k++) {
+        var id = ids[k], i = byId(id); v = D[id]; q = num(v.minQty);
+        var basis = { cf: 'volume', lb: 'weight', yd: 'per_yard' }[v.minUnit] || null, vol = basis === 'volume', paid = v.owner !== 'customer';
+        var r = await core.from('fert_items').update({
+          name: v.name.trim(), supplier: v.supplier.trim(), unit: v.unit.trim(), owner: v.owner, basis: basis,
+          package: vol ? packWord(v.unit) : null, package_cf: vol ? q : null, yards_per_package: vol ? Math.round(q / 27 * 10000) / 10000 : null,
+          min_lbs: basis === 'weight' && v.minQty.trim() !== '' ? q : null,
+          mix_name: basis ? v.mix_name.trim() : '', organic_class: basis ? v.org || null : null }).eq('id', id);
+        if (r.error) throw new Error((v.name.trim() || i.name) + ': ' + (r.error.code === '23505' ? 'another item already has that name.' : R.friendly(r.error)));
+        if (S.canCost) {
+          var cost = paid && v.cost.trim() !== '' ? num(v.cost) : null, next = paid && v.next.trim() !== '' ? num(v.next) : null;
+          var was = i.cost == null ? null : Number(i.cost), wasNext = i.next_cost == null ? null : Number(i.next_cost);
+          if (cost !== was || next !== wasNext || (cost !== null && i.needs_cost_check))
+            must(await core.from('fert_costs').upsert({ item_id: id, cost: cost, next_cost: next, needs_cost_check: false }, { onConflict: 'item_id' }));
+        }
+        var held = v.who === 'some' ? v.reserved.slice().sort() : [];
+        if (held.join(',') !== (i.reserved || []).slice().sort().join(',')) {
+          must(await core.from('fert_reserved').delete().eq('item_id', id));
+          if (held.length) must(await core.from('fert_reserved').insert(held.map(function (c) { return { item_id: id, customer_id: c }; })));
+        }
+        delete D[id]; done++;
+      }
+    } catch (err) {
+      await reload(); btn.disabled = false;
+      hint.textContent = (done ? done + ' saved. ' : '') + 'Stopped at ' + (err.message || R.friendly(err));
+      return;
+    }
+    await reload(done + ' item' + (done === 1 ? '' : 's') + ' saved.');
   }
 
   function visible() {
@@ -221,27 +429,27 @@
     var list = visible(), last = latestDate(), live = S.items.filter(function (i) { return i.active; }).length;
     $('#f-count').textContent = (list.length === live && !S.showOff ? live + ' items' : list.length + ' of ' + S.items.length + ' items') +
       (last ? ' · last count ' + day(last) : ' · no counts yet');
-    var html = '';
+    var html = '', cols = S.setup ? 12 : 11;
     groupsOf(list).forEach(function (g) {
       var mine = list.filter(function (i) { return (i.grp || '') === g; });
-      html += '<tr class="grp"><th colspan="10">' + esc(grpName(g)) + ' <span class="muted mono">' + mine.length + '</span></th></tr>';
+      html += '<tr class="grp"><th colspan="' + cols + '">' + esc(grpName(g)) + ' <span class="muted mono">' + mine.length + '</span></th></tr>';
       html += mine.map(function (i) {
+        if (S.setup) return setupRow(i, last);
+        var extra = [i.mix_name ? 'in recipes as ' + i.mix_name : '', i.organic_class ? ORG[i.organic_class] : '', i.notes].filter(Boolean);
         return '<tr class="' + (i.active ? '' : 'off') + '"><td class="name"><b>' + esc(i.name) + '</b>' +
           (i.active ? '' : ' <span class="tag">Inactive</span>') +
-          (i.notes ? '<span class="sub">' + esc(i.notes) + '</span>' : '') + '</td>' +
-          '<td class="n"><span class="mono">' + esc(qty(i.on_hand)) + '</span>' + (i.unit && i.on_hand != null ? ' <span class="muted">' + esc(i.unit) + '</span>' : '') + '</td>' +
-          '<td class="noprint wide">' + (i.counted_on ? '<span class="muted">' + esc(day(i.counted_on)) + '</span>' +
-            (i.counted_on < last ? ' <span class="tag warn" title="This item was not in the latest count">Older</span>' : '')
-            : '<span class="tag warn">Never counted</span>') + '</td>' +
-          '<td class="n noprint">' + change(i) + '</td><td class="ponly pbox"></td>' +
-          '<td class="noprint">' + doseCell(i) + (i.mix_name ? '<span class="sub">as ' + esc(i.mix_name) + '</span>' : '') + '</td>' +
-          '<td class="noprint">' + costCell(i) + '</td>' +
-          '<td class="noprint">' + (i.organic_class ? '<span class="tag' + (i.organic_class === 'non_organic' ? '' : ' ok') + '">' + esc(ORG[i.organic_class]) + '</span>' : '<span class="muted">—</span>') + '</td>' +
+          (extra.length ? '<span class="sub noprint">' + esc(extra.join(' · ')) + '</span>' : '') + '</td>' +
+          '<td class="noprint">' + (i.supplier ? esc(i.supplier) : '<span class="muted">—</span>') + '</td>' +
+          '<td class="noprint">' + (i.unit ? esc(i.unit) : '<span class="muted">—</span>') + '</td>' +
+          '<td class="noprint">' + minCell(i) + '</td>' +
+          '<td class="noprint">' + (i.owner === 'customer' ? '<span class="tag">Customer</span>' : 'Rexius') + '</td>' +
           '<td class="noprint">' + forCell(i) + '</td>' +
-          '<td class="n noprint"><button class="btn sm" data-item="' + esc(i.id) + '">' + (S.can ? 'Edit' : 'History') + '</button></td></tr>';
+          '<td class="n">' + onHandCell(i, last) + '</td><td class="ponly pbox"></td>' +
+          '<td class="noprint">' + costCell(i) + '</td><td class="noprint">' + nextCell(i) + '</td>' +
+          '<td class="n noprint"><button class="btn sm" data-item="' + esc(i.id) + '">' + (S.can ? 'More' : 'History') + '</button></td></tr>';
       }).join('');
     });
-    $('#f-rows').innerHTML = html || '<tr><td class="empty" colspan="10">' + (S.items.length ? 'No items match.' : 'No fertilizer items yet.') + '</td></tr>';
+    $('#f-rows').innerHTML = html || '<tr><td class="empty" colspan="' + cols + '">' + (S.items.length ? 'No items match.' : 'No fertilizer items yet.') + '</td></tr>';
   }
 
   /* ================= entering a count ================= */
@@ -474,6 +682,7 @@
         return '<option value="' + esc(k) + '"' + (cur === k ? ' selected' : '') + '>' + esc(map[k]) + '</option>'; }).join('') + '</select>';
     };
     var packMap = {}; PACKS.forEach(function (x) { packMap[x] = x; });
+    if (i.package) packMap[i.package] = i.package;        /* the sheet takes the word from "Counted in" */
     var chosen = new Set(i.reserved || []);
     var opts = function (a) { return a.map(function (x) { return '<option value="' + esc(x) + '">'; }).join(''); };
     var m = openModal(

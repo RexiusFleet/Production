@@ -137,4 +137,21 @@ eq([r.targetCf, r.exact, r.options.down.cf, r.options.up.cf, r.used], [4, false,
 let mm = mk(5, { supplier: 'Nobody' });
 eq([mm.rows[1].missing, mm.complete, mm.pct], [true, false, 100], 'a supplier with nothing stocked: the line is flagged and the mix is not complete');
 mm = mk(5); eq([mm.cost, mm.complete, mm.lbsKnown, mm.lbs], [235, true, true, 7750], 'costs and weights add up with the bulk material: $190 + $45; 7,600 lb + 150 lb');
+// --- additives weighed out in steps (minimum for a mix): lime in whole 50 lb bags, kelp to the pound, blood meal any amount
+const adds = [
+  { id: 'p:b', source: 'bulk', name: 'Bark', basis: 'volume', package: 'yard', yards_per_package: 1, cost: 20 },
+  { id: 'f:lime', source: 'fert', name: 'Lime', basis: 'weight', package: 'lb', min_lbs: 50, cost: 0.1 },
+  { id: 'f:kelp', source: 'fert', name: 'Kelp', basis: 'weight', package: 'lb', min_lbs: 1, cost: 2 },
+  { id: 'f:blood', source: 'fert', name: 'Blood Meal', basis: 'weight', package: 'lb', cost: 1 },
+];
+// 30 finished yards in 2 batches; lime 4.2 lb/yd = 63 lb a batch; kelp 0.45 lb/yd = 6.75 lb a batch; blood 0.45 lb/yd
+let am = M.manifest({ ingredients: adds, yards: 30, multiplier: 1, batches: 2, lines: [{ ingredient_id: 'p:b', amount: 100 }, { ingredient_id: 'f:lime', amount: 4.2 }, { ingredient_id: 'f:kelp', amount: 0.45 }, { ingredient_id: 'f:blood', amount: 0.45 }] });
+eq([am.rows[1].perBatchLbs, am.rows[1].totalLbs, am.rows[1].targetLbs, am.rows[1].rounded, am.rows[1].cost], [50, 100, 63, true, 10], 'lime: 63 lb a batch -> one whole 50 lb bag a batch, 100 lb in all, costed on what is used');
+eq([am.rows[2].perBatchLbs, am.rows[2].totalLbs, am.rows[2].rounded], [7, 14, true], 'kelp to the pound: 6.75 -> 7 lb a batch');
+eq([am.rows[3].perBatchLbs, am.rows[3].totalLbs, am.rows[3].rounded], [6.75, 13.5, undefined], 'no minimum set: weighed as before, any amount');
+am = M.manifest({ ingredients: adds, yards: 30, multiplier: 1, batches: 2, lines: [{ ingredient_id: 'p:b', amount: 100 }, { ingredient_id: 'f:lime', amount: 5 }, { ingredient_id: 'f:lime2', amount: 1 }] });
+eq([am.rows[1].perBatchLbs, am.rows[1].rounded], [100, true], '75 lb a batch is a dead heat between 50 and 100 -> up');
+am = M.manifest({ ingredients: adds, yards: 30, multiplier: 1, batches: 2, lines: [{ ingredient_id: 'p:b', amount: 100 }, { ingredient_id: 'f:lime', amount: 0.5 }] });
+eq(am.rows[1].perBatchLbs, 50, 'under one bag is still one bag, never nothing');
+eq([M.isWhole('pallet'), M.isWhole('bag'), M.isWhole('yard'), M.isWhole('lb'), M.isWhole('')], [true, true, false, false, false], 'any counting word is a whole package; loose yards and pounds are not');
 console.log(fail ? fail + ' FAILED' : 'all math checks passed');
