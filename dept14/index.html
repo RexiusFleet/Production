@@ -1223,7 +1223,7 @@ function openRecord(id){
 
 /* ---------- biochar run editor: manager can change every field ---------- */
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):'';
-const itemKeys=()=>['CB2','MAT:Blank white totes',...BLENDS.map(b=>'CC1:'+b),...SOCK_SIZES.map(s=>'SO1:'+s),'SO1:custom',...BAG_TYPES.map(b=>'BAG:'+b)];
+const itemKeys=()=>['CB2','MAT:Blank white totes','MAT:Stormwater logo totes',...BLENDS.map(b=>'CC1:'+b),...SOCK_SIZES.map(s=>'SO1:'+s),'SO1:custom',...BAG_TYPES.map(b=>'BAG:'+b)];
 const TEMPLATE={wash:[{dir:'in',item:'CB2',qty:''},{dir:'out',item:'CC1:Basic',qty:''}],
   sock:[{dir:'in',item:'CC1:Basic',qty:''},{dir:'out',item:'SO1:3',qty:''}],
   bag:[{dir:'in',item:'CC1:Basic',qty:''},{dir:'out',item:'BAG:Basic',qty:''}]};
@@ -2170,6 +2170,7 @@ const RB_SRC={
       {k:'washedOut',l:'Washed char made (14-14-CC1)',type:'num',unit:'yd',get:r=>linesSum(r,'out',l=>l.item.startsWith('CC1'))},
       {k:'ccIn',l:'Washed char used (14-14-CC1)',type:'num',unit:'yd',get:r=>linesSum(r,'in',l=>l.item.startsWith('CC1'))},
       {k:'totesIn',l:'Blank white totes used',type:'num',unit:'totes',get:r=>linesSum(r,'in',l=>l.item==='MAT:Blank white totes')},
+      {k:'logoTotesIn',l:'Stormwater logo totes used',type:'num',unit:'totes',get:r=>linesSum(r,'in',l=>l.item==='MAT:Stormwater logo totes')},
       {k:'socks',l:'Socks made (14-14-SO1)',type:'num',unit:'socks',get:r=>linesSum(r,'out',l=>l.item.startsWith('SO1'))},
       {k:'bags',l:'Bags made (07-86-15W)',type:'num',unit:'bags',get:r=>linesSum(r,'out',l=>l.item.startsWith('BAG'))},
       {k:'pallets',l:'Pallets',type:'num',unit:'pallets',get:r=>+r.pallets||0},
