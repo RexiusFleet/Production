@@ -32,10 +32,24 @@
   function byId(id) { return S.products.find(function (p) { return p.id === id; }); }
 
   async function load() {
-    var res = await Promise.all([core.from('products').select('*').order('name'), core.from('bulk_inventory').select('*')]);
-    var inv = {};
+    var res = await Promise.all([core.from('products').select('*').order('name'), core.from('bulk_inventory').select('*'),
+                                 core.from('product_suppliers').select('*'), core.from('suppliers').select('id,name,active')]);
+    var inv = {}, supName = {}, sups = {};
     must(res[1]).forEach(function (b) { inv[b.product_id] = b; });
-    S.products = must(res[0]).map(function (p) { return Object.assign({}, p, { inv: inv[p.id] || {} }); });
+    /* Suppliers come with sql/core_010_suppliers.sql; until then the column just stays empty. */
+    (res[3].data || []).forEach(function (x) { if (x.active) supName[x.id] = x.name; });
+    (res[2].data || []).forEach(function (l) {
+      if (!supName[l.supplier_id]) return;
+      (sups[l.product_id] = sups[l.product_id] || []).push({ id: l.supplier_id, name: supName[l.supplier_id], primary: l.is_primary, notes: l.notes || '' });
+    });
+    Object.keys(sups).forEach(function (k) { sups[k].sort(function (a, b) { return (b.primary - a.primary) || a.name.localeCompare(b.name); }); });
+    S.products = must(res[0]).map(function (p) { return Object.assign({}, p, { inv: inv[p.id] || {}, sups: sups[p.id] || [] }); });
+  }
+  /* The supplier column: every supplier of the product as a tag, primary first. */
+  function supCell(p) {
+    var T = window.RexiusSupTag;
+    if (!p.sups.length) return '<span class="muted" title="Set on the Suppliers tab">—</span>';
+    return p.sups.map(function (x) { return T ? T.tag({ id: x.id, name: x.name }, { primary: x.primary && p.sups.length > 1 }) : esc(x.name); }).join('');
   }
   async function show() {
     if (S.loaded) return;
@@ -56,11 +70,11 @@
     view.innerHTML =
       '<div class="head"><h1>Bulk Inventory</h1><span class="count" id="b-count"></span></div>' +
       '<div class="tools"><input type="search" id="b-q" placeholder="Search name or category" aria-label="Search bulk inventory">' +
-      '<select id="b-f" aria-label="Filter"><option value="">Everything</option><option value="mix">In Mix Maker</option>' +
+      '<select id="b-f" aria-label="Filter"><option value="">Everything</option><option value="mix">In Mix Maker</option><option value="nosup">No supplier yet</option><option value="multi">More than one supplier</option>' +
       '<option value="nocost">No cost yet</option><option value="check">Cost to check</option><option value="noweight">No weight yet</option></select>' +
       '<label class="chk"><input type="checkbox" id="b-off"> Show inactive</label><span class="sp"></span>' +
       (S.me.is_admin ? '<button class="btn" id="b-upload">Upload weights</button><button class="btn primary" id="b-add">Add product</button>' : '') + '</div>' +
-      '<div class="scroll"><table><thead><tr><th>Product</th><th class="n">Cost / yd</th><th>Cost updated</th><th class="n">Lbs / yd</th>' +
+      '<div class="scroll"><table><thead><tr><th>Product</th><th title="Who we buy it from. Set on the Suppliers tab; Rexius means we make it.">Supplier</th><th class="n">Cost / yd</th><th>Cost updated</th><th class="n">Lbs / yd</th>' +
       '<th>Weight updated</th><th>Organic</th><th class="c" title="Offered as a bulk ingredient in Mix Maker">In Mix Maker</th>' + (S.me.is_admin ? '<th></th>' : '') + '</tr></thead>' +
       '<tbody id="b-rows"></tbody></table></div>' +
       '<p class="muted" style="margin-top:10px;font-size:.84rem">' + (S.me.is_admin ? 'A product added here also appears on Available Products, with no apps ticked until you tick them there.'
@@ -84,16 +98,20 @@
       if (S.filter === 'nocost' && p.inv.cost_per_yard != null) return false;
       if (S.filter === 'check' && !p.inv.needs_cost_check) return false;
       if (S.filter === 'noweight' && p.lbs_per_yard != null) return false;
-      return !q || norm(p.name + ' ' + p.category + ' ' + (p.aliases || []).join(' ')).indexOf(q) !== -1;
+      if (S.filter === 'nosup' && p.sups.length) return false;
+      if (S.filter === 'multi' && p.sups.length < 2) return false;
+      return !q || norm(p.name + ' ' + p.category + ' ' + (p.aliases || []).join(' ') + ' ' + p.sups.map(function (x) { return x.name; }).join(' ')).indexOf(q) !== -1;
     });
   }
   function rows() {
     var list = visible(), inMix = S.products.filter(function (p) { return p.active && p.inv.in_mixes; }).length;
     $('#b-count').textContent = list.length + ' of ' + S.products.length + ' · ' + inMix + ' in Mix Maker';
+    var T = window.RexiusSupTag, cols = S.me.is_admin ? 9 : 8;
     $('#b-rows').innerHTML = list.length ? list.map(function (p) {
-      var b = p.inv;
-      return '<tr class="' + (p.active ? '' : 'off') + '"><td class="name"><b>' + esc(p.name) + '</b>' + (p.active ? '' : ' <span class="tag">Inactive</span>') +
-        (p.category ? '<span class="sub">' + esc(p.category) + '</span>' : '') + '</td>' +
+      var b = p.inv, multi = p.sups.length > 1;
+      return '<tr class="' + (p.active ? '' : 'off') + (multi ? ' parent' : '') + '"><td class="name"><b>' + esc(p.name) + '</b>' + (p.active ? '' : ' <span class="tag">Inactive</span>') +
+        (p.category ? '<span class="sub">' + esc(p.category) + '</span>' : '') + (multi ? '<span class="sub">' + p.sups.length + ' suppliers</span>' : '') + '</td>' +
+        '<td>' + (multi ? '<span class="muted" style="font-size:.78rem">see lines below</span>' : supCell(p)) + '</td>' +
         '<td class="n"><input class="wt" inputmode="decimal" data-cost="' + esc(p.id) + '" value="' + esc(costText(b.cost_per_yard)) + '" aria-label="Cost per yard of ' + esc(p.name) + '"></td>' +
         '<td data-cu="' + esc(p.id) + '">' + costNote(b) + '</td>' +
         '<td class="n"><input class="wt" inputmode="decimal" data-wt="' + esc(p.id) + '" value="' + esc(p.lbs_per_yard == null ? '' : Number(p.lbs_per_yard)) + '" aria-label="Pounds per yard of ' + esc(p.name) + '"></td>' +
@@ -101,8 +119,14 @@
         '<td><select class="cell" data-org="' + esc(p.id) + '" aria-label="Organic class of ' + esc(p.name) + '"><option value="">Not classified</option>' +
         Object.keys(ORG).map(function (k) { return '<option value="' + k + '"' + (b.organic_class === k ? ' selected' : '') + '>' + esc(ORG[k]) + '</option>'; }).join('') + '</select></td>' +
         '<td class="c"><input type="checkbox" data-mix="' + esc(p.id) + '"' + (b.in_mixes ? ' checked' : '') + ' aria-label="' + esc(p.name + ' in Mix Maker') + '"></td>' +
-        (S.me.is_admin ? '<td class="n"><button class="btn sm" data-edit="' + esc(p.id) + '" aria-label="' + esc('Edit ' + p.name) + '">Edit</button></td>' : '') + '</tr>';
-    }).join('') : '<tr><td class="empty" colspan="8">' + (S.products.length ? 'No products match.' : 'No products yet. Add them on Available Products.') + '</td></tr>';
+        (S.me.is_admin ? '<td class="n"><button class="btn sm" data-edit="' + esc(p.id) + '" aria-label="' + esc('Edit ' + p.name) + '">Edit</button></td>' : '') + '</tr>' +
+        /* more than one supplier: one sub line per supplier, primary first */
+        (multi ? p.sups.map(function (x) {
+          return '<tr class="subrow' + (p.active ? '' : ' off') + '"><td class="name"><b>' + esc(p.name) + '</b>' + (x.notes ? '<span class="sub">' + esc(x.notes) + '</span>' : '') + '</td>' +
+            '<td>' + (T ? T.tag({ id: x.id, name: x.name }, { primary: x.primary }) : esc(x.name)) + '</td>' +
+            '<td colspan="' + (cols - 2) + '" class="muted" style="font-size:.8rem">' + (x.primary ? 'Primary source' : 'Also supplies this product') + '</td></tr>';
+        }).join('') : '');
+    }).join('') : '<tr><td class="empty" colspan="' + cols + '">' + (S.products.length ? 'No products match.' : 'No products yet. Add them on Available Products.') + '</td></tr>';
   }
   function costNote(b) {
     return b.needs_cost_check ? '<span class="tag warn" title="Carried over from the old system. Retype or confirm it.">Check</span>'

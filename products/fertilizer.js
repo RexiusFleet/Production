@@ -194,7 +194,7 @@
   function tidy(v) {                                 /* what would be saved, for telling a real change from a retyped one */
     var mix = v.minUnit !== '', paid = v.owner !== 'customer';
     return JSON.stringify([v.name.trim(), v.supplier.trim(), v.unit.trim(), v.minUnit, v.minUnit === 'cf' || v.minUnit === 'lb' ? v.minQty.trim() : '',
-      v.owner, v.who === 'some' ? v.reserved.slice().sort() : [], paid ? v.cost.trim() : '', paid ? v.next.trim() : '', mix ? v.mix_name.trim() : '', mix ? v.org : '']);
+      v.owner, v.who === 'some' ? v.reserved.slice().sort() : [], paid ? v.cost.trim() : '', paid ? v.next.trim() : '', v.mix_name.trim(), mix ? v.org : '']);
   }
   function dirtyIds() { return Object.keys(D).filter(function (id) { var i = byId(id); return i && tidy(D[id]) !== tidy(valsOf(i)); }); }
 
@@ -220,7 +220,7 @@
       '<th class="noprint">Paid for by</th><th class="noprint">Can be used by</th>' +
       '<th class="n">On hand<span class="sub noprint">last count</span></th><th class="ponly pbox">Count</th>' +
       '<th class="noprint">Cost<span class="sub">stock on hand</span></th><th class="noprint">Incoming cost<span class="sub">stock on the way</span></th>' +
-      (setup ? '<th class="noprint">Name in a recipe</th><th class="noprint">Organic</th>' : '<th class="noprint"></th>') +
+      (setup ? '<th class="noprint">Name in a recipe / family</th><th class="noprint">Organic</th>' : '<th class="noprint"></th>') +
       '</tr></thead><tbody id="f-rows"></tbody></table></div>' +
       (setup ? '<div class="countbar"><span id="s-n" class="mono"></span><span class="hint" id="s-hint" role="alert"></span><span class="sp"></span>' +
         '<button class="btn" id="s-done">Done</button><button class="btn primary" id="s-save">Save changes</button></div>' +
@@ -273,7 +273,7 @@
         '<td><div class="pair">' + box('next', 'num', 'inputmode="decimal" placeholder="same"') +
         (v.next.trim() !== '' ? '<button type="button" class="linkbtn" data-arrived="' + id + '" title="The new stock is here: make this the cost and clear the incoming cost">Arrived</button>' : '') + '</div></td>'
         : '<td class="muted">—</td><td class="muted">—</td>') +
-      '<td>' + box('mix_name', '', 'maxlength="160" placeholder="' + esc(i.name) + '"' + (mix ? '' : ' disabled')) + '</td>' +
+      '<td>' + box('mix_name', '', 'maxlength="160" placeholder="' + esc(i.name) + '"') + '</td>' +
       '<td><select class="cell" data-f="org"' + (mix ? '' : ' disabled') + ' aria-label="' + esc('Organic class for ' + i.name) + '"><option value="">Not classified</option>' +
         Object.keys(ORG).map(function (k) { return '<option value="' + k + '"' + (v.org === k ? ' selected' : '') + '>' + esc(ORG[k]) + '</option>'; }).join('') + '</select></td></tr>';
   }
@@ -386,7 +386,7 @@
           name: v.name.trim(), supplier: v.supplier.trim(), supplier_id: supplierIdFor(v.supplier), unit: v.unit.trim(), owner: v.owner, basis: basis,
           package: vol ? packWord(v.unit) : null, package_cf: vol ? q : null, yards_per_package: vol ? Math.round(q / 27 * 10000) / 10000 : null,
           min_lbs: basis === 'weight' && v.minQty.trim() !== '' ? q : null,
-          mix_name: basis ? v.mix_name.trim() : '', organic_class: basis ? v.org || null : null }).eq('id', id);
+          mix_name: v.mix_name.trim(), organic_class: basis ? v.org || null : null }).eq('id', id);
         if (r.error) throw new Error((v.name.trim() || i.name) + ': ' + (r.error.code === '23505' ? 'another item already has that name.' : R.friendly(r.error)));
         if (S.canCost) {
           var cost = paid && v.cost.trim() !== '' ? num(v.cost) : null, next = paid && v.next.trim() !== '' ? num(v.next) : null;
@@ -433,6 +433,38 @@
     return '<span class="mono ' + (d > 0 ? 'up' : 'down') + '" title="Was ' + esc(qty(i.prev_qty)) + ' on ' + esc(day(i.prev_date)) + '">' +
       (d > 0 ? '+' : '−') + esc(qty(Math.abs(d))) + '</span>';
   }
+  /* The supplier tag for an item: its profile when the name is linked, otherwise the typed name. */
+  function supCell(i) {
+    var T = window.RexiusSupTag, sup = i.supplier_id ? (S.suppliers || []).find(function (x) { return x.id === i.supplier_id; }) : null;
+    if (sup) return T ? T.tag(sup) : esc(sup.name);
+    if (i.supplier) return T ? T.tag({ id: null, name: i.supplier }) : esc(i.supplier);
+    return '<span class="muted">—</span>';
+  }
+  function parentRow(name, fam, last) {
+    var sups = [], ids = {};
+    fam.forEach(function (x) { var k = x.supplier_id || norm(x.supplier || ''); if (!k || ids[k]) return; ids[k] = 1; sups.push(x); });
+    var on = fam.reduce(function (a, x) { return x.on_hand == null ? a : a + Number(x.on_hand); }, 0), units = {}; fam.forEach(function (x) { if (x.unit) units[x.unit] = 1; });
+    return '<tr class="parent"><td class="name"><b>' + esc(name) + '</b><span class="sub noprint">' + sups.length + ' supplier' + (sups.length === 1 ? '' : 's') + ' · ' + fam.length + ' items</span></td>' +
+      '<td class="noprint">' + sups.map(supCell).join('') + '</td>' +
+      '<td class="noprint" colspan="4"><span class="muted" style="font-size:.8rem">One ingredient in recipes; Mix Maker fills it in whole packages from any line below.</span></td>' +
+      '<td class="n"><span class="mono">' + (Object.keys(units).length === 1 ? esc(qty(on)) + ' <span class="muted" style="font-size:.78rem">' + esc(Object.keys(units)[0]) + '</span>' : '<span class="muted">mixed units</span>') + '</span></td><td class="ponly pbox"></td>' +
+      '<td class="noprint" colspan="3"></td></tr>';
+  }
+  function itemRow(i, last, sub) {
+    var extra = [sub ? (i.package ? 'per ' + i.package : '') + (cfOf(i) ? ' · ' + qty(cfOf(i)) + ' cu ft' : '') : (i.mix_name ? 'in recipes as ' + i.mix_name : ''), i.organic_class ? ORG[i.organic_class] : '', i.notes]
+      .map(function (x) { return String(x || '').replace(/^ · /, ''); }).filter(Boolean);
+    return '<tr class="' + (i.active ? '' : 'off') + (sub ? ' subrow' : '') + '"><td class="name"><b>' + esc(i.name) + '</b>' +
+      (i.active ? '' : ' <span class="tag">Inactive</span>') +
+      (extra.length ? '<span class="sub noprint">' + esc(extra.join(' · ')) + '</span>' : '') + '</td>' +
+      '<td class="noprint">' + supCell(i) + '</td>' +
+      '<td class="noprint">' + (i.unit ? esc(i.unit) : '<span class="muted">—</span>') + '</td>' +
+      '<td class="noprint">' + minCell(i) + '</td>' +
+      '<td class="noprint">' + (i.owner === 'customer' ? '<span class="tag">Customer</span>' : 'Rexius') + '</td>' +
+      '<td class="noprint">' + forCell(i) + '</td>' +
+      '<td class="n">' + onHandCell(i, last) + '</td><td class="ponly pbox"></td>' +
+      '<td class="noprint">' + costCell(i) + '</td><td class="noprint">' + nextCell(i) + '</td>' +
+      '<td class="n noprint"><button class="btn sm" data-item="' + esc(i.id) + '">' + (S.can ? 'More' : 'History') + '</button></td></tr>';
+  }
   function rows() {
     groupOptions();
     var list = visible(), last = latestDate(), live = S.items.filter(function (i) { return i.active; }).length;
@@ -442,21 +474,19 @@
     groupsOf(list).forEach(function (g) {
       var mine = list.filter(function (i) { return (i.grp || '') === g; });
       html += '<tr class="grp"><th colspan="' + cols + '">' + esc(grpName(g)) + ' <span class="muted mono">' + mine.length + '</span></th></tr>';
-      html += mine.map(function (i) {
-        if (S.setup) return setupRow(i, last);
-        var extra = [i.mix_name ? 'in recipes as ' + i.mix_name : '', i.organic_class ? ORG[i.organic_class] : '', i.notes].filter(Boolean);
-        return '<tr class="' + (i.active ? '' : 'off') + '"><td class="name"><b>' + esc(i.name) + '</b>' +
-          (i.active ? '' : ' <span class="tag">Inactive</span>') +
-          (extra.length ? '<span class="sub noprint">' + esc(extra.join(' · ')) + '</span>' : '') + '</td>' +
-          '<td class="noprint">' + (i.supplier ? esc(i.supplier) : '<span class="muted">—</span>') + '</td>' +
-          '<td class="noprint">' + (i.unit ? esc(i.unit) : '<span class="muted">—</span>') + '</td>' +
-          '<td class="noprint">' + minCell(i) + '</td>' +
-          '<td class="noprint">' + (i.owner === 'customer' ? '<span class="tag">Customer</span>' : 'Rexius') + '</td>' +
-          '<td class="noprint">' + forCell(i) + '</td>' +
-          '<td class="n">' + onHandCell(i, last) + '</td><td class="ponly pbox"></td>' +
-          '<td class="noprint">' + costCell(i) + '</td><td class="noprint">' + nextCell(i) + '</td>' +
-          '<td class="n noprint"><button class="btn sm" data-item="' + esc(i.id) + '">' + (S.can ? 'More' : 'History') + '</button></td></tr>';
-      }).join('');
+      if (S.setup) { html += mine.map(function (i) { return setupRow(i, last); }).join(''); return; }
+      /* Items that are one ingredient in a recipe (the same "Name in a recipe", e.g. Peat Moss) are shown
+         as one parent line, then a sub line per item: each supplier, package size and cost. */
+      var seen = {};
+      mine.forEach(function (i) {
+        var key = (i.mix_name || '').trim() ? norm(i.mix_name) : '';
+        var fam = key ? mine.filter(function (x) { return norm(x.mix_name || '') === key; }) : [i];
+        if (fam.length > 1) {
+          if (seen[key]) return;
+          seen[key] = 1;
+          html += parentRow(i.mix_name.trim(), fam, last) + fam.map(function (x) { return itemRow(x, last, true); }).join('');
+        } else html += itemRow(i, last, false);
+      });
     });
     $('#f-rows').innerHTML = html || '<tr><td class="empty" colspan="' + cols + '">' + (S.items.length ? 'No items match.' : 'No fertilizer items yet.') + '</td></tr>';
   }
@@ -719,8 +749,8 @@
         '<label class="field" id="i-packW"><span>Package</span>' + sel('i-pack', packMap, i.package || 'bag') + '</label>' +
         '<label class="field" id="i-ypW"><span>Cubic feet in one package <small>(a 2 yd tote is 54)</small></span><input id="i-yp" inputmode="decimal" value="' + esc(cfOf(i) == null ? '' : cfOf(i)) + '"></label>' +
         '<label class="field" id="i-lbW"><span>Weight, lbs per yard <small>(optional)</small></span><input id="i-lbs" inputmode="decimal" value="' + esc(i.lbs_per_yard == null ? '' : Number(i.lbs_per_yard)) + '"></label>' +
-        '<label class="field full" id="i-mnW"><span>Name in a recipe <small>(optional)</small></span><input id="i-mixname" maxlength="160" value="' + esc(i.mix_name || '') + '">' +
-        '<small>Give every size and supplier of one material the same name here (Peat Moss), and Mix Maker treats them as one ingredient worked out in whole packages.</small></label>' +
+        '<label class="field full" id="i-mnW"><span>Name in a recipe / family <small>(optional)</small></span><input id="i-mixname" maxlength="160" value="' + esc(i.mix_name || '') + '">' +
+        '<small>Give every size and supplier of one material the same name here (Peat Moss): the list shows them as one line with a sub line per item, and Mix Maker treats them as one ingredient worked out in whole packages.</small></label>' +
         '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="i-active"' + (i.active ? ' checked' : '') + '> Active <span class="muted">— untick to take it off the count sheet</span></label></form>' : '') +
       (isNew ? '' : '<div class="field"><span>Past counts</span><div id="i-hist" class="muted" style="font-weight:400">Loading…</div></div>') +
       '<div class="hint" id="i-hint" role="alert"></div><div class="actions">' +
@@ -744,7 +774,7 @@
       $('#i-costW', m).hidden = own;
       $('#i-costL', m).textContent = b === 'weight' ? 'Cost per pound' : b === 'per_yard' ? 'Cost per finished yard' : b === 'volume' ? 'Cost per ' + $('#i-pack', m).value : 'Cost';
       ['#i-packW', '#i-ypW', '#i-lbW'].forEach(function (x) { $(x, m).hidden = b !== 'volume'; });
-      ['#i-orgW', '#i-mnW'].forEach(function (x) { $(x, m).hidden = !b; });
+      $('#i-orgW', m).hidden = !b;
     }
     if (S.can) {
       drawCusts(); sync();
@@ -796,7 +826,7 @@
                   notes: $('#i-notes', m).value.trim(), active: $('#i-active', m).checked, owner: own, basis: basis,
                   package: vol ? $('#i-pack', m).value : null, yards_per_package: yp, package_cf: vol ? cf : null,
                   supplier: $('#i-sup', m).value.trim(), supplier_id: supplierIdFor($('#i-sup', m).value), lbs_per_yard: lbs,
-                  organic_class: basis ? $('#i-org', m).value || null : null, mix_name: basis ? $('#i-mixname', m).value.trim() : '' };
+                  organic_class: basis ? $('#i-org', m).value || null : null, mix_name: $('#i-mixname', m).value.trim() };
       this.disabled = true;
       var r = isNew ? await core.from('fert_items').insert(row).select('id').single() : await core.from('fert_items').update(row).eq('id', i.id).select('id').single();
       if (r.error) { this.disabled = false; hint.textContent = r.error.code === '23505' ? 'An item with that name is already on the list.' : R.friendly(r.error); return; }

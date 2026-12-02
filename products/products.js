@@ -88,9 +88,8 @@
   function supplierCell(p) {
     var list = S.sup[p.id] || [];
     if (!list.length) return '<span class="muted">—</span>';
-    return list.map(function (x) {
-      return '<a class="link" href="#suppliers" data-sup="' + esc(x.id) + '"' + (x.primary ? ' title="Primary supplier"' : ' style="color:var(--muted)"') + '>' + esc(x.name) + '</a>';
-    }).join('<span class="muted">, </span>');
+    var T = window.RexiusSupTag;
+    return list.map(function (x) { return T ? T.tag({ id: x.id, name: x.name }, { primary: x.primary && list.length > 1 }) : esc(x.name); }).join('');
   }
   function money(v) { return v == null || isNaN(Number(v)) ? '' : '$' + Number(v).toFixed(2); }
   function blowerCell(p) {
@@ -158,10 +157,6 @@
     $('#q').addEventListener('input', function (e) { S.q = e.target.value; rows(); });
     $('#fapp').addEventListener('change', function (e) { S.app = e.target.value; rows(); });
     $('#off').addEventListener('change', function (e) { S.showOff = e.target.checked; rows(); });
-    $('#rows').addEventListener('click', function (e) {
-      var a = e.target.closest('[data-sup]');
-      if (a && window.RexiusSuppliers) { setTimeout(function () { window.RexiusSuppliers.open(a.dataset.sup); }, 0); }
-    });
     if (admin) {
       $('#add').addEventListener('click', function () { editDialog(null); });
       $('#rows').addEventListener('change', onRowChange);

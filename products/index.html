@@ -113,6 +113,22 @@ a.btn{text-decoration:none;color:inherit}
 .checks .chk{color:var(--ink);font-size:.9rem}
 select.cell{padding:5px 7px;background:var(--bg);border:1px solid var(--line);border-radius:4px;max-width:150px}
 #fert,#bulk,#ferthist,#suppliers{padding-block:20px 56px}
+/* supplier tags: one steady hue per supplier (--h set inline), Rexius in brand green */
+.stag{display:inline-block;font-family:var(--f-mono);font-size:.66rem;letter-spacing:.06em;text-transform:uppercase;border-radius:3px;padding:2px 6px;white-space:nowrap;text-decoration:none;
+  color:hsl(var(--h) 45% 26%);background:hsl(var(--h) 55% 91%);border:1px solid hsl(var(--h) 40% 72%);margin:1px 4px 1px 0}
+.stag:hover{border-color:hsl(var(--h) 45% 40%);text-decoration:underline}
+.stag.rexius{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+.stag.loose{color:var(--muted);background:var(--sunken);border-color:var(--line);font-style:italic}
+.stag .star{color:inherit;opacity:.8}
+@media (prefers-color-scheme: dark){ .stag{color:hsl(var(--h) 60% 82%);background:hsl(var(--h) 30% 20%);border-color:hsl(var(--h) 30% 34%)} .stag:hover{border-color:hsl(var(--h) 50% 55%)} }
+/* multi-supplier breakouts: a parent line, then one sub line per item or supplier */
+tr.parent td{background:color-mix(in srgb,var(--sunken) 55%,transparent)}
+tr.parent td.name b{font-family:var(--f-display);font-size:1rem;letter-spacing:.03em;text-transform:uppercase}
+tr.subrow td{border-bottom-style:dashed}
+tr.subrow td.name{padding-left:26px;position:relative}
+tr.subrow td.name::before{content:"↳";position:absolute;left:10px;color:var(--muted)}
+tr.subrow td.name b{font-weight:500}
+tr.subrow + tr:not(.subrow) td{border-top:1px solid var(--line)}
 /* supplier profile: the form's numbered sections */
 .num{display:inline-block;font-family:var(--f-mono);font-size:.7rem;font-weight:500;color:var(--accent-ink);background:var(--accent);border-radius:3px;padding:1px 6px;vertical-align:middle}
 .dsec{border-top:1px solid var(--line);padding:8px 0}
@@ -213,9 +229,10 @@ table.sheet8 td{vertical-align:top}
 <div class="wrap" id="suppliers" role="region" aria-label="Suppliers" hidden></div>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="products.js?v=7"></script>
-<script src="bulk.js?v=2"></script>
+<script src="suptag.js?v=1"></script>
+<script src="products.js?v=8"></script>
+<script src="bulk.js?v=3"></script>
 <script src="fertilizer.js?v=7"></script>
-<script src="suppliers.js?v=1"></script>
+<script src="suppliers.js?v=2"></script>
 </body>
 </html>
