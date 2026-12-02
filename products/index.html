@@ -103,7 +103,17 @@ textarea.paste{width:100%;min-height:110px;padding:8px 10px;background:var(--bg)
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:30;background:var(--bar);color:var(--bar-ink);padding:9px 16px;border-radius:var(--r);font-size:.88rem;box-shadow:0 4px 18px rgba(0,0,0,.25)}
 @media (max-width:560px){ .form{grid-template-columns:1fr} }
 
-/* tabs: Products | Fertilizer inventory */
+/* fertilizer item dialog: the Mix Maker part */
+h3.sec{grid-column:1/-1;font-size:1rem;margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
+.checks{display:flex;flex-wrap:wrap;gap:6px 16px;max-height:140px;overflow:auto;padding:6px 0;font-weight:400}
+.tabs a[hidden]{display:none}
+a.btn{text-decoration:none;color:inherit}
+.form .field{align-content:start}
+.field input[type=checkbox]{width:17px;height:17px;flex:none}
+.checks .chk{color:var(--ink);font-size:.9rem}
+select.cell{padding:5px 7px;background:var(--bg);border:1px solid var(--line);border-radius:4px;max-width:150px}
+#fert,#bulk,#ferthist{padding-block:20px 56px}
+/* tabs: Available Products | Bulk Inventory | Fertilizers */
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding-top:10px;overflow-x:auto}
 .tabs a{white-space:nowrap;padding:8px 14px;font-family:var(--f-display);font-weight:700;font-size:1.05rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px}
 .tabs a:hover{color:var(--ink)}
@@ -162,16 +172,18 @@ tr.grp th{position:static;background:var(--sunken);color:var(--ink);font-family:
 </head>
 <body>
 <nav class="wrap tabs" id="tabs" aria-label="Sections" hidden>
-  <a href="#products">Products</a>
-  <a href="#fertilizer">Fertilizer inventory</a>
-  <a href="#fertilizer-history">Fertilizer history</a>
+  <a href="#products">Available Products</a>
+  <a href="#bulk" data-team hidden>Bulk Inventory</a>
+  <a href="#fertilizer" data-team hidden>Fertilizers</a>
 </nav>
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
-<div class="wrap" id="fert" role="region" aria-label="Fertilizer inventory" hidden></div>
+<div class="wrap" id="bulk" role="region" aria-label="Bulk inventory" hidden></div>
+<div class="wrap" id="fert" role="region" aria-label="Fertilizers" hidden></div>
 <div class="wrap" id="ferthist" role="region" aria-label="Fertilizer history" hidden></div>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="products.js?v=4"></script>
-<script src="fertilizer.js?v=2"></script>
+<script src="products.js?v=5"></script>
+<script src="bulk.js?v=1"></script>
+<script src="fertilizer.js?v=3"></script>
 </body>
 </html>

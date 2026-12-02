@@ -8,7 +8,8 @@
   if (!R || R.problem) return;                      /* products.js already shows the problem */
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core');
-  var view = $('#fert'), histView = $('#ferthist'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
+  var view = $('#fert'), histView = $('#ferthist'), bulkView = $('#bulk'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
+  var team = null;   /* the inventory team (admins + picked people) sees Bulk Inventory and Fertilizers */
   var H = { counts: [], cells: {}, items: [], q: '', grp: '', showOff: false, seq: 0 };
   var S = { loaded: false, me: {}, can: false, items: [], q: '', grp: '', showOff: false, counting: false };
   var GROUPS = ['Organic', 'Non-Organic', 'Customer', 'Oregon Blueberry', 'Peat Moss'], LAST = 'Phase Out';
@@ -63,18 +64,23 @@
 
   /* ================= tabs ================= */
   function showTab() {
-    var h = location.hash, which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : 'cat';
-    var cur = which === 'cat' ? '#products' : h;
-    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist';
+    var h = location.hash;
+    var which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : h === '#bulk' ? 'bulk' : 'cat';
+    if (which !== 'cat' && !team) { which = 'cat'; if (h) history.replaceState(null, '', '#products'); }
+    var cur = which === 'cat' ? '#products' : which === 'hist' ? '#fertilizer' : h;
+    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist'; bulkView.hidden = which !== 'bulk';
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
+      if (a.hasAttribute('data-team')) a.hidden = !team;
       if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
     if (which === 'fert' && !S.loaded) start();
     if (which === 'hist') historyTab();             /* re-read each visit so a count just saved shows up */
+    if (which === 'bulk' && window.RexiusBulk) window.RexiusBulk.show();
   }
-  R.session().then(function (s) {
+  R.session().then(async function (s) {
     if (!s) return;                                  /* products.js sends them to the hub to sign in */
+    try { var r = await core.rpc('can_count_fert'); team = !r.error && r.data === true; } catch (e) { team = false; }
     tabs.hidden = false;
     window.addEventListener('hashchange', showTab);
     showTab();
@@ -88,15 +94,54 @@
     S.loaded = true;
     view.innerHTML = '<p class="muted">Loading…</p>';
     try {
-      var res = await Promise.all([R.myHub(), core.rpc('can_count_fert'), core.rpc('fert_inventory')]);
+      var res = await Promise.all([R.myHub(), core.rpc('can_count_fert'), fetchItems()]);
       S.me = res[0].me || {};
       S.can = must(res[1]) === true;
-      S.items = must(res[2]) || [];
+      S.items = res[2];
       listView();
     } catch (err) { S.loaded = false; failScreen(err); }
   }
+  var MORE = 'id,basis,package,yards_per_package,lbs_per_yard,mix_name,organic_class,owner';
+  var DOSE = { weight: 'Additive, dosed by the pound', per_yard: 'Additive, applied per finished yard', volume: 'Packaged bulk material (perlite, peat)' };
+  var ORG = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Non-organic' };
+  var PACKS = ['bag', 'tote', 'bale', 'jumbo bale'];
+  async function fetchItems() {
+    var res = await Promise.all([core.rpc('fert_inventory'), core.from('fert_items').select(MORE),
+                                 core.from('fert_costs').select('*'), core.from('fert_reserved').select('*'),
+                                 R.client.schema('mixmaker').from('customers').select('id,name,active').order('name')]);
+    var items = must(res[0]) || [], more = {}, cost = {}, held = {};
+    must(res[1]).forEach(function (m) { more[m.id] = m; });
+    must(res[2]).forEach(function (c) { cost[c.item_id] = c; });
+    must(res[3]).forEach(function (r) { (held[r.item_id] = held[r.item_id] || []).push(r.customer_id); });
+    S.customers = res[4].error ? null : res[4].data;       /* null = Mix Maker is not set up yet */
+    items.forEach(function (i) {
+      Object.assign(i, more[i.id] || {});
+      i.cost = cost[i.id] ? cost[i.id].cost : null; i.needs_cost_check = !!(cost[i.id] && cost[i.id].needs_cost_check);
+      i.reserved = held[i.id] || [];
+    });
+    return items;
+  }
+  function custName(id) { var c = (S.customers || []).find(function (x) { return x.id === id; }); return c ? c.name : ''; }
+  function money(v, places) { return '$' + Number(v).toFixed(places || 2).replace(/(\.\d\d)0+$/, '$1'); }
+  function doseCell(i) {
+    if (!i.basis) return '<span class="muted">—</span>';
+    if (i.basis === 'weight') return 'By the lb';
+    if (i.basis === 'per_yard') return 'Per finished yard';
+    return esc(i.package || 'package') + (i.yards_per_package ? ' <span class="muted mono">· ' + esc(Number(i.yards_per_package)) + ' yd</span>' : ' <span class="tag bad">No size</span>');
+  }
+  function costCell(i) {
+    if (i.owner === 'customer') return '<span class="tag" title="Supplied by the customer. Counted here, but adds no cost to a mix.">Customer-supplied</span>';
+    if (i.cost == null) return i.basis ? '<span class="tag bad">No cost</span>' : '<span class="muted">—</span>';
+    return '<span class="mono">' + esc(money(i.cost, 4)) + '</span><span class="muted"> / ' +
+      (i.basis === 'weight' ? 'lb' : i.basis === 'per_yard' ? 'yd of mix' : i.basis === 'volume' ? esc(i.package || 'package') : 'each') + '</span>' +
+      (i.needs_cost_check ? ' <span class="tag warn">Check</span>' : '');
+  }
+  function forCell(i) {
+    if (!i.reserved.length) return '<span class="muted">Any customer</span>';
+    return '<span class="tag warn">Reserved</span> ' + esc(i.reserved.map(custName).filter(Boolean).join(', ') || 'a customer');
+  }
   async function reload(msg) {
-    try { S.items = must(await core.rpc('fert_inventory')) || []; if (!S.counting) rows(); if (msg) toast(msg); }
+    try { S.items = await fetchItems(); if (!S.counting) rows(); if (msg) toast(msg); }
     catch (err) { toast(R.friendly(err)); }
   }
   function failScreen(err) {
@@ -111,7 +156,7 @@
     S.counting = false;
     var admin = !!S.me.is_admin;
     view.innerHTML =
-      '<div class="head"><h1>Fertilizer inventory</h1><span class="count" id="f-count"></span>' +
+      '<div class="head"><h1>Fertilizers</h1><span class="count" id="f-count"></span>' +
       (S.can ? '' : '<span class="tag noprint">View only</span>') + '</div>' +
       '<p class="ponly psheet">Inv. date: ______________ &nbsp;&nbsp; Counted by: ______________________</p>' +
       '<div class="tools">' +
@@ -119,12 +164,13 @@
       '<select id="f-grp" aria-label="Filter by group"></select>' +
       '<label class="chk"><input type="checkbox" id="f-off"> Show inactive</label><span class="sp"></span>' +
       '<button class="btn" id="f-print">Print count sheet</button>' +
-      '<button class="btn" id="f-hist">Count history</button>' +
+      '<button class="btn" id="f-hist">Count history</button><a class="btn" href="#fertilizer-history">Last 12 counts</a>' +
       (admin ? '<button class="btn" id="f-who">Counters</button>' : '') +
       (S.can ? '<button class="btn" id="f-add">Add item</button><button class="btn primary" id="f-new">Enter a count</button>' : '') +
       '</div>' +
       '<div class="scroll"><table><thead><tr><th>Product</th><th class="n">On hand</th>' +
       '<th class="noprint wide">Counted</th><th class="n noprint">Change</th><th class="ponly pbox">Count</th>' +
+      '<th class="noprint">In a mix</th><th class="noprint">Cost</th><th class="noprint">Organic</th><th class="noprint">For</th>' +
       '<th class="noprint"></th></tr></thead><tbody id="f-rows"></tbody></table></div>';
     $('#f-q').value = S.q; $('#f-off').checked = S.showOff;
     $('#f-q').addEventListener('input', function (e) { S.q = e.target.value; rows(); });
@@ -150,7 +196,7 @@
       if (S.grp === '-zero') { if (!(i.on_hand != null && Number(i.on_hand) === 0)) return false; }
       else if (S.grp === '-missed') { if (i.counted_on === last && last) return false; }
       else if (S.grp && (i.grp || '') !== S.grp.slice(1)) return false;
-      return !q || norm(i.name + ' ' + i.grp + ' ' + i.notes).indexOf(q) !== -1;
+      return !q || norm(i.name + ' ' + i.grp + ' ' + i.notes + ' ' + (i.mix_name || '') + ' ' + (i.reserved || []).map(custName).join(' ')).indexOf(q) !== -1;
     });
   }
   function groupOptions() {
@@ -175,7 +221,7 @@
     var html = '';
     groupsOf(list).forEach(function (g) {
       var mine = list.filter(function (i) { return (i.grp || '') === g; });
-      html += '<tr class="grp"><th colspan="6">' + esc(grpName(g)) + ' <span class="muted mono">' + mine.length + '</span></th></tr>';
+      html += '<tr class="grp"><th colspan="10">' + esc(grpName(g)) + ' <span class="muted mono">' + mine.length + '</span></th></tr>';
       html += mine.map(function (i) {
         return '<tr class="' + (i.active ? '' : 'off') + '"><td class="name"><b>' + esc(i.name) + '</b>' +
           (i.active ? '' : ' <span class="tag">Inactive</span>') +
@@ -185,10 +231,14 @@
             (i.counted_on < last ? ' <span class="tag warn" title="This item was not in the latest count">Older</span>' : '')
             : '<span class="tag warn">Never counted</span>') + '</td>' +
           '<td class="n noprint">' + change(i) + '</td><td class="ponly pbox"></td>' +
+          '<td class="noprint">' + doseCell(i) + (i.mix_name ? '<span class="sub">as ' + esc(i.mix_name) + '</span>' : '') + '</td>' +
+          '<td class="noprint">' + costCell(i) + '</td>' +
+          '<td class="noprint">' + (i.organic_class ? '<span class="tag' + (i.organic_class === 'non_organic' ? '' : ' ok') + '">' + esc(ORG[i.organic_class]) + '</span>' : '<span class="muted">—</span>') + '</td>' +
+          '<td class="noprint">' + forCell(i) + '</td>' +
           '<td class="n noprint"><button class="btn sm" data-item="' + esc(i.id) + '">' + (S.can ? 'Edit' : 'History') + '</button></td></tr>';
       }).join('');
     });
-    $('#f-rows').innerHTML = html || '<tr><td class="empty" colspan="6">' + (S.items.length ? 'No items match.' : 'No fertilizer items yet.') + '</td></tr>';
+    $('#f-rows').innerHTML = html || '<tr><td class="empty" colspan="10">' + (S.items.length ? 'No items match.' : 'No fertilizer items yet.') + '</td></tr>';
   }
 
   /* ================= entering a count ================= */
@@ -415,7 +465,13 @@
   /* ================= one item: details, edit, its past counts ================= */
   function itemDialog(i) {
     var isNew = !i, admin = !!S.me.is_admin;
-    i = i || { name: '', grp: S.grp.charAt(0) === '=' ? S.grp.slice(1) : '', unit: '', notes: '', active: true };
+    i = i || { name: '', grp: S.grp.charAt(0) === '=' ? S.grp.slice(1) : '', unit: '', notes: '', active: true, owner: 'rexius', reserved: [], mix_name: '' };
+    var sel = function (id, map, cur, blank) {
+      return '<select id="' + id + '">' + (blank ? '<option value="">' + blank + '</option>' : '') + Object.keys(map).map(function (k) {
+        return '<option value="' + esc(k) + '"' + (cur === k ? ' selected' : '') + '>' + esc(map[k]) + '</option>'; }).join('') + '</select>';
+    };
+    var packMap = {}; PACKS.forEach(function (x) { packMap[x] = x; });
+    var chosen = new Set(i.reserved || []);
     var opts = function (a) { return a.map(function (x) { return '<option value="' + esc(x) + '">'; }).join(''); };
     var m = openModal(
       '<h2>' + (isNew ? 'Add fertilizer item' : S.can ? 'Edit item' : esc(i.name)) + '</h2>' +
@@ -426,6 +482,21 @@
         '<label class="field"><span>Counted in <small>(optional)</small></span><input id="i-unit" maxlength="20" list="i-units" placeholder="bags, totes, lbs…" value="' + esc(i.unit) + '">' +
         '<datalist id="i-units">' + opts(UNITS) + '</datalist></label>' +
         '<label class="field full"><span>Notes</span><textarea id="i-notes" rows="2" maxlength="500">' + esc(i.notes) + '</textarea></label>' +
+        '<label class="field"><span>Whose stock</span>' + sel('i-owner', { rexius: 'Rexius bought it', customer: 'Supplied by a customer' }, i.owner || 'rexius') +
+        '<small id="i-ownerNote"></small></label>' +
+        '<label class="field"><span>Who can use it</span>' + sel('i-for', { any: 'Any customer', some: 'Reserved for specific customers' }, chosen.size ? 'some' : 'any') + '</label>' +
+        '<div class="field full" id="i-custW" hidden><span>Reserved for</span><div id="i-custs" class="checks"></div>' +
+        '<div class="actions"><input id="i-newCust" maxlength="160" placeholder="Add a customer" style="flex:1;min-width:0;padding:7px 10px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r)">' +
+        '<button class="btn sm" id="i-addCust" type="button">Add</button></div></div>' +
+        '<h3 class="full sec">In Mix Maker</h3>' +
+        '<label class="field full"><span>Used in a mix as</span>' + sel('i-basis', DOSE, i.basis || '', 'Not used in mixes') + '</label>' +
+        '<label class="field" id="i-costW"><span id="i-costL">Cost</span><input id="i-cost" inputmode="decimal" value="' + esc(i.cost == null ? '' : Number(i.cost)) + '"></label>' +
+        '<label class="field" id="i-orgW"><span>Organic</span>' + sel('i-org', ORG, i.organic_class || '', 'Not classified') + '</label>' +
+        '<label class="field" id="i-packW"><span>Package</span>' + sel('i-pack', packMap, i.package || 'bag') + '</label>' +
+        '<label class="field" id="i-ypW"><span>Yards in one package <small>(cu ft ÷ 27)</small></span><input id="i-yp" inputmode="decimal" value="' + esc(i.yards_per_package == null ? '' : Number(i.yards_per_package)) + '"></label>' +
+        '<label class="field" id="i-lbW"><span>Weight, lbs per yard <small>(optional)</small></span><input id="i-lbs" inputmode="decimal" value="' + esc(i.lbs_per_yard == null ? '' : Number(i.lbs_per_yard)) + '"></label>' +
+        '<label class="field full" id="i-mnW"><span>Name in a recipe <small>(optional)</small></span><input id="i-mixname" maxlength="160" value="' + esc(i.mix_name || '') + '">' +
+        '<small>Give the bag and the tote of one material the same name here, and Mix Maker treats them as one ingredient split into whole packages.</small></label>' +
         '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="i-active"' + (i.active ? ' checked' : '') + '> Active <span class="muted">— untick to take it off the count sheet</span></label></form>' : '') +
       (isNew ? '' : '<div class="field"><span>Past counts</span><div id="i-hist" class="muted" style="font-weight:400">Loading…</div></div>') +
       '<div class="hint" id="i-hint" role="alert"></div><div class="actions">' +
@@ -435,6 +506,43 @@
     var hint = $('#i-hint', m);
     $('#i-cancel', m).addEventListener('click', closeModal);
     if (S.can && isNew) $('#i-name', m).focus();
+    function drawCusts() {
+      var box = $('#i-custs', m); if (!box) return;
+      box.innerHTML = S.customers === null ? '<small>The customer list comes from Mix Maker, which is not set up yet.</small>'
+        : S.customers.length ? S.customers.filter(function (c) { return c.active || chosen.has(c.id); }).map(function (c) {
+            return '<label class="chk"><input type="checkbox" data-cust="' + esc(c.id) + '"' + (chosen.has(c.id) ? ' checked' : '') + '> ' + esc(c.name) + '</label>'; }).join('')
+        : '<small>No customers yet. Add the first one below.</small>';
+    }
+    function sync() {
+      var b = $('#i-basis', m).value, own = $('#i-owner', m).value === 'customer';
+      $('#i-custW', m).hidden = $('#i-for', m).value !== 'some';
+      $('#i-ownerNote', m).textContent = own ? 'Counted like anything else. Its cost is never used in mix pricing.' : '';
+      $('#i-costW', m).hidden = own;
+      $('#i-costL', m).textContent = b === 'weight' ? 'Cost per pound' : b === 'per_yard' ? 'Cost per finished yard' : b === 'volume' ? 'Cost per ' + $('#i-pack', m).value : 'Cost';
+      ['#i-packW', '#i-ypW', '#i-lbW'].forEach(function (x) { $(x, m).hidden = b !== 'volume'; });
+      ['#i-orgW', '#i-mnW'].forEach(function (x) { $(x, m).hidden = !b; });
+    }
+    if (S.can) {
+      drawCusts(); sync();
+      ['#i-basis', '#i-owner', '#i-for', '#i-pack'].forEach(function (x) { $(x, m).addEventListener('change', sync); });
+      $('#i-custs', m).addEventListener('change', function (e) {
+        var id = e.target.dataset.cust; if (!id) return;
+        if (e.target.checked) chosen.add(id); else chosen.delete(id);
+      });
+      $('#i-addCust', m).addEventListener('click', async function () {
+        var name = $('#i-newCust', m).value.trim(); if (!name) return;
+        hint.textContent = '';
+        var r = await R.client.schema('mixmaker').from('customers').insert({ name: name }).select('id,name,active').single();
+        if (r.error && r.error.code === '23505') {
+          var hit = (S.customers || []).find(function (c) { return norm(c.name) === norm(name); });
+          if (hit) { chosen.add(hit.id); $('#i-newCust', m).value = ''; drawCusts(); } else hint.textContent = 'That customer is already on the list.';
+          return;
+        }
+        if (r.error) { hint.textContent = R.friendly(r.error); return; }
+        S.customers = (S.customers || []).concat(r.data).sort(function (a, b) { return a.name.localeCompare(b.name); });
+        chosen.add(r.data.id); $('#i-newCust', m).value = ''; drawCusts();
+      });
+    }
 
     if (!isNew) core.rpc('fert_item_history', { item: i.id }).then(function (r) {
       var box = $('#i-hist', m); if (!box) return;
@@ -451,11 +559,33 @@
     $('#i-save', m).addEventListener('click', async function () {
       var name = $('#i-name', m).value.trim();
       if (!name) { hint.textContent = 'Give the item a name.'; return; }
+      var basis = $('#i-basis', m).value || null, own = $('#i-owner', m).value, vol = basis === 'volume';
+      var costT = $('#i-cost', m).value.trim(), cost = own === 'customer' || costT === '' ? null : num(costT);
+      var ypT = $('#i-yp', m).value.trim(), yp = vol && ypT !== '' ? num(ypT) : null;
+      var lbT = $('#i-lbs', m).value.trim(), lbs = vol && lbT !== '' ? num(lbT) : null;
+      if (cost !== null && !(cost >= 0)) { hint.textContent = 'Cost has to be a number.'; return; }
+      if (vol && !(yp > 0)) { hint.textContent = 'Enter how many yards are in one ' + $('#i-pack', m).value + ', so a mix can be worked out in whole packages.'; return; }
+      if (lbs !== null && !(lbs > 0)) { hint.textContent = 'Weight has to be a number of pounds.'; return; }
+      var held = $('#i-for', m).value === 'some' ? Array.from(chosen) : [];
+      if ($('#i-for', m).value === 'some' && !held.length) { hint.textContent = 'Tick at least one customer, or choose "Any customer".'; return; }
       var row = { name: name, grp: $('#i-grp', m).value.trim(), unit: $('#i-unit', m).value.trim(),
-                  notes: $('#i-notes', m).value.trim(), active: $('#i-active', m).checked };
+                  notes: $('#i-notes', m).value.trim(), active: $('#i-active', m).checked, owner: own, basis: basis,
+                  package: vol ? $('#i-pack', m).value : null, yards_per_package: yp, lbs_per_yard: lbs,
+                  organic_class: basis ? $('#i-org', m).value || null : null, mix_name: basis ? $('#i-mixname', m).value.trim() : '' };
       this.disabled = true;
-      var r = isNew ? await core.from('fert_items').insert(row) : await core.from('fert_items').update(row).eq('id', i.id);
+      var r = isNew ? await core.from('fert_items').insert(row).select('id').single() : await core.from('fert_items').update(row).eq('id', i.id).select('id').single();
       if (r.error) { this.disabled = false; hint.textContent = r.error.code === '23505' ? 'An item with that name is already on the list.' : R.friendly(r.error); return; }
+      var id = r.data.id, was = i.cost == null ? null : Number(i.cost);
+      try {
+        /* Cost lives in its own protected table. Typing one counts as checking it. */
+        if (own !== 'customer' && (cost !== was || (cost !== null && i.needs_cost_check)))
+          must(await core.from('fert_costs').upsert({ item_id: id, cost: cost, needs_cost_check: false }, { onConflict: 'item_id' }));
+        var before = (i.reserved || []).slice().sort().join(','), after = held.slice().sort().join(',');
+        if (before !== after) {
+          must(await core.from('fert_reserved').delete().eq('item_id', id));
+          if (held.length) must(await core.from('fert_reserved').insert(held.map(function (c) { return { item_id: id, customer_id: c }; })));
+        }
+      } catch (err) { this.disabled = false; hint.textContent = R.friendly(err); return; }
       closeModal(); await reload(isNew ? 'Item added.' : 'Saved.');
     });
     if (isNew || !admin) return;

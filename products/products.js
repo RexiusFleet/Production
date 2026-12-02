@@ -119,17 +119,17 @@
   function shell() {
     var admin = !!S.me.is_admin;
     app.innerHTML =
-      '<div class="head"><h1>Products</h1><span class="count" id="count"></span>' +
+      '<div class="head"><h1>Available Products</h1><span class="count" id="count"></span>' +
       (admin ? '' : '<span class="tag">View only</span>') + '</div>' +
       '<div class="tools">' +
       '<input type="search" id="q" placeholder="Search name, code or category" aria-label="Search products">' +
       '<select id="fapp" aria-label="Filter by app"><option value="">All apps</option>' +
       S.apps.map(function (a) { return '<option value="' + esc(a.slug) + '">In ' + esc(a.name) + '</option>'; }).join('') +
-      '<option value="-none">Not in any app</option><option value="-noweight">No weight yet</option><option value="-est">Estimated weight</option></select>' +
+      '<option value="-none">Not in any app</option></select>' +
       '<label class="chk"><input type="checkbox" id="off"> Show inactive</label><span class="sp"></span>' +
-      (admin ? '<button class="btn" id="upload">Upload weights</button><button class="btn primary" id="add">Add product</button>' : '') +
+      (admin ? '<button class="btn primary" id="add">Add product</button>' : '') +
       '</div>' +
-      '<div class="scroll"><table><thead><tr><th>Product</th><th>Category</th><th class="n">Lbs / yd</th><th>Updated</th>' +
+      '<div class="scroll"><table><thead><tr><th>Product</th><th>Category</th>' +
       (S.blower ? '<th title="Read from the Blower Scheduler. Cost per yard, then each truck\'s load in yards, dry/wet.">Blower cost · loads dry/wet</th>' : '') +
       S.apps.map(function (a) { return '<th class="c">' + esc(a.name) + '</th>'; }).join('') +
       (admin ? '<th></th>' : '') + '</tr></thead><tbody id="rows"></tbody></table></div>' +
@@ -141,7 +141,6 @@
     $('#off').addEventListener('change', function (e) { S.showOff = e.target.checked; rows(); });
     if (admin) {
       $('#add').addEventListener('click', function () { editDialog(null); });
-      $('#upload').addEventListener('click', uploadDialog);
       $('#rows').addEventListener('change', onRowChange);
       $('#rows').addEventListener('click', function (e) {
         var b = e.target.closest('[data-edit]'); if (b) editDialog(byId(b.dataset.edit));
@@ -164,22 +163,16 @@
     });
   }
   function rows() {
-    var admin = !!S.me.is_admin, list = visible(), cols = 4 + S.apps.length + (admin ? 1 : 0) + (S.blower ? 1 : 0);
+    var admin = !!S.me.is_admin, list = visible(), cols = 2 + S.apps.length + (admin ? 1 : 0) + (S.blower ? 1 : 0);
     blowerNote();
     $('#count').textContent = list.length + ' of ' + S.products.length;
     $('#rows').innerHTML = list.length ? list.map(function (p) {
-      var w = p.lbs_per_yard == null ? '' : Number(p.lbs_per_yard);
       return '<tr class="' + (p.active ? '' : 'off') + '"><td class="name"><b>' + esc(p.name) + '</b>' +
         (p.active ? '' : ' <span class="tag">Inactive</span>') +
         ((p.erp_code || (p.aliases || []).length) ? '<span class="sub">' +
           (p.erp_code ? 'ERP ' + esc(p.erp_code) : '') + (p.erp_code && p.aliases.length ? ' · ' : '') +
           (p.aliases.length ? 'also: ' + esc(p.aliases.join(', ')) : '') + '</span>' : '') + '</td>' +
         '<td>' + esc(p.category) + '</td>' +
-        '<td class="n">' + (admin
-          ? '<input class="wt" inputmode="decimal" data-wt="' + esc(p.id) + '" value="' + esc(w) + '" aria-label="Pounds per yard for ' + esc(p.name) + '">'
-          : '<span class="mono">' + esc(w === '' ? '—' : w) + '</span>') + '</td>' +
-        '<td>' + (p.weight_source === 'estimate' ? '<span class="tag warn">Estimate</span>'
-                 : p.weight_updated_at ? '<span class="muted">' + esc(fmtDate(p.weight_updated_at)) + '</span>' : '') + '</td>' +
         (S.blower ? '<td>' + blowerCell(p) + '</td>' : '') +
         S.apps.map(function (a) {
           return '<td class="c"><input type="checkbox" data-pid="' + esc(p.id) + '" data-app="' + esc(a.slug) + '"' +
@@ -253,7 +246,7 @@
       '<label class="field"><span>ERP code</span><input id="f-erp" maxlength="40" value="' + esc(p.erp_code || '') + '"></label>' +
       '<label class="field"><span>Category</span><input id="f-cat" maxlength="60" list="cats" value="' + esc(p.category || '') + '">' +
       '<datalist id="cats">' + cats.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></label>' +
-      (isNew ? '<label class="field"><span>Lbs per yard <small>(optional)</small></span><input id="f-wt" inputmode="decimal"></label>' : '') +
+      (isNew ? '<label class="field"><span>Lbs per yard <small>(optional; kept on Bulk Inventory)</small></span><input id="f-wt" inputmode="decimal"></label>' : '') +
       '<label class="field full"><span>Other names <small>— separate with commas; used to match uploads and other apps</small></span>' +
       '<input id="f-alias" value="' + esc((p.aliases || []).join(', ')) + '"></label>' +
       '<label class="field full"><span>Notes</span><textarea id="f-notes" rows="2" maxlength="500">' + esc(p.notes || '') + '</textarea></label>' +
@@ -308,7 +301,7 @@
     });
   }
   async function refresh(msg) {
-    try { await load(); rows(); if (msg) toast(msg); } catch (err) { toast(R.friendly(err)); }
+    try { await load(); rows(); if (window.RexiusBulk) window.RexiusBulk.reload(); if (msg) toast(msg); } catch (err) { toast(R.friendly(err)); }
   }
 
   /* ================= weight upload ================= */
@@ -522,7 +515,7 @@
   }
 
   /* The Fertilizer tab reads count spreadsheets with the same readers. */
-  window.RexiusProductsIO = { readXlsx: readXlsx, parseDelimited: parseDelimited };
+  window.RexiusProductsIO = { readXlsx: readXlsx, parseDelimited: parseDelimited, uploadWeights: uploadDialog };
 
   boot().catch(failScreen);
 })();
