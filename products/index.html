@@ -36,7 +36,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .muted{color:var(--muted)}
 .wrap{max-width:1280px;margin:0 auto;padding-inline:16px}
-main.wrap,#fert{padding-block:20px 56px}
+main.wrap,#fert,#ferthist{padding-block:20px 56px}
 
 .head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:14px}
 .head h1{font-size:2rem}
@@ -104,7 +104,7 @@ textarea.paste{width:100%;min-height:110px;padding:8px 10px;background:var(--bg)
 @media (max-width:560px){ .form{grid-template-columns:1fr} }
 
 /* tabs: Products | Fertilizer inventory */
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding-top:10px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding-top:10px;overflow-x:auto}
 .tabs a{white-space:nowrap;padding:8px 14px;font-family:var(--f-display);font-weight:700;font-size:1.05rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px}
 .tabs a:hover{color:var(--ink)}
 .tabs a[aria-current=page]{color:var(--ink);border-bottom-color:var(--accent)}
@@ -118,8 +118,21 @@ tr.grp th{position:static;background:var(--sunken);color:var(--ink);font-family:
 .countbar{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 -4px 14px rgba(0,0,0,.08)}
 .countbar .sp{flex:1}
 .countbar .hint{min-height:0}
+/* fertilizer history grid: item names stay put while the count columns scroll */
+.hist th,.hist td{white-space:nowrap}
+.hist th.d,.hist td.v{padding-inline:8px}
+.hist thead th:first-child,.hist td.name{position:sticky;left:0;z-index:1}
+.hist td.name{background:var(--surface);white-space:normal;border-right:1px solid var(--line)}
+.hist thead th.d{text-align:right;text-transform:none;letter-spacing:0;font-size:.74rem;color:var(--ink)}
+.hist thead th.d.new{color:var(--accent)}
+.hist td.v{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.hist td.v.carry{color:var(--muted);opacity:.6}
+.hist td.v.new{background:color-mix(in srgb,var(--accent) 7%,transparent);font-weight:500}
+.hist tr.grp th{text-align:left}
+.hist tr.grp th span.stick{position:sticky;left:10px}
 .ponly{display:none}
 @media (max-width:560px){
+  #ferthist td.name{min-width:130px;max-width:150px;padding:7px 6px}
   .tabs a{padding:8px 9px;font-size:.92rem}
   #fert th,#fert td{padding:7px 6px}
   #fert td.name{min-width:0}
@@ -133,7 +146,8 @@ tr.grp th{position:static;background:var(--sunken);color:var(--ink);font-family:
   body{background:#fff;font-size:9pt;line-height:1.25}
   .head{margin-bottom:4px}
   [data-rexius-bar],.tabs,.tools,.noprint,.toast,#modalRoot{display:none!important}
-  #fert{padding:0;max-width:none}
+  #fert,#ferthist{padding:0;max-width:none}
+  .hist td.name,.hist thead th:first-child{position:static}
   .head h1{font-size:1.5rem}
   .scroll{overflow:visible;border:0}
   th,td{padding:1px 8px;border-bottom:1px solid #999}
@@ -150,12 +164,14 @@ tr.grp th{position:static;background:var(--sunken);color:var(--ink);font-family:
 <nav class="wrap tabs" id="tabs" aria-label="Sections" hidden>
   <a href="#products">Products</a>
   <a href="#fertilizer">Fertilizer inventory</a>
+  <a href="#fertilizer-history">Fertilizer history</a>
 </nav>
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div class="wrap" id="fert" role="region" aria-label="Fertilizer inventory" hidden></div>
+<div class="wrap" id="ferthist" role="region" aria-label="Fertilizer history" hidden></div>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="products.js?v=4"></script>
-<script src="fertilizer.js?v=1"></script>
+<script src="fertilizer.js?v=2"></script>
 </body>
 </html>

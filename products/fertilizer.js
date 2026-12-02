@@ -8,7 +8,8 @@
   if (!R || R.problem) return;                      /* products.js already shows the problem */
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core');
-  var view = $('#fert'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
+  var view = $('#fert'), histView = $('#ferthist'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
+  var H = { counts: [], cells: {}, items: [], q: '', grp: '', showOff: false, seq: 0 };
   var S = { loaded: false, me: {}, can: false, items: [], q: '', grp: '', showOff: false, counting: false };
   var GROUPS = ['Organic', 'Non-Organic', 'Customer', 'Oregon Blueberry', 'Peat Moss'], LAST = 'Phase Out';
   var UNITS = ['bags', 'totes', 'pallets', 'jumbos', 'lbs'];
@@ -62,13 +63,15 @@
 
   /* ================= tabs ================= */
   function showTab() {
-    var fert = location.hash === '#fertilizer';
-    catalog.hidden = fert; view.hidden = !fert;
+    var h = location.hash, which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : 'cat';
+    var cur = which === 'cat' ? '#products' : h;
+    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist';
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
-      if ((a.getAttribute('href') === '#fertilizer') === fert) a.setAttribute('aria-current', 'page');
+      if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
-    if (fert && !S.loaded) start();
+    if (which === 'fert' && !S.loaded) start();
+    if (which === 'hist') historyTab();             /* re-read each visit so a count just saved shows up */
   }
   R.session().then(function (s) {
     if (!s) return;                                  /* products.js sends them to the hub to sign in */
@@ -298,6 +301,73 @@
     if (!filled && !loose.length) throw new Error('Couldn\'t find product names with numbers beside them in that file.');
     return 'Filled ' + filled + ' box' + (filled === 1 ? '' : 'es') + ' from the file. Check them, then save.' +
       (loose.length ? ' Not on this list: ' + loose.slice(0, 12).join(', ') + (loose.length > 12 ? ' and ' + (loose.length - 12) + ' more' : '') + '.' : '');
+  }
+
+  /* ================= history tab: items down, the last 12 counts across ================= */
+  async function historyTab() {
+    var seq = ++H.seq;
+    if (!H.counts.length) histView.innerHTML = '<p class="muted">Loading…</p>';
+    try {
+      var res = await Promise.all([core.rpc('fert_history', { n: 12 }), core.rpc('fert_inventory')]);
+      if (seq !== H.seq) return;
+      var d = must(res[0]) || {};
+      H.counts = d.counts || []; H.cells = d.cells || {}; H.items = must(res[1]) || [];
+    } catch (err) {
+      if (seq !== H.seq) return;
+      var m = R.friendly(err), setup = /^SETUP:/.test(m) || (err && (err.code === '42P01' || err.code === 'PGRST205'));
+      histView.innerHTML = '<div class="panel notice"><h2>' + (setup ? 'One-time setup needed' : 'Couldn\'t load fertilizer history') + '</h2>' +
+        (setup ? '<p class="muted" style="margin:0">Run <code>sql/core_006_fertilizer_history.sql</code> in the Production Supabase SQL editor, then reload this page.</p>'
+               : '<p>' + esc(m) + '</p>') + '</div>';
+      return;
+    }
+    var groups = groupsOf(H.items);
+    if (H.grp && groups.indexOf(H.grp.slice(1)) === -1) H.grp = '';
+    histView.innerHTML =
+      '<div class="head"><h1>Fertilizer history</h1><span class="count" id="h-count"></span></div>' +
+      '<div class="tools noprint">' +
+      '<input type="search" id="h-q" placeholder="Search fertilizer" aria-label="Search fertilizer">' +
+      '<select id="h-grp" aria-label="Filter by group"><option value="">All groups</option>' +
+      groups.map(function (g) { return '<option value="=' + esc(g) + '">' + esc(grpName(g)) + '</option>'; }).join('') + '</select>' +
+      '<label class="chk"><input type="checkbox" id="h-off"> Show inactive</label><span class="sp"></span>' +
+      '<span class="muted" style="font-size:.82rem">Grey = not counted that day, carried from the count before</span></div>' +
+      '<div class="scroll" id="h-scroll"><table class="hist"><thead><tr><th>Product</th>' +
+      (H.counts.length ? H.counts.map(function (c, k) {
+        return '<th class="d' + (k === H.counts.length - 1 ? ' new' : '') + '"' + (c.note ? ' title="' + esc(c.note) + '"' : '') + '>' + esc(shortDay(c.count_date)) + '<span class="sub">' + esc(String(c.count_date).slice(0, 4)) + '</span></th>';
+      }).join('') : '<th>No counts yet</th>') +
+      '</tr></thead><tbody id="h-rows"></tbody></table></div>';
+    $('#h-q').value = H.q; $('#h-grp').value = H.grp; $('#h-off').checked = H.showOff;
+    $('#h-q').addEventListener('input', function (e) { H.q = e.target.value; histRows(); });
+    $('#h-grp').addEventListener('change', function (e) { H.grp = e.target.value; histRows(); });
+    $('#h-off').addEventListener('change', function (e) { H.showOff = e.target.checked; histRows(); });
+    histRows();
+    var sc = $('#h-scroll'); sc.scrollLeft = sc.scrollWidth;          /* newest count is on the right */
+  }
+  function shortDay(d) {                               /* "Dec 2" */
+    var p = String(d).slice(0, 10).split('-');
+    return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  function histRows() {
+    var q = norm(H.q), n = H.counts.length, last = n - 1, cols = Math.max(n, 1) + 1, html = '';
+    var list = H.items.filter(function (i) {
+      if (!H.showOff && !i.active) return false;
+      if (H.grp && (i.grp || '') !== H.grp.slice(1)) return false;
+      return !q || norm(i.name + ' ' + i.grp).indexOf(q) !== -1;
+    });
+    $('#h-count').textContent = list.length + ' items · ' + (n ? 'last ' + n + ' count' + (n === 1 ? '' : 's') : 'no counts yet');
+    groupsOf(list).forEach(function (g) {
+      html += '<tr class="grp"><th colspan="' + cols + '"><span class="stick">' + esc(grpName(g)) + '</span></th></tr>';
+      html += list.filter(function (i) { return (i.grp || '') === g; }).map(function (i) {
+        var mine = H.cells[i.id] || {};
+        return '<tr class="' + (i.active ? '' : 'off') + '"><td class="name"><b>' + esc(i.name) + '</b>' +
+          (i.unit ? ' <span class="muted">' + esc(i.unit) + '</span>' : '') + '</td>' +
+          (n ? H.counts.map(function (c, k) {
+            var v = mine[c.id];
+            return '<td class="v' + (k === last ? ' new' : '') + (v && !v[1] ? ' carry' : '') + '"' +
+              (v && !v[1] ? ' title="Not counted on this date — carried from the count before"' : '') + '>' + (v ? esc(qty(v[0])) : '<span class="muted">—</span>') + '</td>';
+          }).join('') : '<td></td>') + '</tr>';
+      }).join('');
+    });
+    $('#h-rows').innerHTML = html || '<tr><td class="empty" colspan="' + cols + '">' + (H.items.length ? 'No items match.' : 'No fertilizer items yet.') + '</td></tr>';
   }
 
   /* ================= count history ================= */
