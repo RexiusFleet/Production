@@ -488,7 +488,7 @@
       '<div class="panel recipe"><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
       '<span class="muted">Type a percent, the total yards, or the yards per batch. The other two follow. Bags, bales and totes are worked out in whole packages per batch.</span>' +
       '<span class="sp"></span><span class="mono" id="pctTotal"></span></div>' +
-      '<label class="inline">Mix multiplier <input class="numin" id="mult" inputmode="decimal" autocomplete="off">' +
+      '<label class="inline">Volume Loss Factor <input class="numin" id="mult" inputmode="decimal" autocomplete="off">' +
       '<small>Raw blend ÷ finished yards. 1.3 means 40 finished yards takes 52 yards of bulk material.</small></label>' +
       '<div class="scroll"><table><thead><tr><th>Ingredient</th><th class="n">% of mix</th><th class="n">Total, yd</th>' +
       '<th class="n">Per batch, yd</th><th class="n">Cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
@@ -498,7 +498,7 @@
       '<small class="from">Bulk materials come from <a href="../products/#bulk">Bulk Inventory</a> and packaged ones from <a href="../products/#fertilizer">Fertilizers</a>, in the Products tool.</small></div>' +
 
       '<div class="part" data-sec="adds"><div class="sect"><h2>Additives</h2>' +
-      '<span class="muted">Dosed to finished yards, so the multiplier never touches them. Type any one of the three.</span></div>' +
+      '<span class="muted">Dosed to finished yards, so the Volume Loss Factor never touches them. Type any one of the three.</span></div>' +
       '<div class="scroll"><table><thead><tr><th>Ingredient</th><th class="n">Lbs per yd</th><th class="n">Total, lb</th>' +
       '<th class="n">Per batch, lb</th><th class="n">Cost</th><th></th></tr></thead><tbody id="addBody"></tbody>' +
       '<tfoot><tr><td>All additives</td><td></td><td class="n mono" id="aTot"></td><td class="n mono" id="aPer"></td>' +
@@ -902,7 +902,7 @@
     var margin = E.margin.trim() === '' ? null : num(E.margin), freight = E.freight.trim() === '' ? 0 : num(E.freight);
     if (!name) return stop('Give the mix a name.', '#name');
     if (yards !== null && !(yards > 0)) return stop('Mix size has to be a number of yards.', '#yards');
-    if (!(mult >= 0.5 && mult <= 3)) return stop('The mix multiplier has to be between 0.5 and 3. Use 1 for no shrink.', '#mult');
+    if (!(mult >= 0.5 && mult <= 3)) return stop('The Volume Loss Factor has to be between 0.5 and 3. Use 1 for no loss.', '#mult');
     if (margin !== null && !(margin >= 0 && margin < 100)) return stop('Target margin has to be a percent under 100.', '#margin');
     if (!(freight >= 0)) return stop('Freight has to be a dollar amount.', '[data-freight]');
     if (E.other.some(function (c) { return (c.price.trim() !== '' && !(num(c.price) >= 0)) || (c.qty.trim() !== '' && !(num(c.qty) >= 0)); })) return stop('Each addition needs a quantity and a price.');
@@ -1049,7 +1049,7 @@
       '<div class="head noprint"><button class="link" id="back">&#8249; All orders</button></div>' + sheetHeadHtml() +
       (draft ? '<div class="panel noprint"><div class="gridauto">' +
         '<label class="field">Finished yards<input id="oYards" inputmode="decimal" autocomplete="off"></label>' +
-        '<label class="field">Mix multiplier<input id="oMult" inputmode="decimal" autocomplete="off"></label>' +
+        '<label class="field">Volume Loss Factor<input id="oMult" inputmode="decimal" autocomplete="off"></label>' +
         '<label class="field">Batches<input id="oBatches" inputmode="numeric" autocomplete="off"><small id="oBatchNote"></small></label>' +
         '<label class="field">Yards per batch<input id="oPer" inputmode="decimal" autocomplete="off"><small>Raw blend in one batch. Change it and the finished yards follow.</small></label>' +
         '<label class="field">Mix date<input id="oDateIn" type="date"></label></div>' +
@@ -1238,7 +1238,7 @@
     function stop(msg, sel) { hint.textContent = msg; var f = sel && $(sel); if (f) f.focus(); }
     var Y = num(O.yards), mult = num(O.multiplier), price = O.price.trim() === '' ? null : num(O.price);
     if (!(Y > 0)) return stop('Enter the finished yards for this order.', '#oYards');
-    if (!(mult >= 0.5 && mult <= 3)) return stop('The mix multiplier has to be between 0.5 and 3. Use 1 for no shrink.', '#oMult');
+    if (!(mult >= 0.5 && mult <= 3)) return stop('The Volume Loss Factor has to be between 0.5 and 3. Use 1 for no loss.', '#oMult');
     if (O.batches.trim() !== '' && !(num(O.batches) >= 1 && num(O.batches) <= 50 && num(O.batches) % 1 === 0)) return stop('Batches has to be a whole number from 1 to 50.', '#oBatches');
     if (O.freight.trim() !== '' && !(num(O.freight) >= 0)) return stop('Freight has to be a dollar amount.', '[data-freight]');
     if (price !== null && !(price >= 0)) return stop('Final price per yard has to be a number.', '#oPrice');
