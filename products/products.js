@@ -521,5 +521,8 @@
     });
   }
 
+  /* The Fertilizer tab reads count spreadsheets with the same readers. */
+  window.RexiusProductsIO = { readXlsx: readXlsx, parseDelimited: parseDelimited };
+
   boot().catch(failScreen);
 })();
