@@ -334,7 +334,7 @@ function toast(msg, err){ const t=$('#toast'); t.textContent=msg; t.className='t
    Demo adapter — mirrors the database triggers in schema.sql
    ============================================================= */
 /* HWY 99 bins from HWY_99_Bins.xlsx ("Current" sheet): [code, product, capacity yd³, map col, map row, width, height] */
-const YARD_BINS=[["T1", "Econobark", 150, 2, 2, 1, 5],["T2", "Beautibark", 150, 3, 2, 1, 5],["T3", "Hemlock", 150, 4, 2, 1, 5],["T4", "Primary", 150, 5, 2, 1, 5],["T5", "Flower-n-Garden", 150, 6, 2, 1, 5],["T6", "Turf Start", 150, 7, 2, 1, 5],["T7", "Promix", 150, 8, 2, 1, 5],["L1", "1/4 Minus", 60, 1, 11, 1, 3],["L2", "3/4 Minus", 60, 1, 14, 1, 3],["L3", "3/4 Open", 60, 1, 17, 1, 3],["L4", "3/8 Round", 60, 1, 20, 1, 3],["L5", "3/4 Round", 60, 1, 23, 1, 3],["L6", "1.5 Round", 60, 1, 26, 1, 3],["L7", "Decomposed Granite", 60, 1, 29, 1, 3],["L8", "Beach Sand", 60, 1, 32, 1, 3],["L9", "Pumice", 60, 1, 35, 1, 3],["M1", "LFNW", 90, 6, 8, 1, 3],["M2", "GVO Compost", 90, 6, 11, 1, 3],["M3", "GVO Compost", 90, 6, 14, 1, 4],["M4", "Opus 3", 60, 6, 18, 1, 2],["M5", "Opus Biotope", 60, 6, 20, 1, 2],["M6", "Opus 1", 90, 6, 22, 1, 4],["M7", "GVO NO Potting", 90, 6, 26, 1, 4],["M8", "Loam", 90, 6, 30, 1, 4],["M9", "Garden Sand", 90, 6, 34, 1, 4],["R1", "Alder Sawdust", 60, 7, 9, 1, 2],["R2", "Sawdust", 90, 7, 11, 1, 3],["R3", "Red Ultrakote", 90, 7, 14, 1, 4],["R4", "Black Ultrakote", 90, 7, 18, 1, 4],["R5", "Patio Potting Soil", 90, 7, 22, 1, 4],["R6", "Steer Plus", 90, 7, 26, 1, 4],["R7", "Decobark Nuggets", 90, 7, 30, 1, 4],["R8", "Fiberex", 90, 7, 34, 1, 4],["R9", "GVO With Worm Castings", 90, 7, 38, 1, 4],["E1", null, 60, 8, 40, 1, 2]];
+const YARD_BINS=[["T1", "Econobark", 150, 2, 2, 1, 5],["T2", "Beautibark", 150, 3, 2, 1, 5],["T3", "Hemlock", 150, 4, 2, 1, 5],["T4", "Primary", 150, 5, 2, 1, 5],["T5", "Flower-n-Garden", 150, 6, 2, 1, 5],["T6", "Turf Start", 150, 7, 2, 1, 5],["T7", "Promix", 150, 8, 2, 1, 5],["L1", "1/4 Minus", 60, 1, 11, 1, 3],["L2", "3/4 Minus", 60, 1, 14, 1, 3],["L3", "3/4 Open", 60, 1, 17, 1, 3],["L4", "3/8 Round", 60, 1, 20, 1, 3],["L5", "3/4 Round", 60, 1, 23, 1, 3],["L6", "1.5 Round", 60, 1, 26, 1, 3],["L7", "Decomposed Granite", 60, 1, 29, 1, 3],["L8", "Beach Sand", 60, 1, 32, 1, 3],["L9", "Pumice", 60, 1, 35, 1, 3],["M1", "LFNW", 90, 6, 8, 1, 3],["M2", "GVO Compost", 90, 6, 11, 1, 3],["M3", "GVO Compost", 90, 6, 14, 1, 4],["M4", "Opus 3", 60, 6, 18, 1, 2],["M5", "Opus Biotope", 60, 6, 20, 1, 2],["M6", "Opus 1", 90, 6, 22, 1, 4],["M7", "GVO NO Potting", 90, 6, 26, 1, 4],["M8", "Loam", 90, 6, 30, 1, 4],["M9", "Garden Sand", 90, 6, 34, 1, 4],["R1", "Proswale", 60, 7, 9, 1, 2],["R2", "Sawdust", 90, 7, 11, 1, 3],["R3", "Red Ultrakote", 90, 7, 14, 1, 4],["R4", "Black Ultrakote", 90, 7, 18, 1, 4],["R5", "Patio Potting Soil", 90, 7, 22, 1, 4],["R6", "Steer Plus", 90, 7, 26, 1, 4],["R7", "Decobark Nuggets", 90, 7, 30, 1, 4],["R8", "Fiberex", 90, 7, 34, 1, 4],["R9", "GVO With Worm Castings", 90, 7, 38, 1, 4],["E1", null, 60, 8, 40, 1, 2]];
 /* Yard product → Shopify product title (from products_export.csv) */
 const SHOPIFY_TITLES={"Econobark": "Econo-Bark", "Beautibark": "BeautiBark", "Hemlock": "Premium Hemlock", "Primary": "Primary Planting Soil", "Flower-n-Garden": "Flower-n-Garden", "Turf Start": "Premium Turf Start", "Promix": "Pro Mix", "1/4 Minus": "1/4\" Minus", "3/4 Minus": "3/4\" Minus", "3/4 Open": "3/4 Open", "3/8 Round": "3/8\" Round Pea Gravel", "Decomposed Granite": "Decomposed Granite", "Beach Sand": "Beach Sand", "Pumice": "Pumice", "LFNW": "Love Food Not Waste Compost", "GVO Compost": "G.V.O. Organic Compost", "Opus 3": "Opus Grows Mix #3", "Opus Biotope": "Opus Grows Bio-Tope", "Opus 1": "Opus Grows Mix #1", "GVO NO Potting": "G.V All Natural & Organic Potting Soil", "Loam": "Loam", "Garden Sand": "Garden Sand", "Sawdust": "Fresh Sawdust", "Patio Potting Soil": "Patio Potting Soil", "Steer Plus": "Steer Plus", "Decobark Nuggets": "DecoBark Nuggets", "Fiberex": "Fiberex", "GVO With Worm Castings": "G.V.O. Potting Soil w/Worm Castings", "1.5 Round": "1.5 Round", "Red Ultrakote": "UltraKote", "Black Ultrakote": "UltraKote", "3/4 Round": "3/4\" Round", "Alder Sawdust": "Alder Sawdust"};
 const SHOPIFY_VARIANT={"Red Ultrakote":"Red","Black Ultrakote":"Black"};
@@ -343,7 +343,7 @@ const DEFAULT_TRUCKS=[{"no": "85", "cap": {"bark": {"dry": 37.5, "wet": 37.5}, "
 const HAUL_GROUPS={"bark": "Barks / Fiberex", "sawdust": "Sawdust", "primary": "Primary", "fng": "Flower-n-Garden", "turf": "Turf Start", "compost": "Compost"};
 /* From the "Retail Yard Product Ordering" sheet: Kevin hauls these, so Jeff orders them in the app. */
 /* [product, Truck 85 units, Truck 98 units] — Kevin's list */
-const BULK_PRODUCTS=[["Econobark", 5, 8], ["Beautibark", 5, 8], ["Hemlock", 5, 8], ["Primary", 3, 6], ["Flower-n-Garden", 2.5, 5], ["Turf Start", 2.5, 5], ["LFNW", 4, 7], ["GVO Compost", 4, 7], ["Opus 1", 5, 8], ["GVO NO Potting", 5, 8], ["Sawdust", 5, null], ["Red Ultrakote", 5, 8], ["Black Ultrakote", 5, 8], ["Patio Potting Soil", 5, 8], ["Steer Plus", 4, 7], ["Decobark Nuggets", 5, 8], ["Fiberex", 5, 8], ["GVO With Worm Castings", 5, 8]];
+const BULK_PRODUCTS=[["Econobark", 5, 8], ["Beautibark", 5, 8], ["Hemlock", 5, 8], ["Primary", 3, 6], ["Flower-n-Garden", 2.5, 5], ["Turf Start", 2.5, 5], ["LFNW", 4, 7], ["GVO Compost", 4, 7], ["Opus 1", 5, 8], ["GVO NO Potting", 5, 8], ["Sawdust", 5, null], ["Red Ultrakote", 5, 8], ["Black Ultrakote", 5, 8], ["Patio Potting Soil", 5, 8], ["Steer Plus", 4, 7], ["Decobark Nuggets", 5, 8], ["Fiberex", 5, 8], ["GVO With Worm Castings", 5, 8], ["Promix", null, null], ["Proswale", null, null]];
 const PRODUCT_HAUL_GROUP={"Econobark": "bark", "Beautibark": "bark", "Hemlock": "bark", "Decobark Nuggets": "bark", "Red Ultrakote": "bark", "Black Ultrakote": "bark", "Fiberex": "bark", "Sawdust": "sawdust", "Alder Sawdust": "sawdust", "Primary": "primary", "Flower-n-Garden": "fng", "Turf Start": "turf", "GVO Compost": "compost", "LFNW": "compost", "Steer Plus": "compost"};
 const SHOPIFY_IGNORE=["Grass Seed", "Coir Fibre", "Chicken Compost", "Perlite", "3.8Ft Peat Moss", "Christmas Tree Fees", "Dump Card", "Bio-Bags", "Sand Bags", "Tip Fees-Curbside NEW", "Tip Fees-Food Waste NEW", "Bags", "Sanipac", "Chip Truck", "Opus Grows Mix #2", "Opus Grows Mix Zero", "Worm Castings", "Filled Tote"];
 const YARD_LANDMARKS=[{"label": "Scale booth", "x": 3, "y": 29, "w": 1, "h": 3, "kind": "booth"}, {"label": "Bagged goods", "x": 6, "y": 43, "w": 1, "h": 4, "kind": "bags"}];
@@ -359,7 +359,7 @@ function seedDemo(){
   DEBRIS_BINS.forEach(([code,name,role,[x,y,w,h],variant,unit,capU,alertU],i)=>{
     const p={id:uid(),name,sku:null,shopify_product_id:null,shopify_titles:variant?['Tip Fees']:[],shopify_variant_match:variant,haul_group:null,active:true,created_at:nowISO()};
     prods.push(p);
-    bins.push({id:uid(),code,product_id:p.id,capacity_yd:capU?capU*7.5:100,reorder_yd:0,sort:101+i,active:true,notes:'',map_x:x,map_y:y,map_w:w,map_h:h,site:'debris',debris_role:role,display_unit:unit||'yd3',no_capacity:code==='GREEN'||code==='FOOD',photo_until_grind:code!=='FOOD',hide_volume:code==='GREEN',alert_over_yd:alertU?alertU*7.5:null,created_at:nowISO()});
+    bins.push({id:uid(),code,product_id:p.id,capacity_yd:capU?capU*7.5:100,reorder_yd:0,sort:101+i,active:true,notes:'',map_x:x,map_y:y,map_w:w,map_h:h,site:'debris',debris_role:role,display_unit:unit||'yd3',no_capacity:code==='GREEN'||code==='FOOD',photo_until_grind:true,hide_volume:code==='GREEN',alert_over_yd:alertU?alertU*7.5:null,created_at:nowISO()});
   });
   const B=c=>bins.find(b=>b.code===c);
   const mv=[]; const M=(bin,qty,kind,note,day,by='Jeff Davis')=>mv.push({id:uid(),created_at:new Date(Date.now()+day*864e5).toISOString(),occurred_on:isoDay(day),bin_id:bin.id,product_id:bin.product_id,qty_yd:qty,kind,note,created_by_name:by});
@@ -891,6 +891,7 @@ VIEWS.yard={
         <div class="sec-head"><h2>Product Yard</h2>
           ${can.order()?'<button class="btn sm take" data-act="drawFor">Take out product</button>':''}
           ${can.request()?'<button class="btn sm order" data-act="orderFor">Order product</button>':''}
+          ${can.receive()?'<button class="btn sm slinger" data-act="receiveFor">Record Slinger delivery</button>':''}
           <div class="filters" data-dyn="yToggle"></div></div>
         <div class="map-legend"><span><i class="lg-ok"></i>OK</span><span><i class="lg-warn"></i>Low</span><span><i class="lg-bad"></i>Out</span><span>Shading = fill level · ▼ drawn today · ▲ hauls coming</span></div>
         <div data-dyn="yBins"></div>
@@ -919,7 +920,7 @@ VIEWS.yard={
       return yardMap();
     },
     yDetail(){
-      return `<div class="empty panel" style="padding:14px">Tap a bin on the map to take out or order product.</div>`;
+      return `<div class="empty panel" style="padding:14px">Tap a bin on the map to take out product, order product, record a Slinger delivery or count the bin.</div>`;
     },
     yAlerts(){
       const items=[];
@@ -928,7 +929,7 @@ VIEWS.yard={
           if(['low','out','watch'].includes(s.st)&&!s.hasReq&&b.product_id){
             const why = `is at ${fmtN(s.onHand)} yd³ (reorder at ${fmtN(b.reorder_yd)})`;
             items.push(`<div class="alert" style="--c:var(--${s.st==='out'?'bad':'warn'})"><p><b>${esc(prodName(b.product_id))}</b> ${why}.</p>
-              <div class="btns"><button class="btn sm primary" data-act="quickReq" data-bin="${b.id}">${isBulk(b.product_id)?'Order product':'Record delivery'}</button></div></div>`);
+              <div class="btns"><button class="btn sm primary" data-act="quickReq" data-bin="${b.id}">${isBulk(b.product_id)?'Order product':'Record Slinger delivery'}</button></div></div>`);
           }});
         if(D.unmapped.length) items.push(`<div class="alert" style="--c:var(--warn)"><p><b>${D.unmapped.length} Shopify line${D.unmapped.length>1?'s':''}</b> are on hold. They draw from inventory once their product is linked.</p><div class="btns"><button class="btn sm" data-act="tab" data-tab="pulls">Link products</button></div></div>`);
         const toConfirm=S.hauls.filter(h=>['scheduled','en_route'].includes(h.status)&&(h.status==='en_route'||dayDiff(h.haul_on)<=0)).length;
@@ -956,7 +957,7 @@ VIEWS.yard={
 function binCard(b){
   const s=D.stats[b.id]; const [lbl,cls]=ST_CHIP[s.st];
   const reqBtn = can.request()&&b.product_id&&['low','out','watch'].includes(s.st)
-    ? (s.hasReq?`<span class="chip c-info">Product ordered</span>`:`<button class="btn sm" data-act="quickReq" data-bin="${b.id}">${isBulk(b.product_id)?'Order product':'Record delivery'}</button>`) : '';
+    ? (s.hasReq?`<span class="chip c-info">Product ordered</span>`:`<button class="btn sm" data-act="quickReq" data-bin="${b.id}">${isBulk(b.product_id)?'Order product':'Record Slinger delivery'}</button>`) : '';
   return `<article class="bin st-${s.st}">
     <div class="bin-h"><span class="prod">${esc(prodName(b.product_id))}</span><span class="chip ${cls}">${lbl}</span></div>
     <div class="code">Bin ${esc(b.code)}</div>
@@ -1005,15 +1006,17 @@ function yardMap(bins=D.activeBins,{landmarks=S.settings.yard_landmarks||[],minC
     const ph=photos&&b.photo_until_grind&&pilePhoto(b), pw=ph?photoCols(b,maxX,placed):0, w=(b.map_w||1)+pw;
     // No free columns beside it (Excavation, on the right edge): a tall pile shows its photo in the bottom half of its own tile.
     const below=!!ph&&!pw&&(b.map_h||1)>=8;
-    const style=pos(b.map_x,b.map_y,w,b.map_h)+(pw?`;--ph:${(pw/w*100).toFixed(2)}%`:'');
-    return `<button class="tile st-${s.st} ${pw?'has-photo':''} ${below?'photo-below':''} ${UI.selBin===b.id?'sel':''}" style="${style}" data-act="selBin" data-id="${b.id}"
+    // …and a short one (Food Waste) shows it in the right half of its tile.
+    const inside=!!ph&&!pw&&!below;
+    const style=pos(b.map_x,b.map_y,w,b.map_h)+(pw?`;--ph:${(pw/w*100).toFixed(2)}%`:inside?';--ph:50%':'');
+    return `<button class="tile st-${s.st} ${pw||inside?'has-photo':''} ${below?'photo-below':''} ${UI.selBin===b.id?'sel':''}" style="${style}" data-act="selBin" data-id="${b.id}"
         aria-label="${esc(b.code)} ${esc(prodName(b.product_id))}: ${fmtN(bQty(b,s.onHand))} of ${fmtN(bQty(b,b.capacity_yd))} ${inUnits(b)?'units':'cubic yards'}, ${ST_CHIP[s.st][0]}">
       <i class="lvl" style="height:${(below?pct/2:pct).toFixed(0)}%"></i>
       <span class="tcode">${esc(b.code)}</span>
       <span class="tt">${esc(b.product_id?prodName(b.product_id):'Empty')}</span>
       ${showVol(b)?`<span class="tv num">${fmtN(bQty(b,s.onHand))}<small>${hasCap(b)?'/'+fmtN(bQty(b,b.capacity_yd)):''}${inUnits(b)?' units':hasCap(b)&&b.site!=='debris'?'':' yd³'}</small>${flags}</span>`:''}
       ${photos?photoBtn(b):''}
-      ${pw||below?photoInTile(b,ph):''}
+      ${pw||below||inside?photoInTile(b,ph):''}
     </button>`;
   }).join('');
   const marks=lms.map(l=>`<div class="mark mk-${esc(l.kind||'x')}" style="${pos(l.x,l.y,l.w,l.h)}">${esc(l.label)}</div>`).join('');
@@ -1228,7 +1231,7 @@ function orderFormFields(bin,qty=''){
 }
 
 function receiveFields(bin){
-  const p=bin?D.product[bin.product_id]:null, by=p?.hauled_by==='external'?'external':p?.hauled_by==='bulk'?'bulk':'slinger';
+  const p=bin?D.product[bin.product_id]:null, by=p?.hauled_by==='external'?'external':'slinger';
   const product = bin
     ? `<input type="hidden" name="bin_id" value="${esc(bin.id)}">`
     : `<label class="field"><span>Product</span><select name="product_id" required data-act-change="recvProduct">${productOptions()}</select></label>`;
@@ -1325,87 +1328,111 @@ VIEWS.pulls={
   },
 };
 
-/* ---------- Backfill ---------- */
+/* ---------- Order Product ----------
+   Two actions at the top: order product (goes on Kevin's priority list) or record a Slinger
+   delivery (adds to the bin straight away). Below: Kevin's priority list, with what he has
+   scheduled for each order, and one delivery log for Kevin's and the Slingers' deliveries. */
+const LOG_DAYS=30;
+const REQ_CHIP={requested:['Waiting on Kevin','c-warn'],scheduled:['Scheduled','c-info'],in_progress:['Partly delivered','c-info']};
+// One truck on an order: when, how much, which truck — and Confirm delivered for the yard.
+function schedLine(h){
+  const done=h.status==='delivered';
+  const act=can.confirmDelivery()?(done?confirmBtn('haulUndo','Undo',`data-id="${h.id}"`,'ghost')
+    :`<button class="btn sm order" data-act="haulStatus" data-v="delivered" data-id="${h.id}">Confirm delivered</button>`):'';
+  return `<div class="sched ${done?'done':''}"><span><b>${esc(fmtDate(h.haul_on))}</b> · <span class="num">${fmtYd(h.volume_yd)}</span> <span class="muted">(${fmtUnits(h.volume_yd)})</span> · Truck ${esc(h.truck_no)}${h.loads>1?' × '+h.loads+' loads':''}</span>
+    ${done?'<span class="chip c-ok">Delivered</span>':h.status==='en_route'?'<span class="chip c-info">En route</span>':''}${act}</div>`;
+}
+function prioRow(r,i,n){
+  const hs=S.hauls.filter(h=>h.request_id===r.id&&h.status!=='cancelled').sort((a,b)=>String(a.haul_on).localeCompare(String(b.haul_on))||String(a.created_at).localeCompare(String(b.created_at)));
+  const del=hs.filter(h=>h.status==='delivered').reduce((t,h)=>t+Number(h.volume_yd),0), sched=hs.reduce((t,h)=>t+Number(h.volume_yd),0);
+  // "Fill the bin" is measured against the bin's own level, so it stays open across as many trips as it takes.
+  const fill=r.goal==='fill', fb=D.bin[r.bin_id];
+  const fillTarget=fill&&fb&&Number(fb.capacity_yd)>0?r1(Number(fb.capacity_yd)*FILL_PCT):0;
+  const fillNow=r1(Math.max(0,Number(S.onHand[r.bin_id]||0))), fillLeft=fillTarget?r1(Math.max(0,fillTarget-fillNow-(sched-del))):0;
+  const what=fill?(fillTarget?`Fill the bin to ${Math.round(FILL_PCT*100)}% · ${fmtN(fillNow)} of ${fmtN(fillTarget)} yd³ in${fillLeft>0?`, ${fmtN(fillLeft)} yd³ to go`:''}`:'Fill the bin')
+    :r.qty_yd?`${fmtYd(r.qty_yd)} (${fmtUnits(r.qty_yd)})`:'One load';
+  const [lbl,cls]=REQ_CHIP[r.status]||[r.status,'c-mute'];
+  const edit=can.request();
+  return `<tr>
+    <td data-l="Priority"><span class="prio-n big">#${i+1}</span></td>
+    <td data-l="Product"><div class="pt"><b>${esc(prodName(r.product_id))}</b> <span class="muted">· Bin ${esc(binLabel(r.bin_id))}</span></div>
+      <div class="pm">${esc(what)}${r.notes?' · '+esc(r.notes):''}</div>
+      <div class="pm">Ordered ${esc(whenDate(String(r.created_at).slice(0,10)))}${r.created_by_name?' by '+esc(r.created_by_name):''}</div></td>
+    <td data-l="Scheduled">${hs.length?hs.map(schedLine).join(''):'<span class="muted">Not scheduled yet</span>'}</td>
+    <td data-l="Status"><span class="chip ${cls}">${lbl}</span></td>
+    <td class="pa">${edit?`<div class="act">
+        <button class="btn sm" data-act="prioMove" data-id="${r.id}" data-v="top" ${i===0?'disabled':''} aria-label="Move to top">⤒ Top</button>
+        <button class="btn sm" data-act="prioMove" data-id="${r.id}" data-v="up" ${i===0?'disabled':''} aria-label="Move up">↑</button>
+        <button class="btn sm" data-act="prioMove" data-id="${r.id}" data-v="down" ${i===n-1?'disabled':''} aria-label="Move down">↓</button>
+        ${fill?confirmBtn('enoughReq','That’s enough',`data-id="${r.id}" title="Stops the fill. Trucks already booked still come."`,'ghost'):''}</div>`:''}
+      ${has('hauling','admin')?`<div class="act"><a class="btn sm ${has('hauling')?'primary':''}" style="text-decoration:none" href="../bulk-dispatch/">${hs.length?'Manage in Bulk Dispatch':'Schedule in Bulk Dispatch'}</a></div>`:''}
+      ${canDeleteReq(r)?deleteReqRow(r,hs):''}</td></tr>`;
+}
+// Everything that has arrived: Kevin's confirmed loads, and deliveries recorded for Slingers or an outside company.
+function deliveryLog(){
+  const rows=[];
+  S.hauls.filter(h=>h.status==='delivered').forEach(h=>{
+    const req=S.backfills.find(r=>r.id===h.request_id), sl=h.method==='slinger';
+    rows.push({k:sl?'slinger':'kevin',day:h.delivered_at?tsDay(h.delivered_at):h.haul_on,at:h.delivered_at||h.created_at,pid:h.product_id,qty:h.volume_yd,
+      who:(sl?'Slingers':'Kevin')+' · Truck '+h.truck_no+(h.loads>1?' × '+h.loads+' loads':''),
+      meta:[req?.created_by_name&&'Ordered by '+req.created_by_name,req?.notes].filter(Boolean).join(' · '),undo:['haulUndo',h.id]});
+  });
+  (S.receipts||[]).forEach(r=>rows.push({k:r.delivered_by==='bulk'?'kevin':r.delivered_by==='slinger'?'slinger':'other',day:r.received_on,at:r.created_at,pid:r.product_id,qty:r.qty_yd,
+    who:r.delivered_by==='bulk'?'Kevin · bulk truck':recvWho(r),meta:[r.notes,r.created_by_name&&'Recorded by '+r.created_by_name].filter(Boolean).join(' · '),
+    off:r.status==='cancelled',undo:['receiptUndo',r.id]}));
+  return rows.filter(x=>dayDiff(x.day)>=-LOG_DAYS).sort((a,b)=>String(b.day).localeCompare(String(a.day))||String(b.at).localeCompare(String(a.at)));
+}
+const LOG_CHIP={kevin:['Kevin','c-info'],slinger:['Slingers','c-ok'],other:['Outside co.','c-warn']};
 VIEWS.backfill={
-  shell:()=>`<section class="view">
-    ${can.request()?`<details class="panel panel-pad adder" ${UI.prefillBin?'open':''}>
-      <summary class="sec-head"><h2>Order product</h2><span class="btn sm primary">New order</span></summary>
-      <form class="form" data-form="request" autocomplete="off">
-        ${orderFormFields(null, UI.prefillQty||'')}
-        <div class="form-actions full"><button class="btn primary">Send order</button><span class="hint" id="rq-hint"></span></div>
-      </form></details>`:''}
-    <div class="sec"><div class="sec-head"><h2>Priority for Kevin</h2></div>
-      <p class="muted" style="margin:0;font-size:.85rem">${can.request()?'Rank the open orders. Kevin works from the top down. New orders start at the bottom.':'Open orders in the order Jeff wants them hauled.'}</p>
-      <div class="rows prio-list" data-dyn="bPriority"></div></div>
-    <div class="sec"><div class="sec-head"><h2>Product orders</h2><div class="filters" data-dyn="bFilters"></div></div>
-      <p class="muted" style="margin:0;font-size:.85rem">Only products Kevin hauls are ordered here. Order → Kevin schedules a truck → ${can.confirmDelivery()?'confirm the delivery here when it arrives':'the yard confirms the delivery when it arrives'}. Product is added to the bin only when a delivery is confirmed.</p>
-      <div class="cols" data-dyn="bBoard"></div></div>
-    ${can.receive()?`<details class="panel panel-pad adder">
-      <summary class="sec-head"><h2>Record a delivery</h2><span class="btn sm order">Record delivery</span></summary>
-      <p class="muted" style="margin:0;font-size:.85rem">For product that isn't ordered through Kevin: when Slingers or an outside company drop it off, record it here and it's added to the bin.</p>
+  shell:()=>{
+    const f=UI.orderForm==='order'&&can.request()?'order':UI.orderForm==='receive'&&can.receive()?'receive':null;
+    const close=`<button class="btn sm ghost" data-act="orderForm" data-v="">Close</button>`;
+    return `<section class="view">
+    ${can.request()||can.receive()?`<div class="order-top">
+      ${can.request()?`<button class="btn order" data-act="orderForm" data-v="order" aria-pressed="${f==='order'}"><b>Order product</b><small>Goes on Kevin's priority list</small></button>`:''}
+      ${can.receive()?`<button class="btn slinger" data-act="orderForm" data-v="receive" aria-pressed="${f==='receive'}"><b>Record Slinger delivery</b><small>Adds the product to its bin</small></button>`:''}</div>`:''}
+    ${f==='order'?`<div class="panel panel-pad"><div class="sec-head"><h3 style="margin:0">Order product</h3>${close}</div>
+      <form class="form" data-form="request" autocomplete="off" style="margin-top:12px">
+        ${orderFormFields(null)}
+        <div class="form-actions full"><button class="btn order">Add to Kevin's list</button><span class="hint" id="rq-hint"></span></div>
+      </form></div>`:''}
+    ${f==='receive'?`<div class="panel panel-pad"><div class="sec-head"><h3 style="margin:0">Record Slinger delivery</h3>${close}</div>
+      <p class="muted" style="margin:6px 0 12px;font-size:.85rem">Record what was dropped off and it's added to the bin. It shows in the delivery log below.</p>
       <form class="form" data-form="receipt" autocomplete="off">${receiveFields(null)}
-        <div class="form-actions full"><button class="btn order">Add to bin</button></div>
-      </form></details>`:''}
-    <div class="sec"><div class="sec-head"><h2>Deliveries recorded · 14 days</h2></div><div class="rows" data-dyn="bRecv"></div></div>
-  </section>`,
+        <div class="form-actions full"><button class="btn slinger">Add to bin</button></div>
+      </form></div>`:''}
+    <div class="sec"><div class="sec-head"><h2>Kevin's priority list</h2></div>
+      <p class="muted" style="margin:0;font-size:.85rem">${can.request()?'Kevin works from the top down; new orders start at the bottom. Once he books a truck, the Scheduled column shows when it is coming and how much.':'Open orders in the order the yard wants them hauled, with what is scheduled for each.'} Product is added to the bin when the delivery is confirmed.</p>
+      <div data-dyn="bPriority"></div></div>
+    <div class="sec"><div class="sec-head"><h2>Delivery log</h2><div class="filters" data-dyn="bLogFilters"></div></div>
+      <p class="muted" style="margin:0;font-size:.85rem">Kevin's deliveries and Slinger deliveries over the last ${LOG_DAYS} days.</p>
+      <div class="rows" data-dyn="bLog"></div></div>
+  </section>`; },
   dyn:{
-    bFilters(){ return ''; },   // every order is a bulk order now
     bPriority(){
       const list=priorityList();
-      if(!list.length) return `<div class="empty">No open orders.</div>`;
-      const edit=can.request();
-      return list.map((r,i)=>{ const late=false;   // orders no longer carry a needed-by date
-        return `<div class="row prio-row"><span class="prio-n big">#${i+1}</span>
-          <div class="main"><span class="t">${esc(prodName(r.product_id))}</span>
-            <span class="m">${(()=>{ const hs=S.hauls.filter(h=>h.request_id===r.id&&h.status!=='cancelled');
-              return hs.length?hs.map(h=>`Truck ${esc(h.truck_no)} · ${fmtYd(h.volume_yd)} (${fmtUnits(h.volume_yd)}) · ${esc(whenDate(h.haul_on))}`).join(' + ')
-                :'Kevin picks the truck &amp; volume'; })()}${r.notes?' · '+esc(r.notes):''}</span></div>
-          <span class="chip ${r.status==='requested'?'c-warn':'c-info'}">${r.status==='requested'?'Requested':'Scheduled'}</span>${late?'<span class="chip c-bad">Late</span>':''}
-          ${edit?`<span class="act">
-            <button class="btn sm" data-act="prioMove" data-id="${r.id}" data-v="top" ${i===0?'disabled':''} aria-label="Move to top">⤒ Top</button>
-            <button class="btn sm" data-act="prioMove" data-id="${r.id}" data-v="up" ${i===0?'disabled':''} aria-label="Move up">↑</button>
-            <button class="btn sm" data-act="prioMove" data-id="${r.id}" data-v="down" ${i===list.length-1?'disabled':''} aria-label="Move down">↓</button></span>`:''}
-        </div>`; }).join('');
+      if(!list.length) return `<div class="empty panel">No open orders.${can.request()?' Use “Order product” to add one to Kevin’s list.':''}</div>`;
+      return `<div class="tbl-wrap"><table class="prio-tbl"><thead><tr><th>#</th><th>Product</th><th>Scheduled · when and volume</th><th>Status</th><th></th></tr></thead>
+        <tbody>${list.map((r,i)=>prioRow(r,i,list.length)).join('')}</tbody></table></div>`;
     },
-    bRecv(){
-      const list=(S.receipts||[]).filter(r=>dayDiff(r.received_on)>=-14).sort((a,b)=>b.received_on.localeCompare(a.received_on)||String(b.created_at).localeCompare(String(a.created_at)));
-      if(!list.length) return `<div class="empty">No deliveries recorded in the last 14 days.</div>`;
-      return list.map(r=>{ const off=r.status==='cancelled';
-        return `<div class="row ${off?'dim':''}"><span class="chip ${off?'c-mute':r.delivered_by==='external'?'c-warn':r.delivered_by==='bulk'?'c-info':'c-ok'}">${off?'Undone':esc(r.delivered_by==='external'?'External':HAULED_BY[r.delivered_by])}</span>
-          <div class="main"><span class="t">${esc(prodName(r.product_id))}</span><span class="m">Delivered by ${esc(recvWho(r))}${r.notes?' · '+esc(r.notes):''}${r.created_by_name?' · recorded by '+esc(r.created_by_name):''}</span></div>
-          <span class="vol">+${fmtN(r.qty_yd)} yd³</span><span class="date">${esc(fmtDate(r.received_on))}</span>
-          <span class="act">${!off&&can.receive()?confirmBtn('receiptUndo','Undo',`data-id="${r.id}"`,'ghost'):''}</span></div>`; }).join('');
+    bLogFilters(){
+      const has3=deliveryLog().some(x=>x.k==='other');
+      return [['all','All'],['kevin','Kevin'],['slinger','Slingers'],...(has3?[['other','Outside companies']]:[])]
+        .map(([k,l])=>`<button data-act="logFilter" data-v="${k}" aria-pressed="${(UI.logFilter||'all')===k}">${l}</button>`).join('');
     },
-    bBoard(){
-      const f=UI.bfFilter;
-      const list=S.backfills.filter(r=>r.status!=='cancelled'&&(f==='all'||r.method===f));
-      // No separate "In progress" column: orders with a truck en route or partly delivered stay under Scheduled.
-      const cols=[['requested','Requested'],['scheduled','Scheduled'],['delivered','Delivered · 14 days']];
-      return cols.map(([k,l])=>{
-        let items=list.filter(r=>r.status===k||(k==='scheduled'&&r.status==='in_progress'));
-        if(k==='delivered') items=items.filter(r=>dayDiff((r.needed_by||r.created_at).slice(0,10))>=-14);
-        const rk=prioRank();
-        items.sort((a,b)=>(rk[a.id]??1e9)-(rk[b.id]??1e9)||(a.created_at||'').localeCompare(b.created_at||''));
-        return `<div class="col"><div class="col-h"><h3>${l}</h3><span class="n">${items.length}</span></div>
-          ${items.map(reqCard).join('')||'<div class="empty">None</div>'}</div>`;
-      }).join('');
+    bLog(){
+      const f=UI.logFilter||'all', list=deliveryLog().filter(x=>f==='all'||x.k===f);
+      if(!list.length) return `<div class="empty">No ${f==='kevin'?'deliveries from Kevin':f==='slinger'?'Slinger deliveries':'deliveries'} in the last ${LOG_DAYS} days.</div>`;
+      const total=list.filter(x=>!x.off).reduce((t,x)=>t+Number(x.qty),0);
+      return `<div class="row log-total"><div class="main"><span class="m">${list.filter(x=>!x.off).length} deliver${list.filter(x=>!x.off).length===1?'y':'ies'}</span></div><span class="vol">${fmtN(r1(total))} yd³<small>${fmtUnits(total)}</small></span><span class="date"></span><span class="act"></span></div>`
+        +list.map(x=>{ const [l,c]=x.off?['Undone','c-mute']:LOG_CHIP[x.k];
+        return `<div class="row ${x.off?'dim':''}"><span class="chip ${c}">${l}</span>
+          <div class="main"><span class="t">${esc(prodName(x.pid))}</span><span class="m">${esc(x.who)}${x.meta?' · '+esc(x.meta):''}</span></div>
+          <span class="vol">+${fmtN(x.qty)} yd³<small>${fmtUnits(x.qty)}</small></span><span class="date">${esc(fmtDate(x.day))}</span>
+          <span class="act">${!x.off&&can.confirmDelivery()?confirmBtn(x.undo[0],'Undo',`data-id="${x.undo[1]}"`,'ghost'):''}</span></div>`; }).join('');
     },
   },
 };
-function haulLine(h){
-  // One truck on an order card, with the actions for whoever is looking:
-  //   Jeff / admin → Confirm delivered (adds to the bin) · Undo
-  //   dispatcher (Kevin for bulk, Jeff for slingers) → Cancel
-  const open=['scheduled','en_route'].includes(h.status);
-  const disp=can.dispatch(h.method)||can.confirmDelivery();
-  let act='';
-  if(open&&can.confirmDelivery()) act+=`<button class="btn sm order" data-act="haulStatus" data-v="delivered" data-id="${h.id}">Confirm delivered</button>`;
-  // Bulk hauls are booked, moved and cancelled in Bulk Dispatch, which writes them here.
-  if(open&&disp&&h.method!=='bulk') act+=confirmBtn('haulCancel','Cancel',`data-id="${h.id}"`,'cancel');
-  if(h.status==='delivered'&&can.confirmDelivery()) act+=confirmBtn('haulUndo','Undo',`data-id="${h.id}"`,'ghost');
-  return `<div class="haul-line"><div class="hl-top"><span>Truck ${esc(h.truck_no)}${h.loads>1?' × '+h.loads:''} · ${esc(fmtDate(h.haul_on))}</span><span class="num">${fmtN(h.volume_yd)} yd³ ${statusChip(h.status==='delivered'?'confirmed':h.status)}</span></div>
-    ${act?`<div class="hl-act">${act}</div>`:''}</div>`;
-}
 /* ---------- Priority list ----------
    Jeff ranks the open orders for Kevin (1 = haul first). New orders join at the bottom
    until Jeff moves them. Stored as backfill_requests.priority. */
@@ -1429,45 +1456,6 @@ function deleteReqRow(r,hs){
     <div class="btns"><button class="btn sm ghost" data-act="delReqNo">Keep it</button>
       <button class="btn sm cancel" data-act="delReq" data-id="${r.id}">${step===1?'Delete…':'Yes, delete it'}</button></div></div>`;
 }
-function reqCard(r){
-  const hs=S.hauls.filter(h=>h.request_id===r.id&&h.status!=='cancelled');
-  const del=hs.filter(h=>h.status==='delivered').reduce((s,h)=>s+Number(h.volume_yd),0);
-  const sched=hs.reduce((s,h)=>s+Number(h.volume_yd),0);
-  const open=r.qty_yd==null;                       // Kevin hasn't picked a volume yet
-  const remaining=open?0:r1(Math.max(0,r.qty_yd-sched));
-  const late=false;   // orders no longer carry a needed-by date
-  // Bulk trucks are scheduled in Bulk Dispatch (one place, no double booking); slingers stay here.
-  const bulkD=r.method==='bulk'&&can.dispatch(r.method)&&r.status!=='delivered';
-  const canD=can.dispatch(r.method)&&r.status!=='delivered'&&r.method!=='bulk';
-  // "Fill the bin": measured against the bin's own level, so it stays open across as many trips as it takes.
-  const fill=r.goal==='fill'&&OPEN_REQ.includes(r.status), fb=D.bin[r.bin_id];
-  const fillTarget=fill&&fb&&Number(fb.capacity_yd)>0?r1(Number(fb.capacity_yd)*FILL_PCT):0;
-  const fillNow=r1(Math.max(0,Number(S.onHand[r.bin_id]||0))), fillLeft=fillTarget?r1(Math.max(0,fillTarget-fillNow-(sched-del))):0;
-  const formOpen=UI.openHaulFor===r.id;
-  return `<article class="card">
-    <div class="top-line">${prioRank()[r.id]?`<span class="prio-n" title="Priority for Kevin">#${prioRank()[r.id]}</span>`:''}<span class="chip ${r.method==='bulk'?'c-info':'c-acc'}">${METHOD[r.method].label}</span>${fill?`<span class="chip c-acc">Fill to ${Math.round(FILL_PCT*100)}%</span>`:''}${late?'<span class="chip c-bad">Late</span>':''}</div>
-    <div>${fill&&fillTarget?`<div class="muted" style="font-size:.82rem">Fill the bin: ${fmtN(fillNow)} of ${fmtN(fillTarget)} yd³ in${fillLeft>0?` · <b>${fmtN(fillLeft)} yd³ to go</b>`:' · at the fill level'}${sched-del>0?` · ${fmtN(r1(sched-del))} on the way`:''}</div>`
-      :open?`<div class="muted" style="font-size:.82rem">${fill?'Fill the bin':'One load'}: truck &amp; volume are Kevin's call</div>`:`<div class="big num">${fmtYd(r.qty_yd)} <small class="muted" style="font-size:.6em">${fmtUnits(r.qty_yd)}</small></div>`}<div style="font-weight:600">${esc(prodName(r.product_id))}</div></div>
-    <div class="meta">${esc(METHOD[r.method].who)} dispatches${r.notes?'<br>'+esc(r.notes):''}</div>
-    ${r.method==='bulk'&&remaining>0&&!hs.length?(()=>{ const sug=trucks().map(t=>{ const c=truckCap(t.no,r.product_id,'dry'); return c?`${Math.ceil(remaining/c)} load${Math.ceil(remaining/c)>1?'s':''} on ${esc(t.no)}`:null; }).filter(Boolean);
-      return sug.length?`<div class="meta">≈ ${sug.join(' · ')} <span class="muted">(dry)</span></div>`:`<div class="meta" style="color:var(--warn)">No truck capacity on file for this product</div>`; })():''}
-    ${hs.length&&r.qty_yd?`<div class="progress" title="${fmtN(del)} of ${fmtN(r.qty_yd)} yd³ delivered"><i style="width:${Math.min(100,del/r.qty_yd*100)}%"></i></div>`:''}
-    ${hs.length?`
-      <div class="hauls-mini">${hs.map(haulLine).join('')}</div>`:''}
- ${canD?(formOpen?`<form class="form inline-form" data-form="haul" data-req="${r.id}" data-pid="${r.product_id}" data-remaining="${remaining}" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">
-        ${truckFields(r.product_id,{remaining,method:r.method})}
-        <label class="field"><span>Date</span><input name="haul_on" type="date" value="${isoDay()}"></label>
-        ${(()=>{ const room=binRoom(r.bin_id), b=D.bin[r.bin_id]; return room==null?'':`<div class="hint full" data-room="${room}">Bin ${esc(b.code)} has room for ${fmtN(room)} yd³ (${fmtUnits(room)}).</div>`; })()}
-        <div class="form-actions full"><button class="btn primary sm">Schedule haul</button><button type="button" class="btn sm ghost" data-act="haulClose">Close</button></div></form>`
-      :hs.length?'':`<div class="form-actions"><button class="btn sm primary" data-act="haulOpen" data-id="${r.id}">Schedule truck</button></div>`):''}
-    ${bulkD?`<div class="form-actions"><a class="btn sm primary" style="text-decoration:none" href="../bulk-dispatch/">${hs.length?'Manage in Bulk Dispatch':'Schedule in Bulk Dispatch'}</a></div>`:''}
-    ${r.method==='bulk'&&!bulkD&&r.status==='requested'?`<div class="meta">Kevin schedules the truck in Bulk Dispatch.</div>`:''}
-    ${fill&&can.request()?`<div class="form-actions">${confirmBtn('enoughReq','That’s enough',`data-id="${r.id}"`,'ghost')}<span class="hint">Stops the fill. Trucks already booked still come.</span></div>`:''}
-    ${OPEN_REQ.includes(r.status)&&canDeleteReq(r)?deleteReqRow(r,hs):''}
-    <div class="meta">Requested by ${esc(r.created_by_name||'—')}</div>
-  </article>`;
-}
-
 /* ---------- Ledger ---------- */
 VIEWS.ledger={
   shell:()=>`<section class="view">
@@ -1637,11 +1625,11 @@ function binModalHTML(){
       <div class="form-actions full"><button class="btn order">Send order</button><span class="hint" id="rq-hint"></span></div></form>`;
   }
   if(UI.binMode==='receive'){
-    return head('Record delivery', `${name} · Bin ${b.code}`)+`
+    return head('Record Slinger delivery', `${name} · Bin ${b.code}`)+`
     <button class="btn sm ghost bm-back" data-act="binMode" data-v="view">← Back to bin</button>
-    <p class="muted" style="margin:0;font-size:.85rem">${esc(name)} isn't ordered through Kevin. Record it when it's dropped off and it's added to the bin.</p>
+    <p class="muted" style="margin:0;font-size:.85rem">Record what was dropped off and it's added to this bin.</p>
     <form class="form" data-form="receipt" data-modal="1" autocomplete="off">${receiveFields(b)}
-      <div class="form-actions full"><button class="btn order">Add to bin</button></div></form>`;
+      <div class="form-actions full"><button class="btn slinger">Add to bin</button></div></form>`;
   }
   if(UI.binMode==='count'){
     const s=D.stats[b.id];
@@ -1658,11 +1646,12 @@ function binModalHTML(){
   const tl=rows=>`<div class="timeline">${rows.join('')}</div>`;
   return head(name, `Bin ${b.code}`)+`
     ${binCard(b)}
-    ${b.product_id&&(can.order()||can.request()||can.adjust())?`<div class="bm-actions">
+    ${b.product_id&&(can.order()||can.request()||can.receive()||can.adjust())?`<div class="bm-actions">
       ${can.order()?'<button class="btn take" data-act="binMode" data-v="draw">Take out product</button>':''}
-      ${isBulk(b.product_id)?(can.request()?'<button class="btn order" data-act="binMode" data-v="order">Order product</button>':'')
-        :(can.receive()?'<button class="btn order" data-act="binMode" data-v="receive">Record delivery</button>':'')}
-      ${can.adjust()?'<button class="btn" data-act="binMode" data-v="count">Count bin</button>':''}</div>`:''}
+      ${can.request()?`<button class="btn order" data-act="binMode" data-v="order" ${isBulk(b.product_id)?'':'disabled'}>Order product</button>`:''}
+      ${can.receive()?'<button class="btn slinger" data-act="binMode" data-v="receive">Record Slinger delivery</button>':''}
+      ${can.adjust()?'<button class="btn" data-act="binMode" data-v="count">Count bin</button>':''}</div>
+      ${can.request()&&!isBulk(b.product_id)?`<div class="muted" style="font-size:.8rem">${esc(name)} isn't on Kevin's order list, so it can't be ordered here. To add it, set “Hauled by” to Bulk · Kevin for the product in Setup.</div>`:''}`:''}
     ${hauls.length?`<div class="muted" style="font:500 .7rem var(--f-mono);text-transform:uppercase;letter-spacing:.08em">Coming in</div>
       ${tl(hauls.map(h=>`<div class="tl"><span class="d">${esc(fmtDate(h.haul_on))}</span><span>Truck ${esc(h.truck_no)} (${esc(h.status.replace('_',' '))})</span><span class="q num pos">${signed(Number(h.volume_yd))}</span></div>`))}`:''}
     ${recent.length?`<div class="muted" style="font:500 .7rem var(--f-mono);text-transform:uppercase;letter-spacing:.08em">Recent activity</div>
@@ -1744,7 +1733,7 @@ const ACT={
     i.onchange=()=>{ const f=i.files?.[0]; i.remove(); if(f) uploadPilePhoto(f,b); };
     document.body.appendChild(i); i.click();
   },
-  tab(d){ UI.selBin=null; renderBinModal(); UI.tab=d.tab; store.set('ryt-tab',UI.tab); UI.prefillBin=null; UI.prefillQty=null; render(); try{ window.scrollTo({top:0}); }catch{} },
+  tab(d){ UI.selBin=null; renderBinModal(); UI.orderForm=null; UI.tab=d.tab; store.set('ryt-tab',UI.tab); UI.prefillBin=null; UI.prefillQty=null; render(); try{ window.scrollTo({top:0}); }catch{} },
   pullFilter(d){ UI.pullFilter=d.v; renderDyn(true); },
   yardView(d){ UI.yardView=d.v; store.set('ryt-yardview',d.v); renderDyn(true); },
   selBin(d){ if(!d.id) return closeBinModal(); UI.selBin=d.id; UI.binMode='view'; renderBinModal(); renderDyn(true); },
@@ -1758,16 +1747,20 @@ const ACT={
     if(UI.tab==='yard'&&D.bin[d.bin]){ UI.selBin=d.bin; UI.binMode=mode; renderBinModal(); renderDyn(true); return; }
     if(mode==='receive'){ UI.selBin=d.bin; UI.binMode='receive'; UI.tab='yard'; render(); renderBinModal(); return; }
     const b=D.bin[d.bin], s=D.stats[d.bin];
-    UI.prefillBin=d.bin; UI.prefillQty=Math.max(0, r1((Number(b.capacity_yd)||0) - s.proj)) || '';
-    UI.tab='backfill'; render(); UI.prefillBin=null; UI.prefillQty=null;
-    $('#qty-backfill')?.focus();
+    UI.prefillBin=d.bin; UI.orderForm='order';
+    UI.tab='backfill'; render(); UI.prefillBin=null;
+    $('#rq-notes')?.focus();
   },
   drawFor(d){
     UI.tab='pulls'; store.set('ryt-tab',UI.tab); render(); try{ window.scrollTo({top:0}); }catch{}
     const b=d.bin&&D.bin[d.bin], sel=$('#io-prod');
     if(b&&sel){ sel.value=b.product_id; updateHint(sel); $('#qty-pulls')?.focus(); } else $('#io-cust')?.focus();
   },
-  orderFor(){ UI.tab='backfill'; UI.prefillBin=null; render(); UI.prefillOpen=false; const dt=$('details.adder'); if(dt) dt.open=true; $('#rq-bin')?.focus(); try{ window.scrollTo({top:0}); }catch{} },
+  orderFor(){ UI.tab='backfill'; store.set('ryt-tab',UI.tab); UI.prefillBin=null; UI.orderForm='order'; render(); $('#rq-bin')?.focus(); try{ window.scrollTo({top:0}); }catch{} },
+  receiveFor(){ UI.tab='backfill'; store.set('ryt-tab',UI.tab); UI.orderForm='receive'; render(); $('[data-form="receipt"] select')?.focus(); try{ window.scrollTo({top:0}); }catch{} },
+  // The two buttons at the top of Order Product: open one form, or close it with a second tap.
+  orderForm(d){ UI.orderForm=d.v&&UI.orderForm!==d.v?d.v:null; render(); if(UI.orderForm) $(UI.orderForm==='order'?'#rq-bin':'[data-form="receipt"] select')?.focus(); },
+  logFilter(d){ UI.logFilter=d.v; renderDyn(true); },
   scheduleReq(d){ UI.tab='backfill'; UI.bfFilter='bulk'; UI.openHaulFor=d.id; render(); },
   haulOpen(d){ UI.openHaulFor=d.id; renderDyn(true); const sel=$('[data-form="haul"] [name=truck_sel]'); if(sel){ CHANGE.haulCalc(sel); sel.focus(); } },
   haulClose(){ UI.openHaulFor=null; renderDyn(true); },
@@ -1833,13 +1826,20 @@ const ACT={
     },`“${t}” is now skipped. Future orders for it won't touch inventory.`);
   },
   unignore(d){ run(()=>A.setSetting('shopify_ignore_titles',(S.settings.shopify_ignore_titles||[]).filter(x=>x!==d.t)),`“${d.t}” will be held for review again.`).then(()=>render()); },
-  editBin(d){ UI.editBin=d.id||null; render(); },
-  editProduct(d){ UI.editProduct=d.id||null; render(); },
+  // The edit form sits at the top of Setup, far above the tables: bring it into view, or Edit looks like it did nothing.
+  editBin(d){ UI.editBin=d.id||null; render(); if(d.id) showSetupForm('bin'); },
+  editProduct(d){ UI.editProduct=d.id||null; render(); if(d.id) showSetupForm('product'); },
   resetDemo(){ A.reset(); reload({shell:true}).then(()=>toast('Demo data reset.')); },
   reload(){ location.reload(); },
   async signOut(){ await A.signOut(); location.reload(); },
   changePw(){ changePasswordScreen(); },
 };
+function showSetupForm(k){
+  const f=$(`[data-form="${k}"]`); if(!f) return; const p=f.closest('.panel')||f;
+  p.classList.add('flash');
+  try{ p.scrollIntoView({block:'start'}); }catch{}
+  try{ f.querySelector('input,select')?.focus({preventScroll:true}); }catch{}
+}
 function truckOf(fd){ const v=fd.get('truck_sel'); return v==='other'?String(fd.get('truck_other')||'').trim():String(v||'').trim(); }
 const CHANGE={
   haulTouch(el){ el.dataset.touched='1'; },
@@ -1888,7 +1888,7 @@ const CHANGE={
   orderProduct(el){ const box=el.closest('form')?.querySelector('[data-order-sizes]'); if(box) box.innerHTML=el.value?orderSizeBtns(el.value):''; },
   recvBy(el){ const f=el.closest('form'), w=f?.querySelector('[data-recv-company]'); if(!w) return; const ext=el.value==='external'; w.hidden=!ext; const i=w.querySelector('input'); i.required=ext; if(ext) i.focus(); },
   recvProduct(el){ const f=el.closest('form'), p=D.product[el.value]; if(!f||!p) return;
-    const by=f.querySelector('[name=delivered_by]'); by.value=p.hauled_by==='external'?'external':p.hauled_by==='bulk'?'bulk':'slinger'; CHANGE.recvBy(by);
+    const by=f.querySelector('[name=delivered_by]'); by.value=p.hauled_by==='external'?'external':'slinger'; CHANGE.recvBy(by);
     const c=f.querySelector('[name=company]'); if(c&&!c.value&&p.supplier) c.value=p.supplier; },
   debrisBinUnit(el){ const o=el.selectedOptions[0]; const u=el.closest('form')?.querySelector('[data-follows-bin]'); if(u&&o?.dataset.unit) u.value=o.dataset.unit; },
   debrisTruck(el){ const f=el.closest('form'); const o=f?.querySelector('[data-other-truck]'); if(!o) return; o.hidden=el.value!=='other'; const i=f.querySelector('[name=truck_other]'); i.required=el.value==='other'; if(el.value==='other') i.focus(); },
@@ -1933,9 +1933,9 @@ const FORM={
     if(!bin){ toast('That product has no bin. Add one in Setup.',true); return; }
     if(!isBulk(bin.product_id)){ toast(`${prodName(bin.product_id)} isn't hauled by Kevin, so it isn't ordered here. Record the delivery when it arrives.`,true); return; }
     const ok=await run(()=>A.insert('backfill_requests',{bin_id:bin.id,product_id:bin.product_id,qty_yd:null,goal:fd.get('goal')==='fill'?'fill':'load',method:m,status:'requested',notes:fd.get('notes').trim()||null}),
-      `${prodName(bin.product_id)} added to Kevin's list. Rank it in the priority list.`);
+      `${prodName(bin.product_id)} added to Kevin's priority list.`);
     if(inModal){ if(ok){ UI.binMode='view'; renderBinModal(); } return; }
-    f.reset();
+    if(ok){ UI.orderForm=null; render(); }
   },
   async haul(fd,f){
     const r=S.backfills.find(x=>x.id===f.dataset.req);
