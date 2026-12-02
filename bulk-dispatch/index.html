@@ -2744,7 +2744,7 @@ function reqProduct(r){
 }
 /** A "fill the bin" request: yards still wanted to bring the bin up to its fill level.
  *  Counts what is in the bin, what is booked and on its way, and anything a truck has
- *  dropped that the yard has not confirmed yet. null = the bin's level is not known. */
+ *  delivered that Retail Yard has not recorded yet. null = the bin's level is not known. */
 function fillLeft(r){
   if(!r || r.goal !== 'fill') return null;
   const st = binState(r);
@@ -5265,7 +5265,7 @@ function renderReqQueue(){
       </tr>`;
     }).join('')}</tbody></table></div>
     <div class="qhead qhead2"><b>Loads scheduled for Retail Yard</b>
-      <span class="muted small">${loads.length ? `${loads.length} load${loads.length>1?'s':''} · ${r1(loads.reduce((a,l)=>a+l.yards,0))} yd · each stays here until Retail Yard confirms the delivery`
+      <span class="muted small">${loads.length ? `${loads.length} load${loads.length>1?'s':''} · ${r1(loads.reduce((a,l)=>a+l.yards,0))} yd · each stays here until you confirm it delivered`
                                               : 'none booked'}</span></div>
     ${loads.length ? `<div class="qwrap"><table>
       <thead><tr><th>When</th><th>Truck</th><th>Product</th><th class="num">Load</th><th>Bin</th><th>Status</th><th></th></tr></thead>
@@ -5367,10 +5367,10 @@ function renderReqQueue(){
 }
 
 /**
- * Every load booked for the retail yard that the yard has not confirmed yet.
- * A load stays on this list from the moment it is booked — through the truck
- * dropping it — and only leaves when the yard confirms the delivery on its side
- * (that is what fills the bin). A load with no link to Retail Yard leaves when
+ * Every load booked for the retail yard that has not been confirmed delivered.
+ * A load stays on this list from the moment it is booked and leaves when it is
+ * confirmed delivered here and Retail Yard has recorded it (that is what fills
+ * the bin). A load with no link to Retail Yard leaves when
  * it is marked delivered here.
  */
 function yardLoadsOpen(){
@@ -5395,7 +5395,7 @@ function yardLoadsOpen(){
         truck: (t && t.name) || h.truckId || '—',
         product: p ? p.name : (r.product || 'product not set'),
         yards: r1(num(o.yards, 0)), bin: r.bin || '', fill: r.goal === 'fill',
-        label: dropped ? 'dropped off — Retail Yard to confirm' : (o.schedDate && o.schedDate < todayISO() ? 'past due — not marked delivered' : 'scheduled'),
+        label: dropped ? 'delivered — updating Retail Yard' : (o.schedDate && o.schedDate < todayISO() ? 'past due — not marked delivered' : 'scheduled'),
         chip: dropped ? 'warn' : (o.schedDate && o.schedDate < todayISO() ? 'late' : 'ok'),
         error: r.pushError || ''
       });
@@ -6145,6 +6145,7 @@ function confirmDelivered(o, backCame){
   logActivity('delivered', o, `confirmed for ${prettyDate(o.schedDate)}`);
 }
 function afterCloseout(){
+  syncRequestsFromOrders();   // a confirmed Retail Yard load is written to Retail Yard as delivered
   Store.save(); renderRequests(); renderOrders(); renderSchedule(); renderConfirm(); BackSync.kick();
 }
 /** Open slots an order could move to, from a day on. Uses the route-aware list when the order has an
@@ -11035,8 +11036,10 @@ const Tracker = {
  *   trip booked            -> haul 'scheduled'
  *   trip moved or resized  -> old haul cancelled, a new one written (Retail
  *                             Yard lets dispatch change a haul's status only)
- *   trip marked delivered  -> haul 'en_route'; the yard confirms the delivery
- *                             on its side, and that is what fills the bin
+ *   trip marked delivered  -> haul 'delivered': Kevin's confirmation here is
+ *                             what fills the bin (Retail Yard does not confirm)
+ *   delivered taken back   -> haul back to 'scheduled' (the volume comes out
+ *                             of the bin again)
  *   trip cancelled/removed -> haul 'cancelled'
  */
 const YardCaps = {
@@ -11231,14 +11234,15 @@ const YardHauls = {
     });
     return out;
   },
-  /** A haul the yard has already confirmed is theirs now; never rewrite it. */
-  _locked(r, have){ return ((r.yardSeen||{})[have.haulId]) === 'delivered'; },
+  /** A haul Retail Yard shows as delivered that was not confirmed from here (older records): never rewrite it. */
+  _locked(r, have){ return !have.sent && ((r.yardSeen||{})[have.haulId]) === 'delivered'; },
   dirty(r){
     if(r.src !== 'tracker' || !r.feed || !r.extId || !r.yardBinId || !r.yardProductId) return false;
     const w = this.want(r), have = r.yardHauls || {};
     return Object.keys(w).some(k=>!have[k]
-             || (!this._locked(r, have[k]) && (have[k].sig !== this.sig(w[k]) || (w[k].sent && !have[k].sent))))
-        || Object.keys(have).some(k=>!w[k] && !this._locked(r, have[k]));
+             || (!this._locked(r, have[k]) && (have[k].sig !== this.sig(w[k]) || !!w[k].sent !== !!have[k].sent)))
+        // a trip that is gone: its haul is cancelled, unless it was already delivered (that stays in the bin)
+        || Object.keys(have).some(k=>!w[k] && !have[k].sent && !this._locked(r, have[k]));
   },
   /** quiet=true skips requests whose last attempt just failed, so a render never hammers the server. */
   pending(quiet){
@@ -11263,6 +11267,16 @@ const YardHauls = {
     // only a haul still on its way can be cancelled; a confirmed delivery is left alone
     return this._send('PATCH', `?id=eq.${encodeURIComponent(haulId)}&status=in.(scheduled,en_route)`, {status:'cancelled'});
   },
+  /** Kevin's confirmation: this is what adds the load to the bin in Retail Yard. */
+  async _deliver(r, have){
+    await this._send('PATCH', `?id=eq.${encodeURIComponent(have.haulId)}&status=in.(scheduled,en_route)`, {status:'delivered'});
+    have.sent = true; (r.yardSeen = r.yardSeen || {})[have.haulId] = 'delivered';
+  },
+  /** Delivered taken back here: the load comes out of the bin again. */
+  async _undeliver(r, have){
+    await this._send('PATCH', `?id=eq.${encodeURIComponent(have.haulId)}&status=eq.delivered`, {status:'scheduled'});
+    have.sent = false; (r.yardSeen = r.yardSeen || {})[have.haulId] = 'scheduled';
+  },
 
   async syncOne(r){
     const w = this.want(r);
@@ -11270,7 +11284,9 @@ const YardHauls = {
     for(const k of Object.keys(r.yardHauls)){
       const have = r.yardHauls[k];
       if(this._locked(r, have)) continue;
+      if(!w[k] && have.sent) continue;              // delivered, and the trip was later removed here: it stays delivered
       if(!w[k] || have.sig !== this.sig(w[k])){
+        if(have.sent){ await this._undeliver(r, have); Store.saveLocal(); }   // a delivered load being corrected: back it out, then rewrite it
         await this._cancel(have.haulId);
         delete r.yardHauls[k]; Store.saveLocal();
       }
@@ -11287,10 +11303,8 @@ const YardHauls = {
         have = r.yardHauls[k] = {haulId: String(row.id), sig: this.sig(w[k])};
         Store.saveLocal();
       }
-      if(w[k].sent && !have.sent){
-        await this._send('PATCH', `?id=eq.${encodeURIComponent(have.haulId)}&status=eq.scheduled`, {status:'en_route'});
-        have.sent = true;
-      }
+      if(w[k].sent && !have.sent){ await this._deliver(r, have); Store.saveLocal(); }
+      else if(!w[k].sent && have.sent){ await this._undeliver(r, have); Store.saveLocal(); }
     }
   },
 
@@ -11443,9 +11457,9 @@ function renderRequests(){
   tb.innerHTML = rows.map(r=>{
     const u = reqUrgency(r), p = reqProduct(r), yd = reqYards(r);
     let st = REQ_STATUS[r.status] || {label:r.status, chip:''};
-    // the truck has dropped it; the bin only fills when the yard confirms on its side
+    // confirmed here; Retail Yard's own record catches up on the next sync
     if(r.feed && r.status==='delivered' && String(r.trackerStatus) !== 'delivered')
-      st = {label:'dropped off — Retail Yard to confirm', chip:'warn'};
+      st = {label:'delivered — updating Retail Yard', chip:'warn'};
     const o = r.orderId ? orderById(r.orderId) : null;
     return `<tr data-id="${esc(r.id)}">
       <td class="small">${num(r.rank,0)? `<span class="rankchip">#${num(r.rank)}</span>` : ''}</td>

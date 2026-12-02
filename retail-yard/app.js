@@ -652,7 +652,7 @@ const can={
   request:()=>has('inventory','admin'),
   dispatch:m=> m==='bulk' ? has('hauling','admin') : has('inventory','admin'),
   haul:()=>has('hauling','inventory','admin'),
-  confirmDelivery:()=>has('inventory','admin'),   // Jeff (and admins) confirm deliveries; that's what adds product to the bin
+  confirmDelivery:()=>has('inventory','admin'),   // undo a delivery the yard recorded itself (Slingers, outside companies). Kevin's loads are confirmed in Bulk Dispatch.
   adjust:()=>has('inventory','admin'),
   setup:()=>has('inventory','admin'),
   binCapacity:()=>has('hauling','inventory','admin'),
@@ -932,7 +932,7 @@ VIEWS.yard={
               <div class="btns"><button class="btn sm primary" data-act="quickReq" data-bin="${b.id}">${isBulk(b.product_id)?'Order product':'Record Slinger delivery'}</button></div></div>`);
           }});
         if(D.unmapped.length) items.push(`<div class="alert" style="--c:var(--warn)"><p><b>${D.unmapped.length} Shopify line${D.unmapped.length>1?'s':''}</b> are on hold. They draw from inventory once their product is linked.</p><div class="btns"><button class="btn sm" data-act="tab" data-tab="pulls">Link products</button></div></div>`);
-        const toConfirm=S.hauls.filter(h=>['scheduled','en_route'].includes(h.status)&&(h.status==='en_route'||dayDiff(h.haul_on)<=0)).length;
+        const toConfirm=0;   // Kevin confirms his own deliveries in Bulk Dispatch; nothing for the yard to confirm
         if(toConfirm) items.push(`<div class="alert" style="--c:var(--ok)"><p><b>${toConfirm} deliver${toConfirm>1?'ies':'y'}</b> due today or en route. Confirm ${toConfirm>1?'them':'it'} when the product arrives.</p><div class="btns"><button class="btn sm" data-act="tab" data-tab="backfill">Confirm deliveries</button></div></div>`);
         const slingers=S.backfills.filter(r=>r.method==='slinger'&&r.status==='requested');
         if(slingers.length) items.push(`<div class="alert" style="--c:var(--info)"><p><b>${slingers.length} slinger request${slingers.length>1?'s':''}</b> waiting for you to schedule.</p><div class="btns"><button class="btn sm" data-act="tab" data-tab="backfill">Schedule</button></div></div>`);
@@ -1334,11 +1334,11 @@ VIEWS.pulls={
    scheduled for each order, and one delivery log for Kevin's and the Slingers' deliveries. */
 const LOG_DAYS=30;
 const REQ_CHIP={requested:['Waiting on Kevin','c-warn'],scheduled:['Scheduled','c-info'],in_progress:['Partly delivered','c-info']};
-// One truck on an order: when, how much, which truck — and Confirm delivered for the yard.
+// One truck on an order: when, how much, which truck. Kevin confirms the delivery in Bulk Dispatch
+// (that adds it to the bin); the yard only sees the result here.
 function schedLine(h){
-  const done=h.status==='delivered';
-  const act=can.confirmDelivery()?(done?confirmBtn('haulUndo','Undo',`data-id="${h.id}"`,'ghost')
-    :`<button class="btn sm order" data-act="haulStatus" data-v="delivered" data-id="${h.id}">Confirm delivered</button>`):'';
+  const done=h.status==='delivered', late=!done&&dayDiff(h.haul_on)<0;
+  const act=late?'<span class="chip c-warn">Not confirmed by Kevin yet</span>':'';
   return `<div class="sched ${done?'done':''}"><span><b>${esc(fmtDate(h.haul_on))}</b> · <span class="num">${fmtYd(h.volume_yd)}</span> <span class="muted">(${fmtUnits(h.volume_yd)})</span> · Truck ${esc(h.truck_no)}${h.loads>1?' × '+h.loads+' loads':''}</span>
     ${done?'<span class="chip c-ok">Delivered</span>':h.status==='en_route'?'<span class="chip c-info">En route</span>':''}${act}</div>`;
 }
@@ -1375,7 +1375,7 @@ function deliveryLog(){
     const req=S.backfills.find(r=>r.id===h.request_id), sl=h.method==='slinger';
     rows.push({k:sl?'slinger':'kevin',day:h.delivered_at?tsDay(h.delivered_at):h.haul_on,at:h.delivered_at||h.created_at,pid:h.product_id,qty:h.volume_yd,
       who:(sl?'Slingers':'Kevin')+' · Truck '+h.truck_no+(h.loads>1?' × '+h.loads+' loads':''),
-      meta:[req?.created_by_name&&'Ordered by '+req.created_by_name,req?.notes].filter(Boolean).join(' · '),undo:['haulUndo',h.id]});
+      meta:[req?.created_by_name&&'Ordered by '+req.created_by_name,req?.notes].filter(Boolean).join(' · '),undo:sl?['haulUndo',h.id]:null});   // Kevin's loads are undone in Bulk Dispatch
   });
   (S.receipts||[]).forEach(r=>rows.push({k:r.delivered_by==='bulk'?'kevin':r.delivered_by==='slinger'?'slinger':'other',day:r.received_on,at:r.created_at,pid:r.product_id,qty:r.qty_yd,
     who:r.delivered_by==='bulk'?'Kevin · bulk truck':recvWho(r),meta:[r.notes,r.created_by_name&&'Recorded by '+r.created_by_name].filter(Boolean).join(' · '),
@@ -1402,10 +1402,10 @@ VIEWS.backfill={
         <div class="form-actions full"><button class="btn slinger">Add to bin</button></div>
       </form></div>`:''}
     <div class="sec"><div class="sec-head"><h2>Kevin's priority list</h2></div>
-      <p class="muted" style="margin:0;font-size:.85rem">${can.request()?'Kevin works from the top down; new orders start at the bottom. Once he books a truck, the Scheduled column shows when it is coming and how much.':'Open orders in the order the yard wants them hauled, with what is scheduled for each.'} Product is added to the bin when the delivery is confirmed.</p>
+      <p class="muted" style="margin:0;font-size:.85rem">${can.request()?'Kevin works from the top down; new orders start at the bottom. Once he books a truck, the Scheduled column shows when it is coming and how much.':'Open orders in the order the yard wants them hauled, with what is scheduled for each.'} Kevin confirms each delivery in Bulk Dispatch; that is when the product is added to the bin.</p>
       <div data-dyn="bPriority"></div></div>
     <div class="sec"><div class="sec-head"><h2>Delivery log</h2><div class="filters" data-dyn="bLogFilters"></div></div>
-      <p class="muted" style="margin:0;font-size:.85rem">Kevin's deliveries and Slinger deliveries over the last ${LOG_DAYS} days.</p>
+      <p class="muted" style="margin:0;font-size:.85rem">Kevin's deliveries (as he confirms them in Bulk Dispatch) and Slinger deliveries over the last ${LOG_DAYS} days.</p>
       <div class="rows" data-dyn="bLog"></div></div>
   </section>`; },
   dyn:{
@@ -1429,7 +1429,7 @@ VIEWS.backfill={
         return `<div class="row ${x.off?'dim':''}"><span class="chip ${c}">${l}</span>
           <div class="main"><span class="t">${esc(prodName(x.pid))}</span><span class="m">${esc(x.who)}${x.meta?' · '+esc(x.meta):''}</span></div>
           <span class="vol">+${fmtN(x.qty)} yd³<small>${fmtUnits(x.qty)}</small></span><span class="date">${esc(fmtDate(x.day))}</span>
-          <span class="act">${!x.off&&can.confirmDelivery()?confirmBtn(x.undo[0],'Undo',`data-id="${x.undo[1]}"`,'ghost'):''}</span></div>`; }).join('');
+          <span class="act">${!x.off&&x.undo&&can.confirmDelivery()?confirmBtn(x.undo[0],'Undo',`data-id="${x.undo[1]}"`,'ghost'):''}</span></div>`; }).join('');
     },
   },
 };
@@ -1568,7 +1568,7 @@ function header(){
   const tabs=tabsFor();
   const pullBadge=D.unmapped.length;
   const kevinBadge=S.backfills.filter(r=>r.method==='bulk'&&r.status==='requested').length;
-  const confirmBadge=S.hauls.filter(h=>['scheduled','en_route'].includes(h.status)&&(h.status==='en_route'||dayDiff(h.haul_on)<=0)).length;
+  const confirmBadge=0;   // deliveries are confirmed in Bulk Dispatch
   const badge=t=> t==='pulls'&&pullBadge&&can.pull()?`<span class="badge">${pullBadge}</span>`
     : t==='backfill'&&has('hauling')&&kevinBadge?`<span class="badge">${kevinBadge}</span>`
     : t==='backfill'&&can.confirmDelivery()&&confirmBadge?`<span class="badge" title="Deliveries to confirm">${confirmBadge}</span>`
