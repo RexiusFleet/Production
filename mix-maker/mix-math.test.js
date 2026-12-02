@@ -123,7 +123,7 @@ eq(M.eligible(g.items, 'premier', 'cust-9').map(i => i.id), ['f:2', 'f:1', 'f:6'
 const mk = (pct, extra, more) => M.manifest(Object.assign({ ingredients: peat, yards: 10, multiplier: 1, batches: 3, lines: [{ ingredient_id: 'p:b', amount: 100 - pct }, Object.assign({ ingredient_id: 'n:peat moss', name: 'Peat Moss', amount: pct }, extra || {})] }, more || {}));
 let r = mk(5).rows[1];
 eq([r.kind, r.exact, r.targetCf, r.cf, r.parts.map(q => q.perBatch + ' ' + q.name)], ['fit', true, 4.5, 4.5, ['1 Sunterra Peat Bale 3', '1 Premier Peat Bag']], 'any supplier, 4.5 cu ft a batch: one 3 cu ft bale (the cheaper one) + one 1.5 cu ft bag');
-eq([r.parts.map(q => q.total), r.cost, r.yards, r.actualPct, r.note], [[3, 3], 45, 0.5, 5, 'Any supplier: Sunterra Peat Bale 3 + Premier Peat Bag'], 'three batches: 3 bales + 3 bags, $45, still 5% of the mix');
+eq([r.parts.map(q => q.total), r.cost, r.yards, r.actualPct, r.note], [[3, 3], 45, 0.5, 5, 'Any supplier · Sunterra Peat Bale 3, Premier Peat Bag'], 'three batches: 3 bales + 3 bags, $45, still 5% of the mix');
 r = mk(5, { supplier: 'Premier' }).rows[1];
 eq([r.parts.map(q => q.name), r.cost, r.short], [['Premier Peat Bale', 'Premier Peat Bag'], 51, [{ name: 'Premier Peat Bale', need: 3, have: 2 }]], 'Premier only: Premier bale + bag, and a warning that 3 bales are needed with 2 on hand');
 r = mk(5, { supplier: 'Sunterra' }).rows[1];

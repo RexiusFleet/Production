@@ -270,7 +270,7 @@ var MixMath = (function () {
       row.actualPct = raw > 0 ? round(row.yards / raw * 100, 2) : null;
       var names = [];
       row.parts.forEach(function (p) { if (names.indexOf(p.name) === -1) names.push(p.name); });
-      row.note = (row.supplier ? row.supplier + ' only' : 'Any supplier') + (names.length ? ': ' + names.join(' + ') : '');
+      row.note = (row.supplier ? row.supplier + ' only' : 'Any supplier') + (names.length ? ' · ' + names.join(', ') : '');
       if (lbsKnown) out.lbs += lbs; else out.lbsKnown = false;
       if (costKnown) { out.cost += cost; row.cost = money(cost); } else out.complete = false;
       out.rows.push(row);
