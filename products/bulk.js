@@ -3,14 +3,16 @@
    weigh. Mix Maker reads its bulk ingredients from here: tick "In Mix Maker"
    and the product can be put in a recipe at this cost and weight.
    Only the inventory team (admins + the people picked on the Fertilizers tab)
-   sees this tab. Costs live in core.bulk_inventory, which only they and Mix
+   sees this tab. Hub admins can also add, edit and delete products here; the
+   list is the shared catalog, so a product another app or a saved mix uses
+   can be made inactive but not deleted. Costs live in core.bulk_inventory, which only they and Mix
    Maker users can read (see sql/core_007_inventory_for_mixes.sql). */
 (function () {
   'use strict';
   var R = window.RexiusCore;
   if (!R || R.problem) return;                      /* products.js already shows the problem */
   var $ = function (s, el) { return (el || document).querySelector(s); };
-  var esc = R.esc, core = R.client.schema('core'), view = $('#bulk');
+  var esc = R.esc, core = R.client.schema('core'), view = $('#bulk'), modalRoot = $('#modalRoot');
   var S = { loaded: false, me: {}, products: [], q: '', filter: '', showOff: false };
   var ORG = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Non-organic' };
   var MAX_LBS = 10000;
@@ -57,17 +59,22 @@
       '<select id="b-f" aria-label="Filter"><option value="">Everything</option><option value="mix">In Mix Maker</option>' +
       '<option value="nocost">No cost yet</option><option value="check">Cost to check</option><option value="noweight">No weight yet</option></select>' +
       '<label class="chk"><input type="checkbox" id="b-off"> Show inactive</label><span class="sp"></span>' +
-      (S.me.is_admin ? '<button class="btn" id="b-upload">Upload weights</button>' : '') + '</div>' +
+      (S.me.is_admin ? '<button class="btn" id="b-upload">Upload weights</button><button class="btn primary" id="b-add">Add product</button>' : '') + '</div>' +
       '<div class="scroll"><table><thead><tr><th>Product</th><th class="n">Cost / yd</th><th>Cost updated</th><th class="n">Lbs / yd</th>' +
-      '<th>Weight updated</th><th>Organic</th><th class="c" title="Offered as a bulk ingredient in Mix Maker">In Mix Maker</th></tr></thead>' +
+      '<th>Weight updated</th><th>Organic</th><th class="c" title="Offered as a bulk ingredient in Mix Maker">In Mix Maker</th>' + (S.me.is_admin ? '<th></th>' : '') + '</tr></thead>' +
       '<tbody id="b-rows"></tbody></table></div>' +
-      '<p class="muted" style="margin-top:10px;font-size:.84rem">Add or rename a product on Available Products. Cost is for one cubic yard.</p>';
+      '<p class="muted" style="margin-top:10px;font-size:.84rem">' + (S.me.is_admin ? 'A product added here also appears on Available Products, with no apps ticked until you tick them there.'
+        : 'An admin adds or renames products.') + ' Cost is for one cubic yard.</p>';
     $('#b-q').addEventListener('input', function (e) { S.q = e.target.value; rows(); });
     $('#b-f').addEventListener('change', function (e) { S.filter = e.target.value; rows(); });
     $('#b-off').addEventListener('change', function (e) { S.showOff = e.target.checked; rows(); });
     var up = $('#b-upload');
     if (up) up.addEventListener('click', function () { if (window.RexiusProductsIO && window.RexiusProductsIO.uploadWeights) window.RexiusProductsIO.uploadWeights(); });
     $('#b-rows').addEventListener('change', onChange);
+    if (S.me.is_admin) {
+      $('#b-add').addEventListener('click', function () { productDialog(null); });
+      $('#b-rows').addEventListener('click', function (e) { var b = e.target.closest('[data-edit]'); if (b) productDialog(byId(b.dataset.edit)); });
+    }
   }
   function visible() {
     var q = norm(S.q);
@@ -93,8 +100,9 @@
         '<td data-wu="' + esc(p.id) + '">' + weightNote(p) + '</td>' +
         '<td><select class="cell" data-org="' + esc(p.id) + '" aria-label="Organic class of ' + esc(p.name) + '"><option value="">Not classified</option>' +
         Object.keys(ORG).map(function (k) { return '<option value="' + k + '"' + (b.organic_class === k ? ' selected' : '') + '>' + esc(ORG[k]) + '</option>'; }).join('') + '</select></td>' +
-        '<td class="c"><input type="checkbox" data-mix="' + esc(p.id) + '"' + (b.in_mixes ? ' checked' : '') + ' aria-label="' + esc(p.name + ' in Mix Maker') + '"></td></tr>';
-    }).join('') : '<tr><td class="empty" colspan="7">' + (S.products.length ? 'No products match.' : 'No products yet. Add them on Available Products.') + '</td></tr>';
+        '<td class="c"><input type="checkbox" data-mix="' + esc(p.id) + '"' + (b.in_mixes ? ' checked' : '') + ' aria-label="' + esc(p.name + ' in Mix Maker') + '"></td>' +
+        (S.me.is_admin ? '<td class="n"><button class="btn sm" data-edit="' + esc(p.id) + '" aria-label="' + esc('Edit ' + p.name) + '">Edit</button></td>' : '') + '</tr>';
+    }).join('') : '<tr><td class="empty" colspan="8">' + (S.products.length ? 'No products match.' : 'No products yet. Add them on Available Products.') + '</td></tr>';
   }
   function costNote(b) {
     return b.needs_cost_check ? '<span class="tag warn" title="Carried over from the old system. Retype or confirm it.">Check</span>'
@@ -142,6 +150,105 @@
       if (t.type === 'checkbox') t.checked = !t.checked; else t.classList.add('err');
       toast(R.friendly(err));
     }
+  }
+
+  /* ================= add, edit, delete a product (admins) ================= */
+  function openModal(html) {
+    modalRoot.innerHTML = '<div class="scrim"><div class="modal" role="dialog" aria-modal="true">' + html + '</div></div>';
+    var scrim = $('.scrim', modalRoot);
+    scrim.addEventListener('mousedown', function (e) { if (e.target === scrim) closeModal(); });
+    document.addEventListener('keydown', escClose);
+    return $('.modal', modalRoot);
+  }
+  function escClose(e) { if (e.key === 'Escape') closeModal(); }
+  function closeModal() { modalRoot.innerHTML = ''; document.removeEventListener('keydown', escClose); }
+  /* The other tab shows the same list. */
+  async function everywhere(msg) {
+    await reload();
+    if (window.RexiusProductsIO && window.RexiusProductsIO.reload) window.RexiusProductsIO.reload();
+    if (msg) toast(msg);
+  }
+  /* Where a product is in use: the apps it is ticked for, and saved mixes. */
+  async function usedBy(p) {
+    var res = await Promise.all([core.from('product_apps').select('app_slug').eq('product_id', p.id), core.from('apps').select('slug,name'),
+                                 R.client.schema('mixmaker').from('mix_ingredients').select('mix_id').eq('product_id', p.id)]);
+    var names = {}; (res[1].data || []).forEach(function (a) { names[a.slug] = a.name; });
+    var mixes = {}; (res[2].data || []).forEach(function (l) { mixes[l.mix_id] = 1; });
+    return { apps: must(res[0]).map(function (x) { return names[x.app_slug] || x.app_slug; }).sort(), mixes: Object.keys(mixes).length };
+  }
+  function productDialog(p) {
+    var isNew = !p; p = p || { name: '', category: '', active: true, lbs_per_yard: null, inv: {} };
+    var b = p.inv || {}, cats = Array.from(new Set(S.products.map(function (x) { return x.category; }).filter(Boolean))).sort();
+    var m = openModal(
+      '<h2>' + (isNew ? 'Add product' : 'Edit product') + '</h2><form class="form" novalidate>' +
+      '<label class="field full"><span>Name</span><input id="bp-name" maxlength="160" value="' + esc(p.name) + '"></label>' +
+      '<label class="field full"><span>Category</span><input id="bp-cat" maxlength="60" list="bp-cats" value="' + esc(p.category || '') + '">' +
+      '<datalist id="bp-cats">' + cats.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></label>' +
+      '<label class="field"><span>Cost per yard <small>(optional)</small></span><input id="bp-cost" inputmode="decimal" placeholder="0.00" value="' + esc(costText(b.cost_per_yard)) + '"></label>' +
+      '<label class="field"><span>Lbs per yard <small>(optional)</small></span><input id="bp-wt" inputmode="decimal" value="' + esc(p.lbs_per_yard == null ? '' : Number(p.lbs_per_yard)) + '"></label>' +
+      '<label class="field full"><span>Organic</span><select id="bp-org"><option value="">Not classified</option>' +
+      Object.keys(ORG).map(function (k) { return '<option value="' + k + '"' + (b.organic_class === k ? ' selected' : '') + '>' + esc(ORG[k]) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-mix"' + (b.in_mixes ? ' checked' : '') + '> In Mix Maker <span class="muted">— offered as a bulk ingredient in a recipe</span></label>' +
+      '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-active"' + (p.active ? ' checked' : '') + '> Active <span class="muted">— untick to hide it everywhere without deleting it</span></label>' +
+      '</form><div class="hint" id="bp-hint" role="alert"></div>' +
+      '<div class="actions">' + (isNew ? '' : '<button class="btn danger" id="bp-del" type="button">Delete</button>') +
+      '<span class="sp"></span><button class="btn" id="bp-cancel" type="button">Cancel</button><button class="btn primary" id="bp-save" type="button">Save</button></div>');
+    var hint = $('#bp-hint', m);
+    $('#bp-cancel', m).addEventListener('click', closeModal);
+    if (isNew) $('#bp-name', m).focus();
+
+    $('#bp-save', m).addEventListener('click', async function () {
+      var name = $('#bp-name', m).value.trim(), costT = $('#bp-cost', m).value.trim(), wtT = $('#bp-wt', m).value.trim();
+      var cost = costT === '' ? null : num(costT), wt = wtT === '' ? null : num(wtT);
+      if (!name) { hint.textContent = 'Give the product a name.'; return; }
+      if (cost !== null && !(cost >= 0)) { hint.textContent = 'Cost has to be a dollar amount.'; return; }
+      if (wt !== null && (isNaN(wt) || wt <= 0 || wt >= MAX_LBS)) { hint.textContent = 'Lbs per yard must be between 1 and 9,999.'; return; }
+      var row = { name: name, category: $('#bp-cat', m).value.trim(), active: $('#bp-active', m).checked };
+      if (wt !== (p.lbs_per_yard == null ? null : Number(p.lbs_per_yard))) { row.lbs_per_yard = wt; row.weight_source = wt === null ? '' : 'manual'; }
+      if (!isNew && (p.aliases || []).some(function (a) { return norm(a) === norm(name); }))      /* a name is never also its own alias */
+        row.aliases = p.aliases.filter(function (a) { return norm(a) !== norm(name); });
+      this.disabled = true;
+      var r = isNew ? await core.from('products').insert(row).select('id').single() : await core.from('products').update(row).eq('id', p.id).select('id').single();
+      if (r.error) { this.disabled = false; hint.textContent = r.error.code === '23505' ? 'A product with that name already exists.' : R.friendly(r.error); return; }
+      var inv = { product_id: r.data.id, organic_class: $('#bp-org', m).value || null, in_mixes: $('#bp-mix', m).checked };
+      /* Typing a cost counts as checking it; leaving it alone keeps its "check" flag. */
+      if (cost !== (b.cost_per_yard == null ? null : Number(b.cost_per_yard))) { inv.cost_per_yard = cost; inv.needs_cost_check = false; }
+      var r2 = await core.from('bulk_inventory').upsert(inv, { onConflict: 'product_id' });
+      closeModal();
+      await everywhere(r2.error ? 'Product saved, but its cost and mix details were not: ' + R.friendly(r2.error) : isNew ? 'Product added.' : 'Saved.');
+    });
+
+    if (isNew) return;
+    $('#bp-del', m).addEventListener('click', async function () {
+      var btn = this;
+      if (btn.dataset.armed === 'off') {                 /* in use: this button now makes it inactive */
+        btn.disabled = true;
+        var r0 = await core.from('products').update({ active: false }).eq('id', p.id);
+        if (r0.error) { btn.disabled = false; hint.textContent = R.friendly(r0.error); return; }
+        closeModal(); await everywhere('Made inactive.'); return;
+      }
+      if (!btn.dataset.armed) {
+        btn.disabled = true;
+        var u;
+        try { u = await usedBy(p); } catch (err) { btn.disabled = false; hint.textContent = R.friendly(err); return; }
+        btn.disabled = false;
+        if (u.apps.length || u.mixes) {
+          var parts = [];
+          if (u.apps.length) parts.push('ticked for ' + u.apps.join(', '));
+          if (u.mixes) parts.push('in ' + u.mixes + ' saved mix' + (u.mixes === 1 ? '' : 'es'));
+          hint.textContent = 'This product is ' + parts.join(' and ') + ', so it can\'t be deleted.' + (p.active ? ' Make it inactive to hide it everywhere instead.' : ' It is already inactive.');
+          if (p.active) { btn.dataset.armed = 'off'; btn.textContent = 'Make inactive'; btn.classList.remove('danger'); } else btn.hidden = true;
+          return;
+        }
+        btn.dataset.armed = '1'; btn.textContent = 'Confirm delete';
+        hint.textContent = 'No app or mix uses this product. Deleting removes it, its cost and its weight history for good.';
+        return;
+      }
+      btn.disabled = true;
+      var r = await core.from('products').delete().eq('id', p.id);
+      if (r.error) { btn.disabled = false; hint.textContent = r.error.code === '23503' ? 'A saved mix uses this product, so it can\'t be deleted. Make it inactive instead.' : R.friendly(r.error); return; }
+      closeModal(); await everywhere('Deleted.');
+    });
   }
 
   window.RexiusBulk = { show: show, reload: reload };

@@ -515,7 +515,8 @@
   }
 
   /* The Fertilizer tab reads count spreadsheets with the same readers. */
-  window.RexiusProductsIO = { readXlsx: readXlsx, parseDelimited: parseDelimited, uploadWeights: uploadDialog };
+  window.RexiusProductsIO = { readXlsx: readXlsx, parseDelimited: parseDelimited, uploadWeights: uploadDialog,
+                             reload: function () { return load().then(rows).catch(function () {}); } };
 
   boot().catch(failScreen);
 })();
