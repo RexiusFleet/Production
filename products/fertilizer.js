@@ -8,7 +8,7 @@
   if (!R || R.problem) return;                      /* products.js already shows the problem */
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core');
-  var view = $('#fert'), histView = $('#ferthist'), bulkView = $('#bulk'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
+  var view = $('#fert'), histView = $('#ferthist'), bulkView = $('#bulk'), supView = $('#suppliers'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
   var team = null;   /* the inventory team (admins + picked people) sees Bulk Inventory and Fertilizers */
   var H = { counts: [], cells: {}, items: [], q: '', grp: '', showOff: false, seq: 0 };
   var S = { loaded: false, me: {}, can: false, items: [], q: '', grp: '', showOff: false, counting: false };
@@ -65,10 +65,10 @@
   /* ================= tabs ================= */
   function showTab() {
     var h = location.hash;
-    var which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : h === '#bulk' ? 'bulk' : 'cat';
-    if (which !== 'cat' && !team) { which = 'cat'; if (h) history.replaceState(null, '', '#products'); }
+    var which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : h === '#bulk' ? 'bulk' : h === '#suppliers' ? 'sup' : 'cat';
+    if (which !== 'cat' && which !== 'sup' && !team) { which = 'cat'; if (h) history.replaceState(null, '', '#products'); }
     var cur = which === 'cat' ? '#products' : which === 'hist' ? '#fertilizer' : h;
-    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist'; bulkView.hidden = which !== 'bulk';
+    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist'; bulkView.hidden = which !== 'bulk'; supView.hidden = which !== 'sup';
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
       if (a.hasAttribute('data-team')) a.hidden = !team;
       if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page');
@@ -77,6 +77,7 @@
     if (which === 'fert' && !S.loaded) start();
     if (which === 'hist') historyTab();             /* re-read each visit so a count just saved shows up */
     if (which === 'bulk' && window.RexiusBulk) window.RexiusBulk.show();
+    if (which === 'sup' && window.RexiusSuppliers) window.RexiusSuppliers.show();
   }
   R.session().then(async function (s) {
     if (!s) return;                                  /* products.js sends them to the hub to sign in */
@@ -102,7 +103,7 @@
       listView();
     } catch (err) { S.loaded = false; failScreen(err); }
   }
-  var MORE = 'id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner';
+  var MORE = 'id,basis,package,yards_per_package,package_cf,min_lbs,supplier,supplier_id,lbs_per_yard,mix_name,organic_class,owner';
   /* Cubic feet in one package: entered in cu ft; rows from before that only have yards. */
   function cfOf(i) { return i.package_cf != null ? Number(i.package_cf) : i.yards_per_package != null ? Math.round(Number(i.yards_per_package) * 2700) / 100 : null; }
   var DOSE = { weight: 'Additive, dosed by the pound', per_yard: 'Additive, applied per finished yard', volume: 'Packaged bulk material (perlite, peat)' };
@@ -111,8 +112,10 @@
   async function fetchItems() {
     var res = await Promise.all([core.rpc('fert_inventory'), core.from('fert_items').select(MORE),
                                  core.from('fert_costs').select('*'), core.from('fert_reserved').select('*'),
-                                 R.client.schema('mixmaker').from('customers').select('id,name,active').order('name')]);
+                                 R.client.schema('mixmaker').from('customers').select('id,name,active').order('name'),
+                                 core.from('suppliers').select('id,name').eq('active', true).order('name')]);
     var items = must(res[0]) || [], more = {}, cost = {}, held = {};
+    S.suppliers = res[5].error ? [] : res[5].data;        /* the Suppliers tab's list; empty until core_010 is run */
     must(res[1]).forEach(function (m) { more[m.id] = m; });
     must(res[2]).forEach(function (c) { cost[c.item_id] = c; });
     must(res[3]).forEach(function (r) { (held[r.item_id] = held[r.item_id] || []).push(r.customer_id); });
@@ -124,6 +127,11 @@
       i.reserved = held[i.id] || [];
     });
     return items;
+  }
+  /* The Suppliers-tab profile a typed supplier name belongs to, if any. */
+  function supplierIdFor(name) {
+    var k = norm(name), hit = k ? (S.suppliers || []).find(function (x) { return norm(x.name) === k; }) : null;
+    return hit ? hit.id : null;
   }
   function custName(id) { var c = (S.customers || []).find(function (x) { return x.id === id; }); return c ? c.name : ''; }
   function money(v, places) { return '$' + Number(v).toFixed(places || 2).replace(/(\.\d\d)0+$/, '$1'); }
@@ -274,7 +282,7 @@
     $('#s-n').textContent = n ? n + ' item' + (n === 1 ? '' : 's') + ' changed' : 'No changes yet';
     $('#s-save').disabled = !n;
     $('#s-done').textContent = 'Done'; delete $('#s-done').dataset.armed;      /* anything changing un-arms the discard */
-    var sups = {}; S.items.forEach(function (x) { if ((x.supplier || '').trim()) sups[x.supplier.trim()] = 1; });
+    var sups = {}; (S.suppliers || []).forEach(function (x) { sups[x.name] = 1; }); S.items.forEach(function (x) { if ((x.supplier || '').trim()) sups[x.supplier.trim()] = 1; });
     Object.keys(D).forEach(function (k) { if (D[k].supplier.trim()) sups[D[k].supplier.trim()] = 1; });
     $('#s-sups').innerHTML = Object.keys(sups).sort().map(function (x) { return '<option value="' + esc(x) + '">'; }).join('');
   }
@@ -374,7 +382,7 @@
         var id = ids[k], i = byId(id); v = D[id]; q = num(v.minQty);
         var basis = { cf: 'volume', lb: 'weight', yd: 'per_yard' }[v.minUnit] || null, vol = basis === 'volume', paid = v.owner !== 'customer';
         var r = await core.from('fert_items').update({
-          name: v.name.trim(), supplier: v.supplier.trim(), unit: v.unit.trim(), owner: v.owner, basis: basis,
+          name: v.name.trim(), supplier: v.supplier.trim(), supplier_id: supplierIdFor(v.supplier), unit: v.unit.trim(), owner: v.owner, basis: basis,
           package: vol ? packWord(v.unit) : null, package_cf: vol ? q : null, yards_per_package: vol ? Math.round(q / 27 * 10000) / 10000 : null,
           min_lbs: basis === 'weight' && v.minQty.trim() !== '' ? q : null,
           mix_name: basis ? v.mix_name.trim() : '', organic_class: basis ? v.org || null : null }).eq('id', id);
@@ -693,9 +701,9 @@
         '<datalist id="i-grps">' + opts(groupsOf(S.items.concat({ grp: LAST })).filter(Boolean)) + '</datalist></label>' +
         '<label class="field"><span>Counted in <small>(optional)</small></span><input id="i-unit" maxlength="20" list="i-units" placeholder="bags, totes, lbs…" value="' + esc(i.unit) + '">' +
         '<datalist id="i-units">' + opts(UNITS) + '</datalist></label>' +
-        '<label class="field full"><span>Supplier <small>(optional) — a mix can ask for one supplier\'s product, or take any</small></span>' +
+        '<label class="field full"><span>Supplier <small>(optional) — a mix can ask for one supplier\'s product, or take any. A name from the Suppliers tab links the item to that profile.</small></span>' +
         '<input id="i-sup" maxlength="80" list="i-sups" value="' + esc(i.supplier || '') + '"><datalist id="i-sups">' +
-        opts(Array.from(new Set(S.items.map(function (x) { return (x.supplier || '').trim(); }).filter(Boolean))).sort()) + '</datalist></label>' +
+        opts(Array.from(new Set((S.suppliers || []).map(function (x) { return x.name; }).concat(S.items.map(function (x) { return (x.supplier || '').trim(); })).filter(Boolean))).sort()) + '</datalist></label>' +
         '<label class="field full"><span>Notes</span><textarea id="i-notes" rows="2" maxlength="500">' + esc(i.notes) + '</textarea></label>' +
         '<label class="field"><span>Whose stock</span>' + sel('i-owner', { rexius: 'Rexius bought it', customer: 'Supplied by a customer' }, i.owner || 'rexius') +
         '<small id="i-ownerNote"></small></label>' +
@@ -786,7 +794,7 @@
       var row = { name: name, grp: $('#i-grp', m).value.trim(), unit: $('#i-unit', m).value.trim(),
                   notes: $('#i-notes', m).value.trim(), active: $('#i-active', m).checked, owner: own, basis: basis,
                   package: vol ? $('#i-pack', m).value : null, yards_per_package: yp, package_cf: vol ? cf : null,
-                  supplier: $('#i-sup', m).value.trim(), lbs_per_yard: lbs,
+                  supplier: $('#i-sup', m).value.trim(), supplier_id: supplierIdFor($('#i-sup', m).value), lbs_per_yard: lbs,
                   organic_class: basis ? $('#i-org', m).value || null : null, mix_name: basis ? $('#i-mixname', m).value.trim() : '' };
       this.disabled = true;
       var r = isNew ? await core.from('fert_items').insert(row).select('id').single() : await core.from('fert_items').update(row).eq('id', i.id).select('id').single();

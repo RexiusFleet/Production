@@ -12,7 +12,7 @@
     return;
   }
   var core = R.client.schema('core');
-  var S = { me: {}, apps: [], products: [], pa: new Set(), q: '', app: '', showOff: false, blower: null, blowerNote: '' };
+  var S = { me: {}, apps: [], products: [], pa: new Set(), q: '', app: '', showOff: false, blower: null, blowerNote: '', sup: {} };
   var MAX_LBS = 10000;
 
   /* Same rule as core.norm_name() in the database. */
@@ -84,6 +84,14 @@
     });
     return out;
   }
+  /* The suppliers we buy a product from, primary first; each opens its profile on the Suppliers tab. */
+  function supplierCell(p) {
+    var list = S.sup[p.id] || [];
+    if (!list.length) return '<span class="muted">—</span>';
+    return list.map(function (x) {
+      return '<a class="link" href="#suppliers" data-sup="' + esc(x.id) + '"' + (x.primary ? ' title="Primary supplier"' : ' style="color:var(--muted)"') + '>' + esc(x.name) + '</a>';
+    }).join('<span class="muted">, </span>');
+  }
   function money(v) { return v == null || isNaN(Number(v)) ? '' : '$' + Number(v).toFixed(2); }
   function blowerCell(p) {
     var hits = blowerFor(p);
@@ -101,8 +109,19 @@
     var res = await Promise.all([
       core.from('apps').select('*').order('sort'),
       core.from('products').select('*').order('name'),
-      core.from('product_apps').select('product_id,app_slug')
+      core.from('product_apps').select('product_id,app_slug'),
+      core.from('product_suppliers').select('product_id,supplier_id,is_primary'),
+      core.from('suppliers').select('id,name,active')
     ]);
+    /* Suppliers come with sql/core_010_suppliers.sql; until then the column just stays empty. */
+    var supName = {}, sup = {};
+    (res[4].data || []).forEach(function (x) { if (x.active) supName[x.id] = x.name; });
+    (res[3].data || []).forEach(function (l) {
+      if (!supName[l.supplier_id]) return;
+      (sup[l.product_id] = sup[l.product_id] || []).push({ id: l.supplier_id, name: supName[l.supplier_id], primary: l.is_primary });
+    });
+    Object.keys(sup).forEach(function (k) { sup[k].sort(function (a, b) { return (b.primary - a.primary) || a.name.localeCompare(b.name); }); });
+    S.sup = sup;
     /* uses_catalog is added by sql/core_003_catalog_apps.sql; until then every app shows. */
     S.apps = must(res[0]).filter(function (a) { return a.active && a.slug !== 'products' && a.uses_catalog !== false; });
     S.products = must(res[1]);
@@ -122,14 +141,14 @@
       '<div class="head"><h1>Available Products</h1><span class="count" id="count"></span>' +
       (admin ? '' : '<span class="tag">View only</span>') + '</div>' +
       '<div class="tools">' +
-      '<input type="search" id="q" placeholder="Search name, code or category" aria-label="Search products">' +
+      '<input type="search" id="q" placeholder="Search name, code, category or supplier" aria-label="Search products">' +
       '<select id="fapp" aria-label="Filter by app"><option value="">All apps</option>' +
       S.apps.map(function (a) { return '<option value="' + esc(a.slug) + '">In ' + esc(a.name) + '</option>'; }).join('') +
       '<option value="-none">Not in any app</option></select>' +
       '<label class="chk"><input type="checkbox" id="off"> Show inactive</label><span class="sp"></span>' +
       (admin ? '<button class="btn primary" id="add">Add product</button>' : '') +
       '</div>' +
-      '<div class="scroll"><table><thead><tr><th>Product</th><th>Category</th>' +
+      '<div class="scroll"><table><thead><tr><th>Product</th><th>Category</th><th title="Who we buy it from. Set on the Suppliers tab.">Supplier</th>' +
       (S.blower ? '<th title="Read from the Blower Scheduler. Cost per yard, then each truck\'s load in yards, dry/wet.">Blower cost · loads dry/wet</th>' : '') +
       S.apps.map(function (a) { return '<th class="c">' + esc(a.name) + '</th>'; }).join('') +
       (admin ? '<th></th>' : '') + '</tr></thead><tbody id="rows"></tbody></table></div>' +
@@ -139,6 +158,10 @@
     $('#q').addEventListener('input', function (e) { S.q = e.target.value; rows(); });
     $('#fapp').addEventListener('change', function (e) { S.app = e.target.value; rows(); });
     $('#off').addEventListener('change', function (e) { S.showOff = e.target.checked; rows(); });
+    $('#rows').addEventListener('click', function (e) {
+      var a = e.target.closest('[data-sup]');
+      if (a && window.RexiusSuppliers) { setTimeout(function () { window.RexiusSuppliers.open(a.dataset.sup); }, 0); }
+    });
     if (admin) {
       $('#add').addEventListener('click', function () { editDialog(null); });
       $('#rows').addEventListener('change', onRowChange);
@@ -159,11 +182,11 @@
       else if (S.app === '-est') { if (p.weight_source !== 'estimate') return false; }
       else if (S.app && !S.pa.has(p.id + '|' + S.app)) return false;
       if (!q) return true;
-      return norm([p.name, p.erp_code, p.category].concat(p.aliases || []).join(' ')).indexOf(q) !== -1;
+      return norm([p.name, p.erp_code, p.category].concat(p.aliases || [], (S.sup[p.id] || []).map(function (x) { return x.name; })).join(' ')).indexOf(q) !== -1;
     });
   }
   function rows() {
-    var admin = !!S.me.is_admin, list = visible(), cols = 2 + S.apps.length + (admin ? 1 : 0) + (S.blower ? 1 : 0);
+    var admin = !!S.me.is_admin, list = visible(), cols = 3 + S.apps.length + (admin ? 1 : 0) + (S.blower ? 1 : 0);
     blowerNote();
     $('#count').textContent = list.length + ' of ' + S.products.length;
     $('#rows').innerHTML = list.length ? list.map(function (p) {
@@ -173,6 +196,7 @@
           (p.erp_code ? 'ERP ' + esc(p.erp_code) : '') + (p.erp_code && p.aliases.length ? ' · ' : '') +
           (p.aliases.length ? 'also: ' + esc(p.aliases.join(', ')) : '') + '</span>' : '') + '</td>' +
         '<td>' + esc(p.category) + '</td>' +
+        '<td>' + supplierCell(p) + '</td>' +
         (S.blower ? '<td>' + blowerCell(p) + '</td>' : '') +
         S.apps.map(function (a) {
           return '<td class="c"><input type="checkbox" data-pid="' + esc(p.id) + '" data-app="' + esc(a.slug) + '"' +
