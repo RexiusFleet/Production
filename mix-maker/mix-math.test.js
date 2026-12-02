@@ -81,6 +81,7 @@ eq([v.bag.suggested, v.bag.count, v.bag.weight, v.bag.pallets, v.bag.palletWeigh
 eq([v.tote.suggested, v.tote.count, v.tote.weight, v.tote.margin], [65, 20, 2000, 25], '2 yd totes: $65, 20 totes, 2,000 lb');
 v = M.vessels({ yards: 40, costPerYard: 18.75, suggestedPerYard: 32.5, passThrough: 300, bagCubicFeet: 1.5, priceBag: 2.5, priceYard: 35 });
 eq([v.bag.final, v.bag.margin, v.bag.suggested, v.tote.margin, v.yard.margin, v.bag.weight], [2.5, 50, 1.81, 25, 31.8, null], 'each price set on its own: bag 50%, tote still 25%, yard 31.8%; suggested kept; no weight -> blank');
+eq([v.yard.total, v.bag.total, v.tote.total], [1400, 1800, 1300], 'totals: 40 yd x $35; 720 bags x $2.50; 20 totes x $65 suggested');
 eq(M.vessels({ yards: 41, costPerYard: 1, suggestedPerYard: 2, bagCubicFeet: 2 }).bag.count, 554, 'bag count rounds up: 41 yd in 2 cu ft bags = 553.5 -> 554');
 // --- organic suggestion
 eq(M.organicSuggestion(['certified', 'certified']).suggest, 'certified', 'all certified -> certified');

@@ -106,7 +106,11 @@ small.badtext,.field small.badtext{color:var(--bad)}
 .proc.child{padding-left:26px}
 .chk.sub{display:flex;margin-top:3px;font-size:.78rem;font-weight:400}
 .chk.sub input{width:14px;height:14px}
-.otherrow{display:grid;grid-template-columns:1fr 110px auto;gap:6px;margin-bottom:6px}
+.otherrow,.otherhead{display:grid;grid-template-columns:minmax(0,1fr) 64px 96px 84px auto;gap:6px;margin-bottom:6px;align-items:center}
+.otherhead{font-size:.68rem;font-weight:500;font-family:var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:2px 0 4px}
+.otherhead span:nth-child(n+2),.otot{text-align:right}
+.otherhead span:last-child{width:64px}
+.otot{font-weight:400}
 .otherrow input{padding:6px 8px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);min-width:0;font-weight:400}
 .otherrow .numin{width:auto}
 .pricebox{background:var(--sunken);border-radius:var(--r);padding:16px;display:grid;gap:14px;align-content:start}
@@ -137,6 +141,18 @@ fieldset.choices small{color:var(--muted)}
 .vrow{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:.9rem}
 .vrow .k{color:var(--muted)}
 .vrow .numin{width:110px}
+.vsize{display:flex;align-items:center;gap:8px;font-size:.82rem;color:var(--muted);min-height:32px}
+.vsize select{padding:4px 8px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);color:var(--ink)}
+.vtotal{border-top:1px solid var(--line);padding-top:8px;font-weight:600}
+.vtotal .v{font-size:1.1rem}
+.vsub{text-align:right;margin-top:-6px}
+/* each section's heading has its own colour, so the page reads as separate blocks */
+[data-sec]{--sc:var(--accent)}
+[data-sec=size]{--sc:#2F6690} [data-sec=bulk]{--sc:#2D6A43} [data-sec=adds]{--sc:#6B7A1F}
+[data-sec=prod]{--sc:#9A5B13} [data-sec=price]{--sc:#7B3F72} [data-sec=pack]{--sc:#4A5568}
+[data-sec] > .sect h2{background:var(--sc);color:#fff;padding:3px 12px 2px;border-radius:4px}
+.panel[data-sec]{border-top:3px solid var(--sc)}
+.recipe{border-top:3px solid #2D6A43}
 .sheetmeta{display:flex;flex-wrap:wrap;gap:4px 20px;margin:-6px 0 2px;font-size:.92rem}
 .sheet td.strong{font-weight:600}
 .sheet .bx{width:38px;padding-inline:4px;text-align:center}
@@ -201,7 +217,7 @@ fieldset.choices small{color:var(--muted)}
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="mix-math.js?v=3"></script>
-<script src="mix-maker.js?v=7"></script>
+<script src="mix-math.js?v=4"></script>
+<script src="mix-maker.js?v=8"></script>
 </body>
 </html>

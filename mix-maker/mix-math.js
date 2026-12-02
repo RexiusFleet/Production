@@ -197,6 +197,8 @@ var MixMath = (function () {
       var r = { kind: kind, volume: vol, suggested: sug, final: fin, price: charge, cost: cost == null ? null : money(cost),
                 margin: net != null && cost != null && net > 0 ? round((net - cost) / net * 100, 1) : null,
                 weight: w == null ? null : Math.round(w), count: kind === 'yard' ? null : Y > 0 ? Math.ceil(Y / vol - 1e-6) : 0 };
+      /* What the whole mix brings in sold this way: yards, or whole bags or totes, at the price charged. */
+      r.total = charge == null || !(Y > 0) ? null : money(charge * (kind === 'yard' ? Y : r.count));
       if (kind === 'bag') {
         r.perPallet = perPallet; r.pallets = r.count ? Math.ceil(r.count / perPallet - EPS) : 0;
         r.palletWeight = w == null ? null : Math.round(w * perPallet);

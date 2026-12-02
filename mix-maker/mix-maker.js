@@ -24,7 +24,7 @@
                        non_organic: 'Keep out of the organic area.' };
   var ORGANIC_RANK = { non_organic: 0, organic_inputs: 1, certified: 2 };
   var ICLASS = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Non-organic' };
-  var BAG_SIZES = [1.25, 1.5, 1.75, 2, 2.25, 2.5], TOTE_YARDS = 2, PALLET_SIZES = [40, 50, 60, 70, 80];
+  var BAG_SIZES = [1.25, 1.5, 1.75, 2, 2.25, 2.5], TOTE_SIZES = [1, 1.5, 2, 2.5, 3];
   var STATUS = { draft: 'Draft', finalized: 'Finalized', complete: 'Complete', cancelled: 'Cancelled' };
   var norm = M.norm;
 
@@ -63,6 +63,11 @@
   function mixById(id) { return S.mixes.find(function (m) { return m.id === id; }); }
   function linesOf(mixId) { return S.lines.filter(function (l) { return l.mix_id === mixId; }); }
   function activeOptions() { return S.options.filter(function (o) { return o.active; }); }
+  /* How many bags of a size fit on a pallet is set once, on the Settings tab. */
+  function perPalletFor(bag) {
+    var m = S.settings.pallet_bags || {}, v = Number(m[String(bag)]);
+    return v > 0 ? v : 60;
+  }
   function marginOf(v) { var t = num(v); return isFinite(t) ? t : Number(S.settings.default_margin) || 0; }
   /* Typing yards instead of percents rarely lands on exactly 100.000, so allow a hundredth. */
   function addsUp(pct) { return Math.abs(100 - pct) <= 0.01; }
@@ -104,8 +109,8 @@
     var known = w.man.lbsKnown && w.man.finishedYards > 0 && w.man.rows.length;
     return M.vessels({ yards: w.man.finishedYards, costPerYard: w.man.complete ? w.price.costPerYard : null,
                        suggestedPerYard: w.man.complete ? w.price.suggestedPerYard : null, passThrough: w.price.passThrough,
-                       lbsPerYard: known ? w.man.lbs / w.man.finishedYards : null, bagCubicFeet: sizes.bag, toteYards: TOTE_YARDS,
-                       bagsPerPallet: sizes.perPallet, priceYard: prices.yard, priceBag: prices.bag, priceTote: prices.tote });
+                       lbsPerYard: known ? w.man.lbs / w.man.finishedYards : null, bagCubicFeet: sizes.bag, toteYards: sizes.tote,
+                       bagsPerPallet: perPalletFor(sizes.bag), priceYard: prices.yard, priceBag: prices.bag, priceTote: prices.tote });
   }
 
   /* Everything worked out for one recipe at one size. `batches` blank = suggested. */
@@ -312,13 +317,13 @@
       processing: mix ? (mix.processing || []).slice() : [],
       margin: mix && mix.target_margin != null ? qty(mix.target_margin) : '',
       freight: mix && Number(mix.freight) ? qty(mix.freight) : '',
-      other: mix ? (mix.other_charges || []).map(function (c) { return { label: c.label || '', amount: String(c.amount == null ? '' : c.amount) }; }) : [],
+      other: mix ? otherIn(mix.other_charges) : [],
       price: mix && mix.price_per_yard != null ? String(mix.price_per_yard) : '',
       priceBag: mix && mix.price_per_bag != null ? String(mix.price_per_bag) : '',
       priceTote: mix && mix.price_per_tote != null ? String(mix.price_per_tote) : '',
       organic: mix && mix.organic_status ? mix.organic_status : '',
       bagSize: mix && Number(mix.bag_size_cf) ? Number(mix.bag_size_cf) : 1.5,
-      perPallet: mix && Number(mix.bags_per_pallet) ? Number(mix.bags_per_pallet) : 60,
+      toteSize: mix && Number(mix.tote_size_yd) ? Number(mix.tote_size_yd) : 2,
       notes: mix ? mix.notes : '',
       lines: src.map(function (l) { return { ingredient_id: l.ingredient_id, amount: String(Number(l.amount)), use_large: l.use_large !== false }; })
     };
@@ -329,9 +334,18 @@
     return E.lines.filter(function (l) { return num(l.amount) > 0; })
       .map(function (l) { return { ingredient_id: l.ingredient_id, amount: num(l.amount), use_large: l.use_large }; });
   }
+  /* An addition is a quantity at a price. Ones saved before that were a single amount: one at that price. */
+  function otherIn(list) {
+    return (list || []).map(function (c) {
+      var price = c.price != null ? c.price : c.amount;
+      return { label: c.label || '', qty: String(c.qty != null ? c.qty : 1), price: price == null ? '' : String(price) };
+    });
+  }
   function cleanOther(list) {
-    return list.filter(function (c) { return (c.label || '').trim() || num(c.amount) > 0; })
-      .map(function (c) { return { label: (c.label || '').trim(), amount: num(c.amount) > 0 ? num(c.amount) : 0 }; });
+    return list.filter(function (c) { return (c.label || '').trim() || num(c.price) > 0; }).map(function (c) {
+      var q = num(c.qty) > 0 ? num(c.qty) : c.qty.trim() === '' ? 1 : 0, pr = num(c.price) > 0 ? num(c.price) : 0;
+      return { label: (c.label || '').trim(), qty: q, price: pr, amount: M.money(q * pr) };
+    });
   }
   function editorRecipe() {
     return { multiplier: num(E.multiplier) > 0 ? num(E.multiplier) : 1, processing: E.processing, margin: marginOf(E.margin),
@@ -367,8 +381,11 @@
   }
   function otherRowsHtml(list) {
     return list.map(function (c, k) {
+      var line = num(c.price) > 0 ? money((num(c.qty) > 0 ? num(c.qty) : c.qty.trim() === '' ? 1 : 0) * num(c.price)) : '—';
       return '<div class="otherrow"><input data-ol="' + k + '" value="' + esc(c.label) + '" placeholder="What it is" aria-label="Addition description" autocomplete="off">' +
-        '<input class="numin" data-oa="' + k + '" value="' + esc(c.amount) + '" inputmode="decimal" placeholder="0.00" aria-label="Addition amount">' +
+        '<input class="numin" data-oq="' + k + '" value="' + esc(c.qty) + '" inputmode="decimal" placeholder="Qty" aria-label="Addition quantity">' +
+        '<input class="numin" data-op="' + k + '" value="' + esc(c.price) + '" inputmode="decimal" placeholder="Price each" aria-label="Addition price each">' +
+        '<span class="mono otot" data-ot="' + k + '">' + esc(line) + '</span>' +
         '<button type="button" class="btn sm" data-orm="' + k + '" aria-label="Remove addition">Remove</button></div>';
     }).join('');
   }
@@ -379,7 +396,12 @@
     box.addEventListener('input', function (e) {
       var t = e.target;
       if (t.dataset.ol != null) state.other[+t.dataset.ol].label = t.value;
-      else if (t.dataset.oa != null) state.other[+t.dataset.oa].amount = t.value;
+      else if (t.dataset.oq != null || t.dataset.op != null) {
+        var k = t.dataset.oq != null ? +t.dataset.oq : +t.dataset.op, c = state.other[k];
+        if (t.dataset.oq != null) c.qty = t.value; else c.price = t.value;
+        var q = num(c.qty) > 0 ? num(c.qty) : c.qty.trim() === '' ? 1 : 0;
+        $('[data-ot="' + k + '"]', box).textContent = num(c.price) > 0 ? money(q * num(c.price)) : '—';
+      }
       else if (t.dataset.freight != null) state.freight = t.value;
       else return;
       changed();
@@ -387,22 +409,29 @@
     box.addEventListener('click', function (e) {
       var rm = e.target.closest('[data-orm]'), add = e.target.closest('[data-oadd]');
       if (rm) { state.other.splice(+rm.dataset.orm, 1); draw(); changed(); }
-      if (add) { state.other.push({ label: '', amount: '' }); draw(); var all = box.querySelectorAll('[data-ol]'); all[all.length - 1].focus(); }
+      if (add) { state.other.push({ label: '', qty: '1', price: '' }); draw(); var all = box.querySelectorAll('[data-ol]'); all[all.length - 1].focus(); }
     });
   }
   function passHtml(freight) {
     return '<label class="field">Freight<input data-freight inputmode="decimal" placeholder="0.00" autocomplete="off" value="' + esc(freight) + '">' +
       '<small>Passed through with no margin.</small></label>' +
-      '<div class="field">Other additions<div data-other></div><div><button type="button" class="btn sm" data-oadd>Add an addition</button></div></div>';
+      '<div class="field">Other additions<div class="otherhead"><span>What it is</span><span>Qty</span><span>Price each</span><span>Total</span><span></span></div><div data-other></div><div><button type="button" class="btn sm" data-oadd>Add an addition</button></div></div>';
   }
 
   function renderEditor() {
-    function vcol(key, title, id) {
-      return '<div class="vessel"><h3>' + title + '</h3><span class="sub" id="v-' + key + '-size"></span>' +
-        '<div class="vrow"><span class="k">Suggested</span><span class="v mono" id="v-' + key + '-sug"></span></div>' +
+    function pick(id, list, unit) {
+      return '<label class="vsize">Size <select id="' + id + '">' + list.map(function (b) { return '<option value="' + b + '">' + b + ' ' + unit + '</option>'; }).join('') + '</select></label>';
+    }
+    function vrow(k, id, sub) {
+      return '<div class="vrow"><span class="k">' + k + '</span><span class="v mono" id="' + id + '"></span></div>' + (sub ? '<span class="sub vsub" id="' + sub + '"></span>' : '');
+    }
+    function vcol(key, title, id, size, weights) {
+      return '<div class="vessel"><h3>' + title + '</h3>' + size +
+        vrow('Suggested', 'v-' + key + '-sug') +
         '<label class="vrow"><span class="k">Final price</span><input class="numin" id="' + id + '" inputmode="decimal" autocomplete="off"></label>' +
-        '<div class="vrow"><span class="k">Margin</span><span class="v mono" id="v-' + key + '-margin"></span></div>' +
-        '<div class="vrow"><span class="k">Weight</span><span class="v mono" id="v-' + key + '-weight"></span></div></div>';
+        vrow('Margin', 'v-' + key + '-margin') +
+        '<div class="vrow vtotal"><span class="k">Total</span><span class="v mono" id="v-' + key + '-total"></span></div><span class="sub vsub" id="v-' + key + '-count"></span>' +
+        weights + '</div>';
     }
     app.innerHTML =
       '<div class="editor">' +
@@ -419,12 +448,12 @@
       '<option value="active">Active — ready to quote and order</option><option value="archived">Archived</option></select></label>' +
       '</div></div>' +
 
-      '<div class="panel"><div class="sect"><h2>Mix size</h2><span class="muted">The mix is priced and split into packages at this size. Each order can use its own.</span></div>' +
+      '<div class="panel" data-sec="size"><div class="sect"><h2>Mix size</h2><span class="muted">The mix is priced and split into packages at this size. Each order can use its own.</span></div>' +
       '<div class="grid2"><label class="field">Finished yards<input id="yards" inputmode="decimal" autocomplete="off" placeholder="e.g. 40"></label>' +
       '<div class="field">At this size<div class="readout" id="sizeOut"></div><small id="sizeNote"></small></div></div></div>' +
 
       /* Bulk materials and additives: two parts of one recipe, in one frame. */
-      '<div class="panel recipe"><div class="part"><div class="sect"><h2>Bulk materials</h2>' +
+      '<div class="panel recipe"><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
       '<span class="muted">Type a percent, the total yards, or the yards per batch. The other two follow.</span>' +
       '<span class="sp"></span><span class="mono" id="pctTotal"></span></div>' +
       '<label class="inline">Mix multiplier <input class="numin" id="mult" inputmode="decimal" autocomplete="off">' +
@@ -436,7 +465,7 @@
       '<div class="addrow"><select id="addBulk" aria-label="Add a bulk material"></select></div>' +
       '<small class="from">Bulk materials come from <a href="../products/#bulk">Bulk Inventory</a> and packaged ones from <a href="../products/#fertilizer">Fertilizers</a>, in the Products tool.</small></div>' +
 
-      '<div class="part"><div class="sect"><h2>Additives</h2>' +
+      '<div class="part" data-sec="adds"><div class="sect"><h2>Additives</h2>' +
       '<span class="muted">Dosed to finished yards, so the multiplier never touches them. Type any one of the three.</span></div>' +
       '<div class="scroll"><table><thead><tr><th>Ingredient</th><th class="n">Lbs per yd</th><th class="n">Total, lb</th>' +
       '<th class="n">Per batch, lb</th><th class="n">Cost</th><th></th></tr></thead><tbody id="addBody"></tbody>' +
@@ -446,21 +475,22 @@
       '<small class="from">Additives come from <a href="../products/#fertilizer">Fertilizers</a> in the Products tool.</small></div>' +
       '<div class="recipefoot"><span>All ingredients</span><span class="mono" id="rCost"></span></div></div>' +
 
-      '<div class="panel"><div class="sect"><h2>Production</h2><span class="muted">How the mix is made, and where it can be made.</span></div>' +
+      '<div class="panel" data-sec="prod"><div class="sect"><h2>Production</h2><span class="muted">How the mix is made, and where it can be made.</span></div>' +
       '<div class="grid2"><fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset>' +
       '<fieldset class="choices"><legend>Organic</legend><div id="orgList"></div><small id="orgNote"></small></fieldset></div></div>' +
 
-      '<div class="panel"><div class="sect"><h2>Pricing</h2></div><div class="grid2">' +
+      '<div class="panel" data-sec="price"><div class="sect"><h2>Pricing</h2></div><div class="grid2">' +
       '<div class="stack"><label class="field">Target margin, %<input id="margin" inputmode="decimal" autocomplete="off">' +
       '<small>Margin on the selling price. Blank uses the default.</small></label>' +
       '<div class="stack" id="passBox">' + passHtml(E.freight) + '</div></div>' +
       priceBoxHtml('m', true) + '</div>' +
-      '<div class="vessels">' + vcol('yard', 'Per yard', 'mPrice') + vcol('bag', 'Per bag', 'mPriceBag') + vcol('tote', 'Per tote', 'mPriceTote') + '</div>' +
+      '<div class="vessels">' +
+      vcol('yard', 'Per yard', 'mPrice', '<span class="vsize muted">1 cubic yard</span>', vrow('Weight of a yard', 'v-yard-weight')) +
+      vcol('bag', 'Per bag', 'mPriceBag', pick('bagSize', BAG_SIZES, 'cu ft'), vrow('Weight of a bag', 'v-bag-weight') + vrow('Weight of a pallet', 'v-bag-pallet', 'v-bag-palletn')) +
+      vcol('tote', 'Per tote', 'mPriceTote', pick('toteSize', TOTE_SIZES, 'yd'), vrow('Weight of a tote', 'v-tote-weight')) + '</div>' +
       '<small id="mPriceNote"></small></div>' +
 
-      '<div class="panel"><div class="sect"><h2>Packaging and weight</h2><span class="muted">The whole mix packed one way or the other, not both.</span></div>' +
-      '<div class="tools"><label class="chk">Bag size <select id="bagSize">' + BAG_SIZES.map(function (b) { return '<option value="' + b + '">' + b + ' cu ft</option>'; }).join('') + '</select></label>' +
-      '<label class="chk">Bags per pallet <select id="perPallet">' + PALLET_SIZES.map(function (b) { return '<option value="' + b + '">' + b + '</option>'; }).join('') + '</select></label></div>' +
+      '<div class="panel" data-sec="pack"><div class="sect"><h2>Packaging and weight</h2><span class="muted">The whole mix packed one way or the other, not both. Sizes are picked under Pricing; bags per pallet are on the Settings tab.</span></div>' +
       '<div class="scroll"><table><thead><tr><th></th><th class="n">Bags</th><th class="n">Totes</th></tr></thead><tbody id="packBody"></tbody></table></div>' +
       '<small id="packNote"></small></div>' +
 
@@ -475,7 +505,7 @@
     $('#yards').value = E.yards; $('#mult').value = E.multiplier; $('#margin').value = E.margin;
     $('#margin').placeholder = qty(S.settings.default_margin || 0);
     $('#mPrice').value = E.price; $('#mPriceBag').value = E.priceBag; $('#mPriceTote').value = E.priceTote;
-    $('#bagSize').value = String(E.bagSize); $('#perPallet').value = String(E.perPallet);
+    $('#bagSize').value = String(E.bagSize); $('#toteSize').value = String(E.toteSize);
     $('#notes').value = E.notes; $('#cust').value = custName(E.customer_id);
     drawHead(); drawProc(); drawLines(); custNote();
 
@@ -492,7 +522,7 @@
     $('#mPriceBag').addEventListener('input', function (e) { E.priceBag = e.target.value; drawCalc(); });
     $('#mPriceTote').addEventListener('input', function (e) { E.priceTote = e.target.value; drawCalc(); });
     $('#bagSize').addEventListener('change', function (e) { E.bagSize = Number(e.target.value); drawCalc(); });
-    $('#perPallet').addEventListener('change', function (e) { E.perPallet = Number(e.target.value); drawCalc(); });
+    $('#toteSize').addEventListener('change', function (e) { E.toteSize = Number(e.target.value); drawCalc(); });
     $('#procList').addEventListener('change', function (e) {
       var c = prodChoices().find(function (x) { return x.key === e.target.value; }); if (!c) return;
       E.processing = c.ids.slice(); drawProc(); drawCalc();
@@ -683,19 +713,23 @@
   /* By the yard, the bag and the tote: suggested, what will be charged, the margin that leaves, and the weight. */
   function drawVessels(w, Y) {
     var has = Y > 0 && w.man.rows.length > 0, floor = Number(S.settings.min_margin) || 0;
-    var v = packOf(w, { bag: E.bagSize, perPallet: E.perPallet }, { yard: num(E.price), bag: num(E.priceBag), tote: num(E.priceTote) });
+    var v = packOf(w, { bag: E.bagSize, tote: E.toteSize }, { yard: num(E.price), bag: num(E.priceBag), tote: num(E.priceTote) });
     var low = false;
-    [['yard', '1 cubic yard'], ['bag', qty(E.bagSize) + ' cu ft bag'], ['tote', qty(TOTE_YARDS) + ' yd tote']].forEach(function (k) {
-      var r = v[k[0]], show = has && w.man.complete;
-      $('#v-' + k[0] + '-size').textContent = k[1];
-      $('#v-' + k[0] + '-sug').textContent = show && r.suggested != null ? money(r.suggested) : '—';
-      var m = $('#v-' + k[0] + '-margin'), under = show && r.margin != null && r.margin < floor;
+    function lb(x) { return has && x != null ? whole(x) + ' lb' : '—'; }
+    ['yard', 'bag', 'tote'].forEach(function (k) {
+      var r = v[k], show = has && w.man.complete;
+      $('#v-' + k + '-sug').textContent = show && r.suggested != null ? money(r.suggested) : '—';
+      var m = $('#v-' + k + '-margin'), under = show && r.margin != null && r.margin < floor;
       m.textContent = show && r.margin != null ? r.margin.toFixed(1) + '%' + (r.final == null ? ' at suggested' : '') : '—';
       m.className = 'v mono' + (under ? ' badtext' : ''); if (under) low = true;
-      $('#v-' + k[0] + '-weight').textContent = has && r.weight != null ? whole(r.weight) + ' lb' : '—';
-      var inp = $('#' + (k[0] === 'yard' ? 'mPrice' : k[0] === 'bag' ? 'mPriceBag' : 'mPriceTote'));
+      $('#v-' + k + '-total').textContent = show && r.total != null ? money(r.total) : '—';
+      $('#v-' + k + '-count').textContent = !has ? '' : k === 'yard' ? qty(Y) + ' yd' : whole(r.count) + ' ' + plural(k, r.count);
+      $('#v-' + k + '-weight').textContent = lb(r.weight);
+      var inp = $('#' + (k === 'yard' ? 'mPrice' : k === 'bag' ? 'mPriceBag' : 'mPriceTote'));
       inp.placeholder = show && r.suggested != null ? r.suggested.toFixed(2) : '0.00';
     });
+    $('#v-bag-pallet').textContent = lb(v.bag.palletWeight);
+    $('#v-bag-palletn').textContent = has ? v.bag.perPallet + ' bags of ' + qty(E.bagSize) + ' cu ft on a pallet' : '';
     var note = $('#mPriceNote');
     note.textContent = !has ? '' : low ? 'A price here leaves less than the ' + qty(floor) + '% minimum margin.'
       : 'Leave a final price blank to use the suggested one. Each price is set on its own.';
@@ -703,7 +737,7 @@
     function cell(x) { return '<td class="n mono">' + x + '</td>'; }
     function lb(x) { return x == null ? '—' : esc(whole(x)) + ' lb'; }
     $('#packBody').innerHTML = !has ? '<tr><td colspan="3" class="empty">Enter a mix size and ingredients to see the packaging.</td></tr>' :
-      '<tr><td>Size</td>' + cell(esc(qty(E.bagSize)) + ' cu ft') + cell(esc(qty(TOTE_YARDS)) + ' yd') + '</tr>' +
+      '<tr><td>Size</td>' + cell(esc(qty(E.bagSize)) + ' cu ft') + cell(esc(qty(E.toteSize)) + ' yd') + '</tr>' +
       '<tr><td><b>Number for ' + esc(qty(Y)) + ' yd</b></td>' + cell('<b>' + esc(whole(v.bag.count)) + '</b>') + cell('<b>' + esc(whole(v.tote.count)) + '</b>') + '</tr>' +
       '<tr><td>Weight of each</td>' + cell(lb(v.bag.weight)) + cell(lb(v.tote.weight)) + '</tr>' +
       '<tr><td>Per pallet</td>' + cell(esc(v.bag.perPallet)) + cell('<span class="muted">—</span>') + '</tr>' +
@@ -780,7 +814,7 @@
     if (!(mult >= 0.5 && mult <= 3)) return stop('The mix multiplier has to be between 0.5 and 3. Use 1 for no shrink.', '#mult');
     if (margin !== null && !(margin >= 0 && margin < 100)) return stop('Target margin has to be a percent under 100.', '#margin');
     if (!(freight >= 0)) return stop('Freight has to be a dollar amount.', '[data-freight]');
-    if (E.other.some(function (c) { return c.amount.trim() !== '' && !(num(c.amount) >= 0); })) return stop('Each addition needs a dollar amount.');
+    if (E.other.some(function (c) { return (c.price.trim() !== '' && !(num(c.price) >= 0)) || (c.qty.trim() !== '' && !(num(c.qty) >= 0)); })) return stop('Each addition needs a quantity and a price.');
     if (price !== null && !(price >= 0)) return stop('Final price per yard has to be a number.', '#mPrice');
     var priceBag = E.priceBag.trim() === '' ? null : num(E.priceBag), priceTote = E.priceTote.trim() === '' ? null : num(E.priceTote);
     if (priceBag !== null && !(priceBag >= 0)) return stop('Final price per bag has to be a number.', '#mPriceBag');
@@ -803,7 +837,7 @@
                   price_per_yard: price, notes: E.notes.trim(), default_yards: yards, multiplier: mult, target_margin: margin,
                   processing: E.processing.filter(function (id) { return activeOptions().some(function (o) { return o.id === id; }); }),
                   freight: freight, other_charges: cleanOther(E.other), organic_status: E.organic || null,
-                  price_per_bag: priceBag, price_per_tote: priceTote, bag_size_cf: E.bagSize, bags_per_pallet: E.perPallet };
+                  price_per_bag: priceBag, price_per_tote: priceTote, bag_size_cf: E.bagSize, tote_size_yd: E.toteSize };
       var saved = E.id ? must(await db.from('mixes').update(row).eq('id', E.id).select().single())
                        : must(await db.from('mixes').insert(row).select().single());
       E.id = saved.id;
@@ -871,7 +905,7 @@
     O = { id: null, number: null, status: 'draft', mix_id: mix.id, customer_id: mix.customer_id, mix_name: mix.name, customer_name: custName(mix.customer_id),
           yards: mix.default_yards != null ? qty(mix.default_yards) : '', multiplier: qty(mix.multiplier), batches: '', date: '', overrides: {},
           price: mix.price_per_yard != null ? String(mix.price_per_yard) : '', freight: Number(mix.freight) ? qty(mix.freight) : '',
-          other: (mix.other_charges || []).map(function (c) { return { label: c.label || '', amount: String(c.amount == null ? '' : c.amount) }; }),
+          other: otherIn(mix.other_charges),
           notes: '', saved: null, checks: {} };
     E = null; render(); window.scrollTo(0, 0);
   }
@@ -889,7 +923,7 @@
           yards: qty(o.finished_yards), multiplier: qty(o.multiplier), batches: String(o.batch_count), date: o.mix_date || '',
           overrides: Object.assign({}, o.overrides || {}), price: o.price_per_yard != null ? String(o.price_per_yard) : '',
           freight: Number(p.freight) ? qty(p.freight) : '',
-          other: (p.other || []).map(function (c) { return { label: c.label || '', amount: String(c.amount == null ? '' : c.amount) }; }),
+          other: otherIn(p.other),
           notes: o.notes || '', saved: { order: o, lines: lines }, checks: checks };
     E = null; render(); window.scrollTo(0, 0);
   }
@@ -1063,7 +1097,7 @@
       : '<small>No final price was entered.</small>';
     $('#oPassOut').innerHTML = '<div class="field">Freight<div class="mono">' + esc(money(p.freight || 0)) + '</div></div>' +
       ((p.other || []).length ? '<div class="field">Other additions' + p.other.map(function (c) {
-        return '<div><span>' + esc(c.label || 'Addition') + '</span> <span class="mono">' + esc(money(c.amount)) + '</span></div>'; }).join('') + '</div>' : '');
+        return '<div><span>' + esc(c.label || 'Addition') + '</span> <span class="mono">' + (c.qty != null ? esc(qty(c.qty)) + ' × ' + esc(money(c.price)) + ' = ' : '') + esc(money(c.amount)) + '</span></div>'; }).join('') + '</div>' : '');
   }
   function drawOrderActions() {
     var st = O.status, a = '';
@@ -1239,6 +1273,9 @@
       '<div class="panel"><div class="sect"><h2>Margin</h2></div><div class="grid3">' +
       '<label class="field">Default target margin, %<input id="s-def" inputmode="decimal"><small>Used when a mix does not set its own.</small></label>' +
       '<label class="field">Minimum margin, %<input id="s-floor" inputmode="decimal"><small>A price under this is flagged.</small></label></div></div>' +
+      '<div class="panel"><div class="sect"><h2>Pallets</h2><span class="muted">How many bags of each size fit on one pallet. Used for pallet counts and pallet weight.</span></div>' +
+      '<div class="gridauto">' + BAG_SIZES.map(function (b) {
+        return '<label class="field">' + b + ' cu ft bags<input inputmode="numeric" data-pal="' + b + '" value="' + esc(perPalletFor(b)) + '" aria-label="' + b + ' cubic foot bags per pallet"></label>'; }).join('') + '</div></div>' +
       '<div class="panel"><div class="sect"><h2>Production charges</h2><span class="muted">Rate per finished yard by order size, never less than the minimum. These get margin like ingredients.</span></div>' +
       '<div class="scroll"><table><thead><tr><th>Option</th><th class="n">Minimum</th><th>Rate per yard, by order size</th></tr></thead><tbody id="s-opts"></tbody></table></div></div>' +
       '<div class="hint" id="hint" role="alert"></div><div class="actions"><button class="btn primary" id="s-save">Save settings</button></div></div>';
@@ -1260,6 +1297,10 @@
       if (!(row.max_batch_yards > 0) || !(row.min_batch_yards > 0) || !(row.max_batch_lbs > 0)) { hint.textContent = 'Batch limits have to be numbers above zero.'; return; }
       if (!(row.min_batch_yards < row.max_batch_yards)) { hint.textContent = 'The smallest batch has to be under the largest.'; return; }
       if (!(row.default_margin >= 0 && row.default_margin < 100) || !(row.min_margin >= 0 && row.min_margin < 100)) { hint.textContent = 'Margins have to be percents under 100.'; return; }
+      var pal = {}, palBad = false;
+      [].slice.call(app.querySelectorAll('[data-pal]')).forEach(function (i) { var n = num(i.value); if (!(n >= 1 && n <= 500 && n % 1 === 0)) palBad = true; pal[i.dataset.pal] = n; });
+      if (palBad) { hint.textContent = 'Bags per pallet has to be a whole number.'; return; }
+      row.pallet_bags = pal;
       var mins = [].slice.call(app.querySelectorAll('[data-min]')), tiers = [].slice.call(app.querySelectorAll('[data-tier]'));
       if (mins.concat(tiers).some(function (i) { return !(num(i.value) >= 0); })) { hint.textContent = 'Every charge has to be a dollar amount.'; return; }
       btn.disabled = true;
