@@ -169,6 +169,9 @@ main{padding-block:20px 60px}
 .tile.has-photo .lvl{right:var(--ph)}
 .tile.has-photo .tcode{right:calc(var(--ph) + 8px)}
 .tile.has-photo>span:not(.tphoto){margin-right:var(--ph)}
+.tile.photo-below{justify-content:flex-start;gap:10px}
+.tile.photo-below .tphoto{left:0;right:0;bottom:0;height:50%;border-top:2px solid var(--ink)}
+.tile.photo-below .lvl{bottom:50%}
 .ptile.has-photo{grid-column:1/-1}
 .ptile.has-photo .tphoto{position:relative!important;display:block;height:190px;margin:4px -12px -10px;border-radius:0 0 var(--r) 0}
 
@@ -388,6 +391,6 @@ td.n{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-num
 
 <div id="app"></div>
 <div id="toast" class="toast" hidden></div>
-<script src="app.js?v=8c5539c61a"></script>
+<script src="app.js?v=763497e255"></script>
 
 </body></html>

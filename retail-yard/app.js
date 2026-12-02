@@ -348,9 +348,9 @@ const PRODUCT_HAUL_GROUP={"Econobark": "bark", "Beautibark": "bark", "Hemlock": 
 const SHOPIFY_IGNORE=["Grass Seed", "Coir Fibre", "Chicken Compost", "Perlite", "3.8Ft Peat Moss", "Christmas Tree Fees", "Dump Card", "Bio-Bags", "Sand Bags", "Tip Fees-Curbside NEW", "Tip Fees-Food Waste NEW", "Bags", "Sanipac", "Chip Truck", "Opus Grows Mix #2", "Opus Grows Mix Zero", "Worm Castings", "Filled Tote"];
 const YARD_LANDMARKS=[{"label": "Scale booth", "x": 3, "y": 29, "w": 1, "h": 3, "kind": "booth"}, {"label": "Bagged goods", "x": 6, "y": 43, "w": 1, "h": 4, "kind": "bags"}];
 /* Yard Debris piles: [code, product, role, map column, Shopify "Tip Fees" variant] */
-/* Layout (10-column grid): Wood Debris, Ground Debris and Green Waste down the left (each with room for a photo on its right); Excavation tall and narrow on the far right. */
+/* Layout (10-column grid): Wood Debris, Ground Debris and Green Waste down the left (each with room for a photo on its right); Food Waste top right, with Excavation tall and narrow below it (its photo sits in the bottom of its own tile). */
 /* [code, product, role, [x,y,w,h], Tip Fees variant, display unit, capacity in units, alert over N units] */
-const DEBRIS_BINS=[["WOOD","Wood Debris","grind",[1,1,4,5],"Wood Waste"],["GROUND","Ground Debris","ground",[1,7,4,5],null,"units",200,50],["GREEN","Green Waste","grind",[1,15,4,5],"Yard Debris","units"],["EXC","Excavation","dump",[8,7,3,13],"Dirt and Rock"]];
+const DEBRIS_BINS=[["WOOD","Wood Debris","grind",[1,1,4,5],"Wood Waste"],["GROUND","Ground Debris","ground",[1,7,4,5],null,"units",200,50],["GREEN","Green Waste","grind",[1,15,4,5],"Yard Debris","units"],["EXC","Excavation","dump",[8,7,3,13],"Dirt and Rock"],["FOOD","Food Waste","dump",[8,1,3,5],null]];
 function seedDemo(){
   const names=[...new Set(YARD_BINS.map(b=>b[1]).filter(Boolean))];
   const prods=names.map(n=>({id:uid(),name:n,sku:null,shopify_product_id:null,shopify_titles:SHOPIFY_TITLES[n]?[SHOPIFY_TITLES[n]]:[],shopify_variant_match:SHOPIFY_VARIANT[n]||null,haul_group:PRODUCT_HAUL_GROUP[n]||null,hauled_by:BULK_PRODUCTS.some(x=>x[0]===n)?'bulk':null,supplier:null,order_size_1_yd:(BULK_PRODUCTS.find(x=>x[0]===n)?.[1]??null)&&BULK_PRODUCTS.find(x=>x[0]===n)[1]*7.5,order_size_2_yd:(BULK_PRODUCTS.find(x=>x[0]===n)?.[2]??null)&&BULK_PRODUCTS.find(x=>x[0]===n)[2]*7.5,active:true,created_at:nowISO()}));
@@ -359,7 +359,7 @@ function seedDemo(){
   DEBRIS_BINS.forEach(([code,name,role,[x,y,w,h],variant,unit,capU,alertU],i)=>{
     const p={id:uid(),name,sku:null,shopify_product_id:null,shopify_titles:variant?['Tip Fees']:[],shopify_variant_match:variant,haul_group:null,active:true,created_at:nowISO()};
     prods.push(p);
-    bins.push({id:uid(),code,product_id:p.id,capacity_yd:capU?capU*7.5:100,reorder_yd:0,sort:101+i,active:true,notes:'',map_x:x,map_y:y,map_w:w,map_h:h,site:'debris',debris_role:role,display_unit:unit||'yd3',no_capacity:code==='GREEN',photo_until_grind:code!=='EXC',hide_volume:code==='GREEN',alert_over_yd:alertU?alertU*7.5:null,created_at:nowISO()});
+    bins.push({id:uid(),code,product_id:p.id,capacity_yd:capU?capU*7.5:100,reorder_yd:0,sort:101+i,active:true,notes:'',map_x:x,map_y:y,map_w:w,map_h:h,site:'debris',debris_role:role,display_unit:unit||'yd3',no_capacity:code==='GREEN'||code==='FOOD',photo_until_grind:code!=='FOOD',hide_volume:code==='GREEN',alert_over_yd:alertU?alertU*7.5:null,created_at:nowISO()});
   });
   const B=c=>bins.find(b=>b.code===c);
   const mv=[]; const M=(bin,qty,kind,note,day,by='Jeff Davis')=>mv.push({id:uid(),created_at:new Date(Date.now()+day*864e5).toISOString(),occurred_on:isoDay(day),bin_id:bin.id,product_id:bin.product_id,qty_yd:qty,kind,note,created_by_name:by});
@@ -837,6 +837,8 @@ function photoBeforeGrind(b,p){
   if(g.done_at&&tsDay(g.done_at)===g.happened_on) return new Date(p.taken_at)<new Date(g.done_at)?g:null;
   return g;
 }
+// Piles that get ground lose their photo at the next grind; the others (Excavation) keep it until a newer one is added.
+const photoStays=b=>['grind','ground'].includes(b.debris_role)?'the next grind':'a new photo is added';
 const photoShort=d=>new Date(d).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 function photoTag(b,p){
   const g=photoBeforeGrind(b,p);
@@ -852,7 +854,7 @@ async function uploadPilePhoto(file,b){
   let when;
   await run(async()=>{ const {blob,takenAt}=await preparePhoto(file,prodName(b.product_id)); when=takenAt;
     await A.uploadPhoto(b.id,blob,takenAt.toISOString()); });
-  if(when) toast(`Photo saved, dated ${photoWhen(when)}. It stays until the next grind.`);
+  if(when) toast(`Photo saved, dated ${photoWhen(when)}. It stays until ${photoStays(b)}.`);
 }
 // The photo inside its pile's tile (a <span>: the tile itself is the button).
 function photoInTile(b,p){
@@ -871,8 +873,8 @@ function photoSection(b){
   const btn=can.photo()?`<label class="btn sm ${p?'':'primary'}" style="cursor:pointer">${p?'Replace photo':'📷 Add photo'}<input type="file" accept="image/*" data-act-change="pilePhoto" data-id="${b.id}" hidden></label>`:'';
   return `<div class="pile-photo">
     ${p?`<figure><img src="${esc(p.url||'')}" alt="${esc(prodName(b.product_id))} photo, ${esc(photoWhen(p.taken_at))}" loading="lazy">
-      <figcaption>${photoTag(b,p)}<b>Taken ${esc(photoWhen(p.taken_at))}</b>${p.uploaded_by_name?' · by '+esc(p.uploaded_by_name):''}<br><span class="muted">Stays until the next grind is recorded.</span></figcaption></figure>`
-      :`<p class="muted" style="margin:0">No photo since the last grind.</p>`}
+      <figcaption>${photoTag(b,p)}<b>Taken ${esc(photoWhen(p.taken_at))}</b>${p.uploaded_by_name?' · by '+esc(p.uploaded_by_name):''}<br><span class="muted">${['grind','ground'].includes(b.debris_role)?'Stays until the next grind is recorded.':'Stays until a new photo is added.'}</span></figcaption></figure>`
+      :`<p class="muted" style="margin:0">${['grind','ground'].includes(b.debris_role)?'No photo since the last grind.':'No photo yet.'}</p>`}
     ${btn}</div>`;
 }
 
@@ -1001,15 +1003,17 @@ function yardMap(bins=D.activeBins,{landmarks=S.settings.yard_landmarks||[],minC
     const flags=(s.out?`<span class="f out">▼${fmtN(s.out)}</span>`:'')+(s.inc?`<span class="f in">▲${fmtN(s.inc)}</span>`:'');
     // A pile photo is part of the pile's tile: the tile widens into the free space on its right.
     const ph=photos&&b.photo_until_grind&&pilePhoto(b), pw=ph?photoCols(b,maxX,placed):0, w=(b.map_w||1)+pw;
+    // No free columns beside it (Excavation, on the right edge): a tall pile shows its photo in the bottom half of its own tile.
+    const below=!!ph&&!pw&&(b.map_h||1)>=8;
     const style=pos(b.map_x,b.map_y,w,b.map_h)+(pw?`;--ph:${(pw/w*100).toFixed(2)}%`:'');
-    return `<button class="tile st-${s.st} ${pw?'has-photo':''} ${UI.selBin===b.id?'sel':''}" style="${style}" data-act="selBin" data-id="${b.id}"
+    return `<button class="tile st-${s.st} ${pw?'has-photo':''} ${below?'photo-below':''} ${UI.selBin===b.id?'sel':''}" style="${style}" data-act="selBin" data-id="${b.id}"
         aria-label="${esc(b.code)} ${esc(prodName(b.product_id))}: ${fmtN(bQty(b,s.onHand))} of ${fmtN(bQty(b,b.capacity_yd))} ${inUnits(b)?'units':'cubic yards'}, ${ST_CHIP[s.st][0]}">
-      <i class="lvl" style="height:${pct.toFixed(0)}%"></i>
+      <i class="lvl" style="height:${(below?pct/2:pct).toFixed(0)}%"></i>
       <span class="tcode">${esc(b.code)}</span>
       <span class="tt">${esc(b.product_id?prodName(b.product_id):'Empty')}</span>
       ${showVol(b)?`<span class="tv num">${fmtN(bQty(b,s.onHand))}<small>${hasCap(b)?'/'+fmtN(bQty(b,b.capacity_yd)):''}${inUnits(b)?' units':hasCap(b)&&b.site!=='debris'?'':' yd³'}</small>${flags}</span>`:''}
       ${photos?photoBtn(b):''}
-      ${pw?photoInTile(b,ph):''}
+      ${pw||below?photoInTile(b,ph):''}
     </button>`;
   }).join('');
   const marks=lms.map(l=>`<div class="mark mk-${esc(l.kind||'x')}" style="${pos(l.x,l.y,l.w,l.h)}">${esc(l.label)}</div>`).join('');
