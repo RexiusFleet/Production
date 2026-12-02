@@ -112,7 +112,17 @@ a.btn{text-decoration:none;color:inherit}
 .field input[type=checkbox]{width:17px;height:17px;flex:none}
 .checks .chk{color:var(--ink);font-size:.9rem}
 select.cell{padding:5px 7px;background:var(--bg);border:1px solid var(--line);border-radius:4px;max-width:150px}
-#fert,#bulk,#ferthist{padding-block:20px 56px}
+#fert,#bulk,#ferthist,#suppliers{padding-block:20px 56px}
+/* supplier profile: the form's numbered sections */
+.num{display:inline-block;font-family:var(--f-mono);font-size:.7rem;font-weight:500;color:var(--accent-ink);background:var(--accent);border-radius:3px;padding:1px 6px;vertical-align:middle}
+.dsec{border-top:1px solid var(--line);padding:8px 0}
+.dsec>summary{cursor:pointer;list-style:none;font-family:var(--f-display);font-weight:700;font-size:1rem;letter-spacing:.05em;text-transform:uppercase;padding:4px 0}
+.dsec>summary::-webkit-details-marker{display:none}
+.dsec>summary::before{content:"▸";display:inline-block;width:14px;color:var(--muted)}
+.dsec[open]>summary::before{content:"▾"}
+.dsec>.form,.dsec>.scroll,.dsec>p{margin-top:8px}
+.field .checks{max-height:160px}
+.field .scroll table.setup td{padding:3px}
 /* tabs: Available Products | Bulk Inventory | Fertilizers */
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding-top:10px;overflow-x:auto}
 .tabs a{white-space:nowrap;padding:8px 14px;font-family:var(--f-display);font-weight:700;font-size:1.05rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px}
@@ -174,6 +184,7 @@ table.sheet8 td{vertical-align:top}
   body{background:#fff;font-size:9pt;line-height:1.25}
   .head{margin-bottom:4px}
   [data-rexius-bar],.tabs,.tools,.noprint,.toast,#modalRoot{display:none!important}
+  #suppliers{display:none}
   #fert,#ferthist{padding:0;max-width:none}
   .hist td.name,.hist thead th:first-child{position:static}
   .head h1{font-size:1.5rem}
@@ -193,15 +204,18 @@ table.sheet8 td{vertical-align:top}
   <a href="#products">Available Products</a>
   <a href="#bulk" data-team hidden>Bulk Inventory</a>
   <a href="#fertilizer" data-team hidden>Fertilizers</a>
+  <a href="#suppliers">Suppliers</a>
 </nav>
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div class="wrap" id="bulk" role="region" aria-label="Bulk inventory" hidden></div>
 <div class="wrap" id="fert" role="region" aria-label="Fertilizers" hidden></div>
 <div class="wrap" id="ferthist" role="region" aria-label="Fertilizer history" hidden></div>
+<div class="wrap" id="suppliers" role="region" aria-label="Suppliers" hidden></div>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="products.js?v=6"></script>
+<script src="products.js?v=7"></script>
 <script src="bulk.js?v=2"></script>
-<script src="fertilizer.js?v=5"></script>
+<script src="fertilizer.js?v=6"></script>
+<script src="suppliers.js?v=1"></script>
 </body>
 </html>
