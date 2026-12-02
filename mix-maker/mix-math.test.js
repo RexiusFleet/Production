@@ -88,4 +88,53 @@ eq(M.organicSuggestion(['certified', 'certified']).suggest, 'certified', 'all ce
 eq(M.organicSuggestion(['certified', 'organic']).suggest, 'organic_inputs', 'certified + organic input -> organic inputs');
 eq(M.organicSuggestion(['certified', 'non_organic', null]).suggest, 'non_organic', 'any non-organic -> non-organic');
 eq([M.organicSuggestion(['certified', null]).suggest, M.organicSuggestion(['certified', null]).counts.unknown], [null, 1], 'unclassified ingredient -> no suggestion');
+// --- whole packages closest to the recipe (peat moss: 1.5 cu ft bag, 3, 10 and 20 cu ft bales, two suppliers; costs made up)
+const sz = [{ cf: 1.5 }, { cf: 3 }, { cf: 10 }, { cf: 20 }];
+const show = x => [x.cf, x.parts.map(q => q.count + 'x' + q.cf).join('+')];
+let f = M.fit(4.5, sz); eq([f.exact, show(f.down)], [true, [4.5, '1x3+1x1.5']], '4.5 cu ft a batch -> exactly one 3 cu ft bale + one 1.5 cu ft bag');
+f = M.fit(4, sz); eq([f.exact, show(f.down), show(f.up)], [false, [3, '1x3'], [4.5, '1x3+1x1.5']], '4 cu ft a batch -> step down to 3 (one bale) or up to 4.5 (bale + bag)');
+eq([M.pickFit(f, 'nearest', 4), M.pickFit(f, 'down', 4), M.pickFit(f, 'up', 4)], ['up', 'down', 'up'], '4 is nearer 4.5 than 3; either can be forced');
+f = M.fit(3.4, sz); eq(M.pickFit(f, 'nearest', 3.4), 'down', '3.4 is nearer 3 than 4.5');
+f = M.fit(3.75, sz); eq(M.pickFit(f, 'nearest', 3.75), 'up', 'a dead heat goes up so no batch runs short');
+f = M.fit(1, sz); eq([show(f.down), show(f.up), M.pickFit(f, 'nearest', 1), M.pickFit(f, 'down', 1)], [[0, ''], [1.5, '1x1.5'], 'up', 'up'], 'under the smallest package: never round an ingredient away to nothing');
+f = M.fit(31.5, sz); eq([f.exact, show(f.down)], [true, [31.5, '1x20+1x10+1x1.5']], '31.5 -> fewest packages: 20 + 10 + 1.5');
+f = M.fit(12, sz); eq([f.exact, show(f.down)], [true, [12, '4x3']], '12 -> four 3s (10 + 1.5 falls short, 10 + 3 goes over)');
+f = M.fit(11, sz); eq([show(f.down), show(f.up)], [[10.5, '3x3+1x1.5'], [11.5, '1x10+1x1.5']], '11 -> 10.5 or 11.5');
+f = M.fit(7, [{ cf: 3 }, { cf: 10 }]); eq([show(f.down), show(f.up)], [[6, '2x3'], [9, '3x3']], 'only 3 and 10 cu ft bales: 7 -> 6 or 9');
+f = M.fit(1234.5, sz); eq([f.exact, f.down.cf, f.down.parts[0].cf, f.down.parts.reduce((a, q) => a + q.count * q.cf, 0)], [true, 1234.5, 20, 1234.5], 'a very large batch still lands exactly, mostly in the largest package');
+eq(M.fit(4, []), null, 'no package sizes -> nothing to fit');
+f = M.fit(4.5009, sz); eq([f.exact, f.down.cf], [true, 4.5], 'a percent typed to three decimals (4.5009 cu ft) still counts as exactly 4.5');
+f = M.fit(0.01, sz); eq([f.exact, f.down.cf, f.up.cf], [false, 0, 1.5], 'a trace is not rounded away to nothing: it is 0 or one bag, and one bag is used');
+f = M.fit(4.45, sz); eq([f.exact, f.down.cf, f.up.cf], [false, 3, 4.5], '4.45 is a real miss: 3 or 4.5');
+const peat = [
+  { id: 'f:1', source: 'fert', name: 'Peat Moss', stockName: 'Premier Peat Bag', supplier: 'Premier', basis: 'volume', package: 'bag', package_cf: 1.5, cost: 6, reserved: [], onHand: 40, unit: 'bags', lbs_per_yard: 300 },
+  { id: 'f:2', source: 'fert', name: 'Peat Moss', stockName: 'Premier Peat Bale', supplier: 'Premier', basis: 'volume', package: 'bale', package_cf: 3, cost: 11, reserved: [], onHand: 2, unit: 'bales', lbs_per_yard: 300 },
+  { id: 'f:3', source: 'fert', name: 'Peat Moss', stockName: 'Sunterra Peat Bale 10', supplier: 'Sunterra', basis: 'volume', package: 'bale', package_cf: 10, cost: 30, reserved: [], onHand: 100, unit: 'bales', lbs_per_yard: 300 },
+  { id: 'f:4', source: 'fert', name: 'Peat Moss', stockName: 'Sunterra Peat Jumbo', supplier: 'Sunterra', basis: 'volume', package: 'jumbo bale', package_cf: 20, cost: 55, reserved: [], onHand: 100, unit: 'bales', lbs_per_yard: 300 },
+  { id: 'f:5', source: 'fert', name: 'Peat Moss', stockName: 'Sunterra Peat Bale 3', supplier: 'Sunterra', basis: 'volume', package: 'bale', package_cf: 3, cost: 9, reserved: [], onHand: 100, unit: 'bales', lbs_per_yard: 300 },
+  { id: 'f:6', source: 'fert', name: 'Peat Moss', stockName: 'Held Peat Bag', supplier: 'Premier', basis: 'volume', package: 'bag', package_cf: 1, cost: 0, reserved: ['cust-9'], onHand: 10, unit: 'bags', lbs_per_yard: 300 },
+  { id: 'p:b', source: 'bulk', name: 'Bark', basis: 'volume', package: 'yard', yards_per_package: 1, cost: 20, lbs_per_yard: 800 },
+];
+const g = M.groups(peat)[M.groupKey('Peat Moss')];
+eq([g.items.length, M.suppliersOf(g)], [6, ['Premier', 'Sunterra']], 'six peat moss items are one ingredient with two suppliers');
+eq(M.eligible(g.items, '', null).map(i => i.id), ['f:4', 'f:3', 'f:5', 'f:2', 'f:1'], 'any supplier: stock held for a customer is left out; the cheaper of two 3 cu ft bales comes first');
+eq(M.eligible(g.items, 'premier', 'cust-9').map(i => i.id), ['f:2', 'f:1', 'f:6'], 'one supplier, for the customer the held bags belong to');
+// 10 finished yards, no shrink, 3 batches; peat at 5% = 0.5 yd = 13.5 cu ft = 4.5 cu ft a batch
+const mk = (pct, extra, more) => M.manifest(Object.assign({ ingredients: peat, yards: 10, multiplier: 1, batches: 3, lines: [{ ingredient_id: 'p:b', amount: 100 - pct }, Object.assign({ ingredient_id: 'n:peat moss', name: 'Peat Moss', amount: pct }, extra || {})] }, more || {}));
+let r = mk(5).rows[1];
+eq([r.kind, r.exact, r.targetCf, r.cf, r.parts.map(q => q.perBatch + ' ' + q.name)], ['fit', true, 4.5, 4.5, ['1 Sunterra Peat Bale 3', '1 Premier Peat Bag']], 'any supplier, 4.5 cu ft a batch: one 3 cu ft bale (the cheaper one) + one 1.5 cu ft bag');
+eq([r.parts.map(q => q.total), r.cost, r.yards, r.actualPct, r.note], [[3, 3], 45, 0.5, 5, 'Any supplier: Sunterra Peat Bale 3 + Premier Peat Bag'], 'three batches: 3 bales + 3 bags, $45, still 5% of the mix');
+r = mk(5, { supplier: 'Premier' }).rows[1];
+eq([r.parts.map(q => q.name), r.cost, r.short], [['Premier Peat Bale', 'Premier Peat Bag'], 51, [{ name: 'Premier Peat Bale', need: 3, have: 2 }]], 'Premier only: Premier bale + bag, and a warning that 3 bales are needed with 2 on hand');
+r = mk(5, { supplier: 'Sunterra' }).rows[1];
+eq([r.exact, r.used, r.cf, r.options.down.cf, r.options.up.cf, r.actualPct], [false, 'up', 6, 3, 6, 6.67], 'Sunterra only has 3, 10 and 20: 4.5 -> 3 or 6 (a dead heat, so 6); the mix ends up 6.67% peat');
+r = mk(5, { supplier: 'Sunterra', round: 'down' }).rows[1];
+eq([r.used, r.cf, r.parts.map(q => q.perBatch), r.cost, r.actualPct], ['down', 3, [1], 27, 3.33], 'stepped down: one 3 cu ft bale a batch, 3.33% peat');
+r = mk(5, { supplier: 'Sunterra', round: 'down' }, { overrides: { 'n:peat moss': 'up' } }).rows[1];
+eq([r.used, r.cf], ['up', 6], 'an order can choose the other step than the mix did');
+r = mk(40 / 9).rows[1];
+eq([r.targetCf, r.exact, r.options.down.cf, r.options.up.cf, r.used], [4, false, 3, 4.5, 'up'], 'recipe works out to 4 cu ft a batch -> offer 3 or 4.5, use 4.5');
+let mm = mk(5, { supplier: 'Nobody' });
+eq([mm.rows[1].missing, mm.complete, mm.pct], [true, false, 100], 'a supplier with nothing stocked: the line is flagged and the mix is not complete');
+mm = mk(5); eq([mm.cost, mm.complete, mm.lbsKnown, mm.lbs], [235, true, true, 7750], 'costs and weights add up with the bulk material: $190 + $45; 7,600 lb + 150 lb');
 console.log(fail ? fail + ' FAILED' : 'all math checks passed');

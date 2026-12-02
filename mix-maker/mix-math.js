@@ -7,10 +7,12 @@
                                   blend is finished yards × multiplier
      3. Batch count               raw blend ÷ the biggest batch the blender takes
      4. Recipe % per ingredient   → raw yards per ingredient → per batch
-     5. Packages                  an ingredient stocked in two package sizes is
-                                  split per batch: whole large packages first,
-                                  then whole small ones. Bags, totes and bales are
-                                  never shown as fractions.
+     5. Packages                  a packaged material (peat, perlite) is picked by
+                                  its recipe name, from one supplier or from any.
+                                  Each batch gets whole packages only: the mix of
+                                  package sizes that lands closest to the recipe,
+                                  with the next step down and the next step up
+                                  offered whenever the recipe can't be hit exactly.
      6. Additives                 dosed to FINISHED yards. The multiplier never
                                   touches them.
      7. Price                     ingredients + production charges, margin on top,
@@ -70,12 +72,117 @@ var MixMath = (function () {
     return byId;
   }
 
+  /* ---------- packaged materials, picked by recipe name ----------
+     Everything on the Fertilizers list that is sold by the whole package and
+     shares a recipe name is one ingredient: "Peat Moss" may be a 1.5 cu ft bag,
+     a 3 cu ft bale, a 10 cu ft bale and a 20 cu ft bale from two suppliers.    */
+  function groupKey(name) { return 'n:' + norm(name); }
+  function isGroupKey(id) { return String(id).indexOf('n:') === 0; }
+  /* Cubic feet in one package. Entered in cu ft; older rows only have yards. */
+  function packCf(i) {
+    var cf = n(i.package_cf);
+    if (ok(cf) && cf > 0) return cf;
+    var y = n(i.yards_per_package);
+    return ok(y) && y > 0 ? round(y * CF_PER_YARD, 2) : null;
+  }
+  function groups(ingredients) {
+    var out = {};
+    (ingredients || []).forEach(function (i) {
+      if (i.source !== 'fert' || i.basis !== 'volume' || !isWhole(i.package) || !packCf(i) || i.active === false) return;
+      var k = groupKey(i.name);
+      (out[k] = out[k] || { key: k, name: i.name, items: [] }).items.push(i);
+    });
+    return out;
+  }
+  function suppliersOf(group) {
+    var seen = {}, list = [];
+    ((group && group.items) || []).forEach(function (i) {
+      var s = String(i.supplier || '').trim(), k = norm(s);
+      if (k && !seen[k]) { seen[k] = 1; list.push(s); }
+    });
+    return list.sort(function (a, b) { return a.localeCompare(b); });
+  }
+  /* What a line may draw on: one supplier's packages, or anything stocked.
+     Stock held for particular customers is only for those customers. When two
+     items are the same size, the first one listed here is the one used: stock
+     held for this customer, then the cheaper, then the one with more on hand. */
+  function eligible(items, supplier, customerId) {
+    var want = norm(supplier);
+    function held(i) { return (i.reserved || []).length > 0; }
+    return (items || []).filter(function (i) {
+      if (want && norm(i.supplier) !== want) return false;
+      return !held(i) || (!!customerId && i.reserved.indexOf(customerId) !== -1);
+    }).sort(function (a, b) {
+      var ca = n(a.cost), cb = n(b.cost);
+      return packCf(b) - packCf(a) || (held(b) ? 1 : 0) - (held(a) ? 1 : 0) ||
+        (ok(ca) ? ca : Infinity) - (ok(cb) ? cb : Infinity) || (n(b.onHand) || 0) - (n(a.onHand) || 0);
+    });
+  }
+
+  /* ---------- whole packages closest to a volume ----------
+     Given the cu ft one batch calls for and the package sizes allowed, find the
+     largest volume at or under it and the smallest at or over it that whole
+     packages can make, each with the fewest packages (so big ones first).
+       sizes 1.5, 3, 10, 20   wanted 4.5  → exactly 4.5: one 3 + one 1.5
+                              wanted 4    → 3 (one 3)  or  4.5 (one 3 + one 1.5)
+                              wanted 1    → nothing under it; 1.5 over it
+     Worked in hundredths of a cubic foot so 1.5 + 3 is exactly 4.5. A recipe
+     percent is typed to a few decimals, so a volume within a hair of what was
+     asked for (4.501 for 4.5) counts as hitting it exactly.                    */
+  function fit(targetCf, sizes) {
+    var seen = {}, coins = [];
+    (sizes || []).forEach(function (s, idx) {
+      var u = Math.round(Number(s.cf) * 100);
+      if (u > 0 && !seen[u]) { seen[u] = 1; coins.push({ u: u, idx: idx }); }
+    });
+    coins.sort(function (a, b) { return b.u - a.u; });
+    if (!coins.length) return null;
+    var T = Math.max(0, Number(targetCf) || 0) * 100, big = coins[0].u, small = coins[coins.length - 1].u;
+    /* A very large amount: set aside whole largest packages first, then fit the rest. */
+    var WINDOW = 40000, pre = T > WINDOW ? Math.floor((T - WINDOW / 2) / big) : 0, rem = T - pre * big;
+    var tol = Math.max(2, T * 0.0005), lo = Math.floor(rem + 1e-6), hiWant = Math.ceil(rem - 1e-6), top = Math.ceil(rem + tol) + small;
+    var cnt = new Int32Array(top + 1), from = new Int16Array(top + 1), BIGN = 1e9, v, c;
+    for (v = 1; v <= top; v++) {
+      cnt[v] = BIGN; from[v] = -1;
+      for (c = 0; c < coins.length; c++) {
+        if (coins[c].u <= v && cnt[v - coins[c].u] + 1 < cnt[v]) { cnt[v] = cnt[v - coins[c].u] + 1; from[v] = c; }
+      }
+    }
+    function build(at) {
+      var counts = coins.map(function () { return 0; }), x = at;
+      while (x > 0) { counts[from[x]]++; x -= coins[from[x]].u; }
+      counts[0] += pre;
+      var parts = [];
+      coins.forEach(function (k, j) { if (counts[j] > 0) parts.push({ index: k.idx, cf: k.u / 100, count: counts[j] }); });
+      return { cf: (at + pre * big) / 100, parts: parts };
+    }
+    var d = lo, u = hiWant, hit = -1, x;
+    for (x = Math.max(T > 1e-9 ? 1 : 0, Math.ceil(rem - tol)); x <= Math.floor(rem + tol); x++) {   /* close enough to call exact */
+      if (cnt[x] < BIGN && (hit < 0 || Math.abs(x - rem) < Math.abs(hit - rem))) hit = x;
+    }
+    if (hit >= 0) d = u = hit;
+    else { while (d > 0 && cnt[d] >= BIGN) d--; while (cnt[u] >= BIGN) u++; }
+    var down = build(d), up = build(u);
+    return { down: down, up: up, exact: d === u, smallest: small / 100 };
+  }
+  /* Which of the two to use. "nearest" never picks nothing at all, and a dead
+     heat goes up so no batch runs short. */
+  function pickFit(f, mode, targetCf) {
+    if (f.exact) return 'down';
+    if (!(f.down.cf > 0)) return 'up';
+    if (mode === 'down' || mode === 'up') return mode;
+    return targetCf - f.down.cf < f.up.cf - targetCf - 1e-9 ? 'down' : 'up';
+  }
+
   /* ---------- the manifest: every line of one order ----------
      input: { lines:[{ingredient_id, amount, use_large}], ingredients:[…],
-              yards, multiplier, batches, overrides:{ ingredient_id: packages per batch } }
+              yards, multiplier, batches, customerId,
+              overrides:{ ingredient_id: packages per batch, or 'down' | 'up' | 'nearest' } }
+     A line for a packaged material picked by name is
+       { ingredient_id: 'n:<name>', name, supplier ('' = any), round, amount }
      Every row carries its total, its per-batch amount, and its cost.           */
   function manifest(input) {
-    var byId = {}, fam = families(input.ingredients);
+    var byId = {}, fam = families(input.ingredients), grp = groups(input.ingredients);
     input.ingredients.forEach(function (i) { byId[i.id] = i; });
     var Y = Number(input.yards) || 0, m = Number(input.multiplier) || 1, B = Math.max(1, Math.round(Number(input.batches) || 1));
     var over = input.overrides || {}, raw = rawYards(Y, m);
@@ -83,6 +190,7 @@ var MixMath = (function () {
                 pct: 0, cost: 0, complete: true, unchecked: false, lbs: 0, lbsKnown: true };
 
     (input.lines || []).forEach(function (l) {
+      if (isGroupKey(l.ingredient_id)) { groupRow(l); return; }
       var ing = byId[l.ingredient_id]; if (!ing) return;
       var amount = Number(l.amount), cost = n(ing.cost), ypp = n(ing.yards_per_package), lbsYd = n(ing.lbs_per_yard);
       var row = { ingredient_id: ing.id, name: ing.name, basis: ing.basis, amount: amount, note: ing.notes || '', cost: null };
@@ -130,6 +238,43 @@ var MixMath = (function () {
       if (row.cost == null) out.complete = false; else { out.cost += row.cost; row.cost = money(row.cost); }
       out.rows.push(row);
     });
+    /* A packaged material picked by name: whole packages per batch, closest to the recipe. */
+    function groupRow(l) {
+      var g = grp[l.ingredient_id], amount = Number(l.amount), yards = raw * amount / 100, target = yards * CF_PER_YARD / B;
+      var row = { ingredient_id: l.ingredient_id, name: l.name || (g ? g.name : ''), basis: 'volume', kind: 'fit', amount: amount,
+                  supplier: String(l.supplier || '').trim(), parts: [], cost: null, note: '', targetCf: round(target, 2) };
+      out.pct += amount;
+      var items = g ? eligible(g.items, row.supplier, input.customerId) : [];
+      var f = items.length ? fit(target, items.map(function (i) { return { cf: packCf(i) }; })) : null;
+      if (!f) {                                          /* nothing stocked fits what was asked for */
+        row.missing = true; row.yards = round(yards, 4); row.cf = null;
+        out.complete = false; out.lbsKnown = false; out.rows.push(row); return;
+      }
+      var o = over[l.ingredient_id], asked = o === 'down' || o === 'up' || o === 'nearest' ? o : (l.round === 'down' || l.round === 'up' ? l.round : 'nearest');
+      var use = pickFit(f, asked, target), chosen = f[use], cost = 0, costKnown = true, lbs = 0, lbsKnown = true;
+      function describe(x) { return { cf: x.cf, parts: x.parts.map(function (p) { return { package: items[p.index].package, cf: p.cf, perBatch: p.count }; }) }; }
+      row.exact = f.exact; row.asked = asked; row.used = f.exact ? 'exact' : use; row.cf = chosen.cf;
+      row.options = { down: describe(f.down), up: describe(f.up) };
+      row.short = [];
+      chosen.parts.forEach(function (p) {
+        var i = items[p.index], total = p.count * B, c = n(i.cost), w = n(i.lbs_per_yard);
+        row.parts.push({ item_id: i.id, name: i.stockName || i.name, supplier: i.supplier || '', package: i.package, cf: p.cf, perBatch: p.count, total: total });
+        if (ok(c)) cost += total * c; else costKnown = false;
+        if (i.needs_cost_check) out.unchecked = true;
+        if (ok(w) && w > 0) lbs += total * p.cf / CF_PER_YARD * w; else lbsKnown = false;
+        /* Counted in packages (not pounds) and the last count is under what this takes. */
+        if (ok(n(i.onHand)) && !/^(lb|lbs|pound|pounds)$/i.test(String(i.unit || '').trim()) && total > n(i.onHand) + EPS)
+          row.short.push({ name: i.stockName || i.name, need: total, have: n(i.onHand) });
+      });
+      row.yards = round(B * chosen.cf / CF_PER_YARD, 4);
+      row.actualPct = raw > 0 ? round(row.yards / raw * 100, 2) : null;
+      var names = [];
+      row.parts.forEach(function (p) { if (names.indexOf(p.name) === -1) names.push(p.name); });
+      row.note = (row.supplier ? row.supplier + ' only' : 'Any supplier') + (names.length ? ': ' + names.join(' + ') : '');
+      if (lbsKnown) out.lbs += lbs; else out.lbsKnown = false;
+      if (costKnown) { out.cost += cost; row.cost = money(cost); } else out.complete = false;
+      out.rows.push(row);
+    }
     out.pct = round(out.pct, 3); out.cost = money(out.cost);
     out.lbs = Math.round(out.lbs); out.lbsPerBatch = Math.round(out.lbs / B);
     return out;
@@ -225,7 +370,8 @@ var MixMath = (function () {
   }
 
   return { rawYards: rawYards, suggestBatches: suggestBatches, perBatch: perBatch, decompose: decompose, defaultSmall: defaultSmall,
-           families: families, manifest: manifest, tierRate: tierRate, production: production, price: price, vessels: vessels, organicSuggestion: organicSuggestion,
+           families: families, groups: groups, groupKey: groupKey, isGroupKey: isGroupKey, packCf: packCf, suppliersOf: suppliersOf,
+           eligible: eligible, fit: fit, pickFit: pickFit, manifest: manifest, tierRate: tierRate, production: production, price: price, vessels: vessels, organicSuggestion: organicSuggestion,
            isWhole: isWhole, norm: norm, round: round, money: money };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = MixMath;

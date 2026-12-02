@@ -101,7 +101,9 @@
       listView();
     } catch (err) { S.loaded = false; failScreen(err); }
   }
-  var MORE = 'id,basis,package,yards_per_package,lbs_per_yard,mix_name,organic_class,owner';
+  var MORE = 'id,basis,package,yards_per_package,package_cf,supplier,lbs_per_yard,mix_name,organic_class,owner';
+  /* Cubic feet in one package: entered in cu ft; rows from before that only have yards. */
+  function cfOf(i) { return i.package_cf != null ? Number(i.package_cf) : i.yards_per_package != null ? Math.round(Number(i.yards_per_package) * 2700) / 100 : null; }
   var DOSE = { weight: 'Additive, dosed by the pound', per_yard: 'Additive, applied per finished yard', volume: 'Packaged bulk material (perlite, peat)' };
   var ORG = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Non-organic' };
   var PACKS = ['bag', 'tote', 'bale', 'jumbo bale'];
@@ -127,7 +129,8 @@
     if (!i.basis) return '<span class="muted">—</span>';
     if (i.basis === 'weight') return 'By the lb';
     if (i.basis === 'per_yard') return 'Per finished yard';
-    return esc(i.package || 'package') + (i.yards_per_package ? ' <span class="muted mono">· ' + esc(Number(i.yards_per_package)) + ' yd</span>' : ' <span class="tag bad">No size</span>');
+    return (cfOf(i) ? '<span class="mono">' + esc(cfOf(i)) + '</span> cu ft ' : '') + esc(i.package || 'package') + (cfOf(i) ? '' : ' <span class="tag bad">No size</span>') +
+      (i.supplier ? '<span class="sub">' + esc(i.supplier) + '</span>' : '');
   }
   function costCell(i) {
     if (i.owner === 'customer') return '<span class="tag" title="Supplied by the customer. Counted here, but adds no cost to a mix.">Customer-supplied</span>';
@@ -196,7 +199,7 @@
       if (S.grp === '-zero') { if (!(i.on_hand != null && Number(i.on_hand) === 0)) return false; }
       else if (S.grp === '-missed') { if (i.counted_on === last && last) return false; }
       else if (S.grp && (i.grp || '') !== S.grp.slice(1)) return false;
-      return !q || norm(i.name + ' ' + i.grp + ' ' + i.notes + ' ' + (i.mix_name || '') + ' ' + (i.reserved || []).map(custName).join(' ')).indexOf(q) !== -1;
+      return !q || norm(i.name + ' ' + i.grp + ' ' + i.notes + ' ' + (i.mix_name || '') + ' ' + (i.supplier || '') + ' ' + (i.reserved || []).map(custName).join(' ')).indexOf(q) !== -1;
     });
   }
   function groupOptions() {
@@ -481,6 +484,9 @@
         '<datalist id="i-grps">' + opts(groupsOf(S.items.concat({ grp: LAST })).filter(Boolean)) + '</datalist></label>' +
         '<label class="field"><span>Counted in <small>(optional)</small></span><input id="i-unit" maxlength="20" list="i-units" placeholder="bags, totes, lbs…" value="' + esc(i.unit) + '">' +
         '<datalist id="i-units">' + opts(UNITS) + '</datalist></label>' +
+        '<label class="field full"><span>Supplier <small>(optional) — a mix can ask for one supplier\'s product, or take any</small></span>' +
+        '<input id="i-sup" maxlength="80" list="i-sups" value="' + esc(i.supplier || '') + '"><datalist id="i-sups">' +
+        opts(Array.from(new Set(S.items.map(function (x) { return (x.supplier || '').trim(); }).filter(Boolean))).sort()) + '</datalist></label>' +
         '<label class="field full"><span>Notes</span><textarea id="i-notes" rows="2" maxlength="500">' + esc(i.notes) + '</textarea></label>' +
         '<label class="field"><span>Whose stock</span>' + sel('i-owner', { rexius: 'Rexius bought it', customer: 'Supplied by a customer' }, i.owner || 'rexius') +
         '<small id="i-ownerNote"></small></label>' +
@@ -493,10 +499,10 @@
         '<label class="field" id="i-costW"><span id="i-costL">Cost</span><input id="i-cost" inputmode="decimal" value="' + esc(i.cost == null ? '' : Number(i.cost)) + '"></label>' +
         '<label class="field" id="i-orgW"><span>Organic</span>' + sel('i-org', ORG, i.organic_class || '', 'Not classified') + '</label>' +
         '<label class="field" id="i-packW"><span>Package</span>' + sel('i-pack', packMap, i.package || 'bag') + '</label>' +
-        '<label class="field" id="i-ypW"><span>Yards in one package <small>(cu ft ÷ 27)</small></span><input id="i-yp" inputmode="decimal" value="' + esc(i.yards_per_package == null ? '' : Number(i.yards_per_package)) + '"></label>' +
+        '<label class="field" id="i-ypW"><span>Cubic feet in one package <small>(a 2 yd tote is 54)</small></span><input id="i-yp" inputmode="decimal" value="' + esc(cfOf(i) == null ? '' : cfOf(i)) + '"></label>' +
         '<label class="field" id="i-lbW"><span>Weight, lbs per yard <small>(optional)</small></span><input id="i-lbs" inputmode="decimal" value="' + esc(i.lbs_per_yard == null ? '' : Number(i.lbs_per_yard)) + '"></label>' +
         '<label class="field full" id="i-mnW"><span>Name in a recipe <small>(optional)</small></span><input id="i-mixname" maxlength="160" value="' + esc(i.mix_name || '') + '">' +
-        '<small>Give the bag and the tote of one material the same name here, and Mix Maker treats them as one ingredient split into whole packages.</small></label>' +
+        '<small>Give every size and supplier of one material the same name here (Peat Moss), and Mix Maker treats them as one ingredient worked out in whole packages.</small></label>' +
         '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="i-active"' + (i.active ? ' checked' : '') + '> Active <span class="muted">— untick to take it off the count sheet</span></label></form>' : '') +
       (isNew ? '' : '<div class="field"><span>Past counts</span><div id="i-hist" class="muted" style="font-weight:400">Loading…</div></div>') +
       '<div class="hint" id="i-hint" role="alert"></div><div class="actions">' +
@@ -561,16 +567,17 @@
       if (!name) { hint.textContent = 'Give the item a name.'; return; }
       var basis = $('#i-basis', m).value || null, own = $('#i-owner', m).value, vol = basis === 'volume';
       var costT = $('#i-cost', m).value.trim(), cost = own === 'customer' || costT === '' ? null : num(costT);
-      var ypT = $('#i-yp', m).value.trim(), yp = vol && ypT !== '' ? num(ypT) : null;
+      var ypT = $('#i-yp', m).value.trim(), cf = vol && ypT !== '' ? num(ypT) : null, yp = cf > 0 ? Math.round(cf / 27 * 10000) / 10000 : null;
       var lbT = $('#i-lbs', m).value.trim(), lbs = vol && lbT !== '' ? num(lbT) : null;
       if (cost !== null && !(cost >= 0)) { hint.textContent = 'Cost has to be a number.'; return; }
-      if (vol && !(yp > 0)) { hint.textContent = 'Enter how many yards are in one ' + $('#i-pack', m).value + ', so a mix can be worked out in whole packages.'; return; }
+      if (vol && !(cf > 0 && cf < 1000)) { hint.textContent = 'Enter how many cubic feet are in one ' + $('#i-pack', m).value + ', so a mix can be worked out in whole packages.'; return; }
       if (lbs !== null && !(lbs > 0)) { hint.textContent = 'Weight has to be a number of pounds.'; return; }
       var held = $('#i-for', m).value === 'some' ? Array.from(chosen) : [];
       if ($('#i-for', m).value === 'some' && !held.length) { hint.textContent = 'Tick at least one customer, or choose "Any customer".'; return; }
       var row = { name: name, grp: $('#i-grp', m).value.trim(), unit: $('#i-unit', m).value.trim(),
                   notes: $('#i-notes', m).value.trim(), active: $('#i-active', m).checked, owner: own, basis: basis,
-                  package: vol ? $('#i-pack', m).value : null, yards_per_package: yp, lbs_per_yard: lbs,
+                  package: vol ? $('#i-pack', m).value : null, yards_per_package: yp, package_cf: vol ? cf : null,
+                  supplier: $('#i-sup', m).value.trim(), lbs_per_yard: lbs,
                   organic_class: basis ? $('#i-org', m).value || null : null, mix_name: basis ? $('#i-mixname', m).value.trim() : '' };
       this.disabled = true;
       var r = isNew ? await core.from('fert_items').insert(row).select('id').single() : await core.from('fert_items').update(row).eq('id', i.id).select('id').single();

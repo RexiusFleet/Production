@@ -105,6 +105,22 @@ small.badtext,.field small.badtext{color:var(--bad)}
 .field input[type=checkbox]{width:17px;height:17px;padding:0;flex:none}
 .proc.child{padding-left:26px}
 .chk.sub{display:flex;margin-top:3px;font-size:.78rem;font-weight:400}
+/* a packaged material picked by name: supplier, what it can draw on, the two whole-package steps */
+.supl{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:.8rem;color:var(--muted)}
+.supl select,.stepsel{padding:4px 6px;background:var(--bg);border:1px solid var(--line);border-radius:4px;font-size:.82rem;color:var(--ink);max-width:100%}
+.avail{margin-top:4px}
+.fitopt{margin-top:5px;text-align:right;min-width:300px}
+tr.grow td{vertical-align:top}
+tr.grow td:first-child{padding-top:10px;min-width:300px}
+tr.grow .sub.mono{white-space:nowrap}
+tr.grow [data-cost],tr.grow td:last-child{padding-top:11px}
+.steps{display:flex;gap:6px;justify-content:flex-end;margin:4px 0}
+.btn.step{flex-direction:column;align-items:flex-end;gap:1px;padding:5px 8px;font-weight:400;white-space:normal;text-align:right;max-width:190px}
+.btn.step b{font-weight:600;white-space:nowrap}
+.btn.step span{font-size:.72rem;color:var(--muted)}
+.btn.step.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.btn.step.on b{color:var(--accent)}
+.linkbtn{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:.76rem}
 .chk.sub input{width:14px;height:14px}
 .otherrow,.otherhead{display:grid;grid-template-columns:minmax(0,1fr) 64px 96px 84px auto;gap:6px;margin-bottom:6px;align-items:center}
 .otherhead{font-size:.68rem;font-weight:500;font-family:var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:2px 0 4px}
@@ -217,7 +233,7 @@ fieldset.choices small{color:var(--muted)}
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="mix-math.js?v=4"></script>
-<script src="mix-maker.js?v=9"></script>
+<script src="mix-math.js?v=5"></script>
+<script src="mix-maker.js?v=10"></script>
 </body>
 </html>

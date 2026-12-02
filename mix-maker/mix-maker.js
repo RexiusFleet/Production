@@ -58,7 +58,26 @@
     document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3200);
   }
   function must(r) { if (r.error) throw r.error; return r.data; }
-  function ingMap() { var m = {}; S.ingredients.forEach(function (i) { m[i.id] = i; }); return m; }
+  /* Every ingredient by id. A packaged material picked by its recipe name ("n:peat moss")
+     is one entry that stands for all of its sizes and suppliers. */
+  function ingMap() {
+    var m = {}, g = M.groups(S.ingredients);
+    S.ingredients.forEach(function (i) { m[i.id] = i; });
+    Object.keys(g).forEach(function (k) { m[k] = groupIng(k, g[k].name, g[k]); });
+    return m;
+  }
+  function groupIng(key, name, group) {
+    return { id: key, source: 'group', name: name, basis: 'volume', package: 'package', active: true, reserved: [], group: group || { key: key, name: name, items: [] } };
+  }
+  /* The ingredient a line points at. A name with nothing left under it still shows, so it can be fixed. */
+  function ingOf(l, byId) {
+    return byId[l.ingredient_id] || (M.isGroupKey(l.ingredient_id) ? groupIng(l.ingredient_id, l.name || l.ingredient_id.slice(2)) : null);
+  }
+  function lineOf(l, amount) {
+    return { ingredient_id: l.ingredient_id, amount: amount, use_large: l.use_large !== false,
+             name: l.name || '', supplier: l.supplier || '', round: l.round === 'down' || l.round === 'up' ? l.round : 'nearest' };
+  }
+  function packName(pkg, cf, count) { return qty(cf) + ' cu ft ' + plural(pkg, count == null ? 1 : count); }
   function custName(id) { var c = S.customers.find(function (x) { return x.id === id; }); return c ? c.name : ''; }
   function mixById(id) { return S.mixes.find(function (m) { return m.id === id; }); }
   function linesOf(mixId) { return S.lines.filter(function (l) { return l.mix_id === mixId; }); }
@@ -97,12 +116,18 @@
   /* What the ingredients say about organic, for the lines of one recipe. */
   function organicOf(lines) {
     var byId = ingMap(), named = { non_organic: [], unknown: [] };
-    var res = M.organicSuggestion(lines.map(function (l) {
-      var i = byId[l.ingredient_id], k = i ? i.organic_class || null : null;
-      if (i && k === 'non_organic') named.non_organic.push(i.name);
-      if (i && !k) named.unknown.push(i.name);
-      return k;
-    }));
+    var classes = [], cust = E ? E.customer_id : null;
+    lines.forEach(function (l) {
+      var i = ingOf(l, byId), list = i && i.source === 'group' ? M.eligible(i.group.items, l.supplier, cust) : [i];
+      if (!list.length) list = [null];
+      list.forEach(function (x) {
+        var k = x ? x.organic_class || null : null, nm = x ? x.stockName || x.name : '';
+        if (x && k === 'non_organic') named.non_organic.push(nm);
+        if (x && !k) named.unknown.push(nm);
+        classes.push(k);
+      });
+    });
+    var res = M.organicSuggestion(classes);
     res.named = named; return res;
   }
   function packOf(w, sizes, prices) {
@@ -118,7 +143,7 @@
     var Y = Number(yards) || 0, m = Number(recipe.multiplier) || 1;
     var suggested = M.suggestBatches(M.rawYards(Y, m), Number(S.settings.max_batch_yards) || 20);
     var B = batches > 0 ? Math.round(batches) : suggested;
-    var man = M.manifest({ lines: recipe.lines, ingredients: S.ingredients, yards: Y, multiplier: m, batches: B, overrides: overrides });
+    var man = M.manifest({ lines: recipe.lines, ingredients: S.ingredients, yards: Y, multiplier: m, batches: B, overrides: overrides, customerId: recipe.customerId || null });
     var prod = M.production(activeOptions(), recipe.processing, Y);
     var price = M.price({ yards: Y, ingredientsCost: man.cost, productionCost: prod.cost, margin: recipe.margin,
                           freight: recipe.freight, other: recipe.other, pricePerYard: recipe.price });
@@ -126,8 +151,8 @@
   }
   function recipeOfMix(m) {
     return { multiplier: m.multiplier, processing: m.processing || [], margin: marginOf(m.target_margin), freight: m.freight,
-             other: m.other_charges || [], price: m.price_per_yard,
-             lines: linesOf(m.id).map(function (l) { return { ingredient_id: l.ingredient_id, amount: Number(l.amount), use_large: l.use_large }; }) };
+             other: m.other_charges || [], price: m.price_per_yard, customerId: m.customer_id || null,
+             lines: linesOf(m.id).map(function (l) { return lineOf(l, Number(l.amount)); }) };
   }
 
   /* How one line reads on a sheet. Saved with the order so a locked sheet never changes. */
@@ -142,6 +167,11 @@
     if (r.kind === 'yards') return { share: share, total: qty(r.yards) + ' yd' + (r.units != null ? ' (' + qty(r.units) + ' u)' : ''), perBatch: qty(r.perBatchYards) + ' yd' };
     if (r.kind === 'weighed') return { share: share, total: whole(r.totalLbs) + ' lb (' + qty(r.yards) + ' yd)', perBatch: whole(r.perBatchLbs) + ' lb' };
     if (r.kind === 'split' || r.kind === 'package') return { share: share, total: parts('total') || '—', perBatch: parts('perBatch') || '—' };
+    if (r.kind === 'fit') {                              /* "1 × 3 cu ft bale + 1 × 1.5 cu ft bag = 4.5 cu ft" */
+      var sized = function (key) { return (r.parts || []).map(function (x) { return whole(x[key]) + ' × ' + packName(x.package, x.cf, x[key]); }).join(' + '); };
+      return { share: share + (r.exact === false && r.actualPct != null ? ' (' + qty(r.actualPct, 2) + '% as packed)' : ''),
+               total: sized('total') || '—', perBatch: r.parts && r.parts.length ? sized('perBatch') + ' = ' + qty(r.cf) + ' cu ft' : '—' };
+    }
     if (r.kind === 'lbs') return { share: share, total: qty(r.totalLbs) + ' lb', perBatch: qty(r.perBatchLbs) + ' lb' };
     return { share: share, total: 'For ' + qty(r.forYards) + ' yd', perBatch: 'For ' + qty(r.forYards / batches) + ' yd' };
   }
@@ -176,7 +206,8 @@
   }
   /* Ingredients are not kept here. Bulk materials come from the Products tool's
      Bulk Inventory, additives and packaged materials from its Fertilizers tab.
-     A line points at one of them as "p:<product id>" or "f:<fertilizer id>". */
+     A line points at one of them as "p:<product id>" or "f:<fertilizer id>", or, for a
+     packaged material picked by its recipe name, as "n:<name>" with a supplier (or any). */
   function buildIngredients(products, bulk, fert, fertMore, fertCosts, reserved) {
     var out = [], bi = {}, fm = {}, fc = {}, rs = {};
     bulk.forEach(function (b) { bi[b.product_id] = b; });
@@ -194,6 +225,7 @@
       var c = fc[f.id] || {}, mine = m.owner === 'customer';
       out.push({ id: 'f:' + f.id, source: 'fert', name: (m.mix_name || '').trim() || f.name, stockName: f.name, basis: m.basis,
                  package: m.basis === 'weight' ? 'lb' : m.basis === 'per_yard' ? 'yard' : m.package, yards_per_package: m.yards_per_package,
+                 package_cf: m.package_cf, supplier: (m.supplier || '').trim(),
                  cost: mine ? 0 : c.cost, needs_cost_check: !mine && !!c.needs_cost_check, lbs_per_yard: m.lbs_per_yard,
                  organic_class: m.organic_class || null, active: !!f.active, notes: mine ? 'Customer-supplied' : '',
                  reserved: rs[f.id] || [], customerSupplied: mine, onHand: f.on_hand, unit: f.unit || '' });
@@ -212,14 +244,15 @@
       db.from('orders').select('*').order('number', { ascending: false }),
       core.from('bulk_inventory').select('*'),
       core.rpc('fert_inventory'),
-      core.from('fert_items').select('id,basis,package,yards_per_package,lbs_per_yard,mix_name,organic_class,owner'),
+      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,supplier,lbs_per_yard,mix_name,organic_class,owner'),
       core.from('fert_costs').select('*'),
       core.from('fert_reserved').select('*')
     ]);
     S.ingredients = buildIngredients(must(res[0]), must(res[8]), must(res[9]) || [], must(res[10]), must(res[11]), must(res[12]));
     S.customers = must(res[1]); S.mixes = must(res[2]);
     S.lines = must(res[3]).map(function (l) {
-      return Object.assign({}, l, { ingredient_id: l.product_id ? 'p:' + l.product_id : l.fert_item_id ? 'f:' + l.fert_item_id : String(l.ingredient_id || '') });
+      return Object.assign({}, l, { name: l.fert_name || '', round: l.round_mode || 'nearest',
+        ingredient_id: l.fert_name ? M.groupKey(l.fert_name) : l.product_id ? 'p:' + l.product_id : l.fert_item_id ? 'f:' + l.fert_item_id : String(l.ingredient_id || '') });
     });
     S.settings = must(res[4])[0] || {};
     var tiers = must(res[6]);
@@ -325,14 +358,14 @@
       bagSize: mix && Number(mix.bag_size_cf) ? Number(mix.bag_size_cf) : 1.5,
       toteSize: mix && Number(mix.tote_size_yd) ? Number(mix.tote_size_yd) : 2,
       notes: mix ? mix.notes : '',
-      lines: src.map(function (l) { return { ingredient_id: l.ingredient_id, amount: String(Number(l.amount)), use_large: l.use_large !== false }; })
+      lines: src.map(function (l) { return lineOf(l, String(Number(l.amount))); })
     };
     O = null; render(); window.scrollTo(0, 0);
   }
   function closeEditor() { E = null; render(); }
   function cleanLines() {
     return E.lines.filter(function (l) { return num(l.amount) > 0; })
-      .map(function (l) { return { ingredient_id: l.ingredient_id, amount: num(l.amount), use_large: l.use_large }; });
+      .map(function (l) { return lineOf(l, num(l.amount)); });
   }
   /* An addition is a quantity at a price. Ones saved before that were a single amount: one at that price. */
   function otherIn(list) {
@@ -349,7 +382,7 @@
   }
   function editorRecipe() {
     return { multiplier: num(E.multiplier) > 0 ? num(E.multiplier) : 1, processing: E.processing, margin: marginOf(E.margin),
-             freight: num(E.freight) > 0 ? num(E.freight) : 0, other: cleanOther(E.other), price: num(E.price), lines: cleanLines() };
+             freight: num(E.freight) > 0 ? num(E.freight) : 0, other: cleanOther(E.other), price: num(E.price), lines: cleanLines(), customerId: E.customer_id || null };
   }
 
   function priceBoxHtml(prefix, ladderOnly) {
@@ -454,7 +487,7 @@
 
       /* Bulk materials and additives: two parts of one recipe, in one frame. */
       '<div class="panel recipe"><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
-      '<span class="muted">Type a percent, the total yards, or the yards per batch. The other two follow.</span>' +
+      '<span class="muted">Type a percent, the total yards, or the yards per batch. The other two follow. Bags, bales and totes are worked out in whole packages per batch.</span>' +
       '<span class="sp"></span><span class="mono" id="pctTotal"></span></div>' +
       '<label class="inline">Mix multiplier <input class="numin" id="mult" inputmode="decimal" autocomplete="off">' +
       '<small>Raw blend ÷ finished yards. 1.3 means 40 finished yards takes 52 yards of bulk material.</small></label>' +
@@ -533,7 +566,7 @@
         var l = E.lines.find(function (x) { return x.ingredient_id === id; }); if (!l) return;
         if (t.dataset.amt) { l.amount = t.value; t.classList.toggle('err', !(num(l.amount) > 0)); drawCalc(); return; }
         /* Yards (or pounds) typed for one batch or for the whole order: work back to the percent (or dose). */
-        var v = num(t.value), Y = num(E.yards) > 0 ? num(E.yards) : 0, ing = ingMap()[id];
+        var v = num(t.value), Y = num(E.yards) > 0 ? num(E.yards) : 0, ing = ingOf(l, ingMap());
         t.classList.toggle('err', !(v > 0));
         if (!(v > 0) || !Y || !ing) return;
         var w = work(editorRecipe(), Y), total = t.dataset.pbin ? v * w.batches : v;
@@ -542,10 +575,14 @@
         drawCalc();
       });
       $(sel).addEventListener('change', function (e) {
+        var sup = e.target.dataset.sup;                  /* one supplier, or anything stocked */
+        if (sup != null) { E.lines.find(function (x) { return x.ingredient_id === sup; }).supplier = e.target.value; drawCalc(); return; }
         var id = e.target.dataset.large; if (!id) return;
         E.lines.find(function (x) { return x.ingredient_id === id; }).use_large = e.target.checked; drawCalc();
       });
       $(sel).addEventListener('click', function (e) {
+        var step = e.target.closest('[data-round]');     /* the step down, the step up, or back to the closest */
+        if (step) { E.lines.find(function (x) { return x.ingredient_id === step.dataset.line; }).round = step.dataset.round; drawCalc(); return; }
         var b = e.target.closest('[data-rm]'); if (!b) return;
         E.lines = E.lines.filter(function (x) { return x.ingredient_id !== b.dataset.rm; }); drawLines();
       });
@@ -598,15 +635,35 @@
   function addLine(id) {
     if (!id) return;
     var ing = ingMap()[id];
-    E.lines.push({ ingredient_id: id, amount: ing && ing.basis === 'per_yard' ? '1' : '', use_large: true });
+    E.lines.push({ ingredient_id: id, amount: ing && ing.basis === 'per_yard' ? '1' : '', use_large: true,
+                   name: ing && ing.source === 'group' ? ing.name : '', supplier: '', round: 'nearest' });
     drawLines();
     var inp = $('[data-amt="' + id + '"]'); if (inp) inp.focus();
   }
   function drawLines() {
     var byId = ingMap(), fam = M.families(S.ingredients), usedFam = [], used = {};
     E.lines.forEach(function (l) { used[l.ingredient_id] = true; if (fam[l.ingredient_id]) usedFam.push(fam[l.ingredient_id]); });
+    /* A packaged material: its name, then one supplier or any. The sizes it can draw on,
+       the whole packages per batch and the step down / step up are filled in by drawCalc. */
+    function groupRow(l, i) {
+      var id = esc(l.ingredient_id), sups = M.suppliersOf(i.group), bad = !(num(l.amount) > 0);
+      var known = !l.supplier || sups.some(function (x) { return M.norm(x) === M.norm(l.supplier); });
+      return '<tr class="grow"><td><b>' + esc(i.name) + '</b> <span class="tag">Whole packages</span>' +
+        '<label class="supl">From <select data-sup="' + id + '" aria-label="' + esc('Supplier for ' + i.name) + '"><option value="">Any supplier</option>' +
+        sups.map(function (x) { return '<option value="' + esc(x) + '"' + (l.supplier && M.norm(x) === M.norm(l.supplier) ? ' selected' : '') + '>' + esc(x) + ' only</option>'; }).join('') +
+        (known ? '' : '<option value="' + esc(l.supplier) + '" selected>' + esc(l.supplier) + ' only (none stocked)</option>') + '</select></label>' +
+        '<div class="avail" data-avail="' + id + '"></div></td>' +
+        '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) +
+        '" aria-label="' + esc('Percent of ' + i.name) + '"><span class="sub mono" data-act="' + id + '"></span></td>' +
+        '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span class="sub mono" data-tot="' + id + '"></span></td>' +
+        '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="sub mono" data-pb="' + id + '"></span>' +
+        '<div class="fitopt" data-fit="' + id + '"></div></td>' +
+        '<td class="n mono" data-cost="' + id + '"></td>' +
+        '<td class="n"><button class="btn sm" data-rm="' + id + '" aria-label="Remove ' + esc(i.name) + '">Remove</button></td></tr>';
+    }
     function row(l) {
-      var i = byId[l.ingredient_id]; if (!i) return '';
+      var i = ingOf(l, byId); if (!i) return '';
+      if (i.source === 'group') return groupRow(l, i);
       var f = fam[i.id], bad = !(num(l.amount) > 0), flagged = f ? f.large.needs_cost_check || f.small.needs_cost_check : i.needs_cost_check;
       return '<tr><td><b>' + esc(i.name) + '</b>' +
         (f ? '<label class="chk sub"><input type="checkbox" data-large="' + esc(i.id) + '"' + (l.use_large !== false ? ' checked' : '') + '> Use ' + esc(f.large.package) + 's, then ' + esc(f.small.package) + 's</label>'
@@ -627,26 +684,31 @@
         '<td class="n mono" data-cost="' + esc(i.id) + '"></td>' +
         '<td class="n"><button class="btn sm" data-rm="' + esc(i.id) + '" aria-label="Remove ' + esc(i.name) + '">Remove</button></td></tr>';
     }
-    var bulk = E.lines.filter(function (l) { return byId[l.ingredient_id] && byId[l.ingredient_id].basis === 'volume'; });
-    var adds = E.lines.filter(function (l) { return byId[l.ingredient_id] && byId[l.ingredient_id].basis !== 'volume'; });
+    var bulk = E.lines.filter(function (l) { var i = ingOf(l, byId); return i && i.basis === 'volume'; });
+    var adds = E.lines.filter(function (l) { var i = ingOf(l, byId); return i && i.basis !== 'volume'; });
     $('#bulkBody').innerHTML = bulk.map(row).join('') || '<tr><td colspan="6" class="empty">Add the first bulk material below.</td></tr>';
     $('#addBody').innerHTML = adds.map(row).join('') || '<tr><td colspan="6" class="empty">No additives.</td></tr>';
-    /* An ingredient stocked in two package sizes is offered once. */
-    function opts(test, label) {
-      return '<option value="">' + label + '</option>' + S.ingredients.filter(function (i) {
-        if (!i.active || used[i.id] || !test(i)) return false;
-        var f = fam[i.id];
-        return !f || (f.small.id === i.id && usedFam.indexOf(f) === -1);
+    /* Loose bulk materials one by one; a packaged material once, by its recipe name, however
+       many sizes and suppliers it comes in. */
+    function opts(test, label, withGroups) {
+      var list = S.ingredients.filter(function (i) {
+        return i.active && !used[i.id] && test(i) && !(i.source === 'fert' && i.basis === 'volume' && M.isWhole(i.package));
       }).map(function (i) {
-        var f = fam[i.id];
-        return '<option value="' + esc(i.id) + '">' + esc(i.name + (f ? ' — ' + f.large.package + 's and ' + f.small.package + 's'
-          : i.basis === 'volume' && i.package !== 'yard' ? ' — by the ' + i.package : '') +
-          (!f && i.stockName !== i.name ? ' (' + i.stockName + ')' : '') +
+        return { name: i.name, id: i.id, text: i.name + (i.stockName !== i.name ? ' (' + i.stockName + ')' : '') +
           (i.customerSupplied ? ' — customer-supplied' : '') +
-          (i.reserved.length ? ' — reserved for ' + i.reserved.map(custName).filter(Boolean).join(', ') : '')) + '</option>';
-      }).join('');
+          (i.reserved.length ? ' — reserved for ' + i.reserved.map(custName).filter(Boolean).join(', ') : '') };
+      });
+      if (withGroups) Object.keys(byId).forEach(function (k) {
+        var g = byId[k]; if (g.source !== 'group' || used[k]) return;
+        var sizes = {}, sup = M.suppliersOf(g.group).length;
+        g.group.items.forEach(function (x) { sizes[M.packCf(x)] = 1; });
+        var ns = Object.keys(sizes).length;
+        list.push({ name: g.name, id: k, text: g.name + ' — whole packages, ' + ns + ' ' + plural('size', ns) + (sup ? ', ' + sup + ' ' + plural('supplier', sup) : '') });
+      });
+      return '<option value="">' + label + '</option>' + list.sort(function (x, y) { return x.name.localeCompare(y.name); })
+        .map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.text) + '</option>'; }).join('');
     }
-    $('#addBulk').innerHTML = opts(function (i) { return i.basis === 'volume'; }, '+ Add a bulk material…');
+    $('#addBulk').innerHTML = opts(function (i) { return i.basis === 'volume'; }, '+ Add a bulk material…', true);
     $('#addAdd').innerHTML = opts(function (i) { return i.basis !== 'volume'; }, '+ Add an additive…');
     drawCalc();
   }
@@ -662,7 +724,7 @@
       if (el !== document.activeElement) { el.value = v == null ? '' : qty(v); el.classList.remove('err'); }
     }
     E.lines.forEach(function (l) {
-      var r = byRow[l.ingredient_id], t = r && Y ? rowText(r, w.batches) : null, ing = ings[l.ingredient_id];
+      var r = byRow[l.ingredient_id], t = r && Y ? rowText(r, w.batches) : null, ing = ingOf(l, ings);
       var pb = $('[data-pb="' + l.ingredient_id + '"]'), tt = $('[data-tot="' + l.ingredient_id + '"]'); if (!pb || !ing) return;
       if (ing.basis === 'per_yard') { pb.textContent = t ? t.perBatch : '—'; tt.textContent = t ? t.total : '—'; }
       else {
@@ -670,12 +732,13 @@
         fill('[data-pbin="' + l.ingredient_id + '"]', total == null ? null : total / w.batches);
         fill('[data-totin="' + l.ingredient_id + '"]', total);
         /* Under the yards: what that is in whole packages, units or pounds. */
-        var packs = r && t && (r.kind === 'split' || r.kind === 'package' || r.kind === 'weighed');
+        var packs = r && t && (r.kind === 'split' || r.kind === 'package' || r.kind === 'weighed' || r.kind === 'fit');
         pb.textContent = packs ? t.perBatch + (r.kind === 'split' ? ' (' + qty(r.suggested, 1) + ' ' + plural(r.parts[1].package, r.suggested) + ' worked out)' : '') : '';
         tt.textContent = packs ? t.total.replace(/ \(.*\)$/, '') : r && t && r.units != null ? qty(r.units) + ' u' : '';
       }
+      if (ing.source === 'group') drawFit(l, ing, r, Y);
       var c = $('[data-cost="' + l.ingredient_id + '"]');
-      c.innerHTML = !r ? '—' : r.cost == null ? '<span class="tag bad">No cost</span>' : Y ? esc(money(r.cost)) : '—';
+      c.innerHTML = !r ? '—' : r.missing ? '<span class="tag bad">Not stocked</span>' : r.cost == null ? '<span class="tag bad">No cost</span>' : Y ? esc(money(r.cost)) : '—';
     });
     var off = M.round(100 - w.man.pct, 3), good = addsUp(w.man.pct), pt = $('#pctTotal');
     pt.textContent = qty(w.man.pct, good ? 2 : 3) + '% ' + (good ? '— adds up' : off > 0 ? '— ' + qty(off, 3) + '% still to assign' : '— ' + qty(-off, 3) + '% over');
@@ -705,6 +768,39 @@
     drawBreak('m', Y ? w : { man: { rows: [] }, prod: {}, price: {} }, rec.margin);
     if (!Y) $('#mBreak').innerHTML = '<dt class="muted">Enter a mix size to price this mix.</dt><dd></dd>';
     drawVessels(w, Y);
+  }
+  /* One packaged material: what it can draw on, and when whole packages can't hit the
+     recipe, the step down and the step up to choose between. */
+  function fitText(o) { return o.parts.map(function (x) { return whole(x.perBatch) + ' × ' + packName(x.package, x.cf, x.perBatch); }).join(' + '); }
+  function drawFit(l, ing, r, Y) {
+    var id = l.ingredient_id, av = $('[data-avail="' + id + '"]'), act = $('[data-act="' + id + '"]'), box = $('[data-fit="' + id + '"]');
+    if (!av || !box) return;
+    var items = M.eligible(ing.group.items, l.supplier, E.customer_id);
+    av.innerHTML = items.length ? items.map(function (x) {
+      return '<span class="sub">' + esc(packName(x.package, M.packCf(x))) + ' · ' + esc(x.stockName) +
+        (x.onHand != null ? ' · ' + esc(qty(x.onHand)) + (x.unit ? ' ' + esc(x.unit) : '') + ' on hand' : '') +
+        (x.reserved.length ? ' · held for this customer' : '') + (x.customerSupplied ? ' · customer-supplied' : '') + '</span>';
+    }).join('') : '<span class="sub badtext">Nothing on the Fertilizers list matches' + (l.supplier ? ' from ' + esc(l.supplier) : '') +
+      '. Give the item this recipe name, a package size' + (l.supplier ? ' and this supplier' : '') + ' in the Products tool.</span>';
+    act.textContent = r && Y && !r.missing && r.exact === false && r.actualPct != null ? qty(r.actualPct, 2) + '% as packed' : '';
+    if (!r || !Y || r.missing || !(num(l.amount) > 0)) { box.innerHTML = ''; return; }
+    var html = '';
+    if (r.exact) html = '<span class="sub oktext">Whole packages, exact</span>';
+    else {
+      var btn = function (key, word) {
+        var o = r.options[key], none = !(o.cf > 0);
+        return '<button type="button" class="btn sm step' + (r.used === key ? ' on' : '') + '" data-round="' + key + '" data-line="' + esc(id) + '"' + (none ? ' disabled' : '') +
+          ' aria-pressed="' + (r.used === key) + '"><b>' + word + ' ' + esc(qty(o.cf)) + ' cu ft</b><span>' + (none ? 'less than one package' : esc(fitText(o))) + '</span></button>';
+      };
+      html = '<span class="sub">Recipe calls for ' + esc(qty(r.targetCf)) + ' cu ft a batch. Whole packages:</span>' +
+        '<div class="steps">' + btn('down', 'Down to') + btn('up', 'Up to') + '</div>' +
+        (l.round === 'down' || l.round === 'up' ? '<button type="button" class="linkbtn" data-round="nearest" data-line="' + esc(id) + '">Use the closest instead</button>'
+                                                 : '<span class="sub">Using the closest. Pick the other to change it.</span>');
+    }
+    (r.short || []).forEach(function (x) {
+      html += '<span class="sub badtext">Needs ' + esc(whole(x.need)) + ' of ' + esc(x.name) + '; ' + esc(qty(x.have)) + ' on hand at the last count.</span>';
+    });
+    box.innerHTML = html;
   }
   /* By the yard, the bag and the tote: suggested, what will be charged, the margin that leaves, and the weight. */
   function drawVessels(w, Y) {
@@ -803,7 +899,7 @@
     if (priceBag !== null && !(priceBag >= 0)) return stop('Final price per bag has to be a number.', '#mPriceBag');
     if (priceTote !== null && !(priceTote >= 0)) return stop('Final price per tote has to be a number.', '#mPriceTote');
     var blank = E.lines.find(function (l) { return !(num(l.amount) > 0); });
-    if (blank) return stop('Enter an amount for ' + (byId[blank.ingredient_id] || {}).name + ', or remove it.', '[data-amt="' + blank.ingredient_id + '"]');
+    if (blank) return stop('Enter an amount for ' + (ingOf(blank, byId) || {}).name + ', or remove it.', '[data-amt="' + blank.ingredient_id + '"]');
     var lines = cleanLines(), w = work(editorRecipe(), yards || 0);
     if (thenOrder && E.status !== 'active') return stop('Set the status to Active before starting an order.', '#status');
     if (E.status === 'active' || thenOrder) {
@@ -812,6 +908,8 @@
       if (!yards) return stop(why + ' needs a mix size.', '#yards');
       if (!E.processing.length) return stop(why + ' needs a production choice, so it can be assigned on the Mix Board.', '[name=prod]');
       if (!E.organic) return stop(why + ' needs an organic choice, so it can be assigned on the Mix Board.', '[name=org]');
+      var gone = w.man.rows.find(function (r) { return r.missing; });
+      if (gone) return stop('Nothing on the Fertilizers list matches ' + gone.name + (gone.supplier ? ' from ' + gone.supplier : '') + '. Fix it in the Products tool' + (thenOrder ? '.' : ', or save as a draft.'));
       if (!w.man.complete) return stop('An ingredient in this mix has no cost yet. Add it in the Products tool' + (thenOrder ? '.' : ', or save as a draft.'));
     }
     var btns = [$('#save'), $('#saveOrder')]; btns.forEach(function (b) { b.disabled = true; });
@@ -826,7 +924,7 @@
       E.id = saved.id;
       /* The recipe lines are replaced in one step, so a failed save never leaves a mix half written. */
       must(await db.rpc('save_mix_lines', { p_mix: saved.id, p_lines: lines.map(function (l) {
-        return { ref: l.ingredient_id, amount: l.amount, use_large: l.use_large !== false };
+        return { ref: l.ingredient_id, amount: l.amount, use_large: l.use_large !== false, name: l.name, supplier: l.supplier, round: l.round };
       }) }));
       E = null; await load();
       if (thenOrder) { newOrder(mixById(saved.id)); toast('Mix saved.'); } else { render(); toast('Mix saved.'); }
@@ -922,7 +1020,10 @@
   }
   function orderWork() {
     var over = {};
-    Object.keys(O.overrides).forEach(function (k) { if (num(O.overrides[k]) >= 0) over[k] = num(O.overrides[k]); });
+    Object.keys(O.overrides).forEach(function (k) {
+      if (O.overrides[k] === 'down' || O.overrides[k] === 'up') over[k] = O.overrides[k];   /* a packaged material's step */
+      else if (num(O.overrides[k]) >= 0) over[k] = num(O.overrides[k]);
+    });
     return work(orderRecipe(), num(O.yards) > 0 ? num(O.yards) : 0, num(O.batches) >= 1 ? num(O.batches) : 0, over);
   }
 
@@ -976,7 +1077,8 @@
       $('#sheetBody').addEventListener('change', function (e) {
         var id = e.target.dataset.over; if (id == null) return;
         var v = e.target.value.trim();
-        if (v === '' || !(num(v) >= 0)) delete O.overrides[id]; else O.overrides[id] = String(Math.round(num(v)));
+        if (v === 'down' || v === 'up') O.overrides[id] = v;
+        else if (v === '' || !(num(v) >= 0)) delete O.overrides[id]; else O.overrides[id] = String(Math.round(num(v)));
         /* Redraw after the keyboard has moved on, then put the cursor back where it went. */
         setTimeout(function () {
           if (!O) return;
@@ -1022,6 +1124,14 @@
     if (!priceOnly) drawSheet(w, B);
     drawOrderActions();
   }
+  /* On a draft order: keep the mix's choice, or take the other whole-package step for this order. */
+  function stepPick(r) {
+    var cur = O.overrides[r.ingredient_id] === 'down' || O.overrides[r.ingredient_id] === 'up' ? O.overrides[r.ingredient_id] : '';
+    function opt(v, text, off) { return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + (off ? ' disabled' : '') + '>' + esc(text) + '</option>'; }
+    return '<select class="stepsel" data-over="' + esc(r.ingredient_id) + '" aria-label="' + esc('Whole packages of ' + r.name + ' per batch') + '">' +
+      opt('', 'As the mix') + opt('down', 'Down to ' + qty(r.options.down.cf) + ' cu ft', !(r.options.down.cf > 0)) +
+      opt('up', 'Up to ' + qty(r.options.up.cf) + ' cu ft') + '</select><span class="sub">recipe: ' + esc(qty(r.targetCf)) + ' cu ft</span>';
+  }
   function sheetLine(prod, organic) { return 'Production: ' + prod + ' · Organic: ' + (organic || 'not set'); }
   function prodLine(rows) {
     return rows.length ? 'Production: ' + rows.map(function (r) { return r.name + ' ' + (r.on ? 'YES' : 'NO'); }).join(' · ') : '';
@@ -1043,7 +1153,8 @@
         (draft ? '<td class="n noprint">' + (canSet ? '<input class="numin sm" inputmode="numeric" data-over="' + esc(r.ingredient_id) + '" value="' +
           esc(O.overrides[r.ingredient_id] != null ? O.overrides[r.ingredient_id] : '') + '" placeholder="' + esc(part.perBatch) +
           '" aria-label="' + esc(plural(part.package, 2) + ' of ' + r.name + ' per batch') + '"><span class="sub">' + esc(plural(part.package, 2)) +
-          (r.suggested != null ? ' · ' + esc(qty(r.suggested, 1)) + ' worked out' : '') + '</span>' : '') + '</td>' : '') +
+          (r.suggested != null ? ' · ' + esc(qty(r.suggested, 1)) + ' worked out' : '') + '</span>'
+          : draft && r.kind === 'fit' && r.exact === false ? stepPick(r) : '') + '</td>' : '') +
         cols.map(function (c) {
           var on = !draft && !!O.checks[x.id + '|' + c]; if (on) done++;
           return '<td class="c bx">' + (draft ? '<span class="box"></span>'
