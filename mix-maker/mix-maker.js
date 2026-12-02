@@ -490,10 +490,6 @@
       vcol('tote', 'Per tote', 'mPriceTote', pick('toteSize', TOTE_SIZES, 'yd'), vrow('Weight of a tote', 'v-tote-weight')) + '</div>' +
       '<small id="mPriceNote"></small></div>' +
 
-      '<div class="panel" data-sec="pack"><div class="sect"><h2>Packaging and weight</h2><span class="muted">The whole mix packed one way or the other, not both. Sizes are picked under Pricing; bags per pallet are on the Settings tab.</span></div>' +
-      '<div class="scroll"><table><thead><tr><th></th><th class="n">Bags</th><th class="n">Totes</th></tr></thead><tbody id="packBody"></tbody></table></div>' +
-      '<small id="packNote"></small></div>' +
-
       '<label class="field">Notes<textarea id="notes" rows="2" maxlength="2000"></textarea></label>' +
       '<div class="hint" id="hint" role="alert"></div>' +
       '<div class="actions"><button class="btn primary" id="save">Save mix</button>' +
@@ -729,24 +725,11 @@
       inp.placeholder = show && r.suggested != null ? r.suggested.toFixed(2) : '0.00';
     });
     $('#v-bag-pallet').textContent = lb(v.bag.palletWeight);
-    $('#v-bag-palletn').textContent = has ? v.bag.perPallet + ' bags of ' + qty(E.bagSize) + ' cu ft on a pallet' : '';
+    $('#v-bag-palletn').textContent = has ? whole(v.bag.pallets) + ' ' + plural('pallet', v.bag.pallets) + ' · ' + v.bag.perPallet + ' bags of ' + qty(E.bagSize) + ' cu ft on each' : '';
     var note = $('#mPriceNote');
     note.textContent = !has ? '' : low ? 'A price here leaves less than the ' + qty(floor) + '% minimum margin.'
       : 'Leave a final price blank to use the suggested one. Each price is set on its own.';
     note.className = low ? 'badtext' : '';
-    function cell(x) { return '<td class="n mono">' + x + '</td>'; }
-    function lb(x) { return x == null ? '—' : esc(whole(x)) + ' lb'; }
-    $('#packBody').innerHTML = !has ? '<tr><td colspan="3" class="empty">Enter a mix size and ingredients to see the packaging.</td></tr>' :
-      '<tr><td>Size</td>' + cell(esc(qty(E.bagSize)) + ' cu ft') + cell(esc(qty(E.toteSize)) + ' yd') + '</tr>' +
-      '<tr><td><b>Number for ' + esc(qty(Y)) + ' yd</b></td>' + cell('<b>' + esc(whole(v.bag.count)) + '</b>') + cell('<b>' + esc(whole(v.tote.count)) + '</b>') + '</tr>' +
-      '<tr><td>Weight of each</td>' + cell(lb(v.bag.weight)) + cell(lb(v.tote.weight)) + '</tr>' +
-      '<tr><td>Per pallet</td>' + cell(esc(v.bag.perPallet)) + cell('<span class="muted">—</span>') + '</tr>' +
-      '<tr><td>Pallets</td>' + cell(esc(whole(v.bag.pallets))) + cell('<span class="muted">—</span>') + '</tr>' +
-      '<tr><td>Weight of a full pallet</td>' + cell(lb(v.bag.palletWeight)) + cell('<span class="muted">—</span>') + '</tr>';
-    var pn = $('#packNote');
-    pn.textContent = !has ? '' : w.man.lbsKnown
-      ? 'Whole mix about ' + whole(w.man.lbs) + ' lb · ' + whole(w.man.lbs / Y) + ' lb per finished yard' + (w.batches > 1 ? ' · ' + whole(w.man.lbsPerBatch) + ' lb per batch' : '') + '. Pallet weight does not include the pallet.'
-      : 'Weights show once every bulk ingredient has a weight per yard in the Products tool.';
   }
 
   /* ---------- customer: find one, or add it without leaving the mix ---------- */
