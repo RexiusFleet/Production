@@ -5505,6 +5505,7 @@ function backChoices(){
   // A pile recorded below zero is a records problem at the yard, not an empty pile — treat its level as unknown.
   const out = piles.map(p=>({key:'pile:' + p.id, label:p.name, pileId:p.id, onHand:p.onHand < 0 ? null : p.onHand}));
   String(DB.settings.backhaulExtras == null ? 'Food waste' : DB.settings.backhaulExtras).split(',').map(x=>x.trim()).filter(Boolean)
+    .filter(x=>!piles.some(p=>String(p.name).trim().toLowerCase() === x.toLowerCase()))
     .forEach(x=>out.push({key:'x:' + x, label:x, pileId:null, onHand:null}));
   return out;
 }
@@ -5871,7 +5872,9 @@ function openRecordHaul(pileId){
   if(!pl){ toast('The Ground Debris pile has not been read from Retail Yard yet'); return; }
   if(!BackSync.on()){ toast('Turn on “send updates to Retail Yard” in Settings to record debris hauls', 6000); return; }
   const trucks = boardTrucks();
-  openModal(`Record a haul — ${esc(pl.name)}`, `
+  const piles = debrisPiles().slice().sort((a,b)=>(a.role === 'ground' ? 0 : 1) - (b.role === 'ground' ? 0 : 1) || a.name.localeCompare(b.name));
+  openModal(`Record a haul`, `
+    <label class="field" style="margin-bottom:12px">What was hauled<select id="rhPile">${piles.map(x=>`<option value="${esc(x.id)}" ${x.id === pl.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     <div class="modepill" id="rhKind" style="margin-bottom:12px">
       <button type="button" data-k="internal" aria-pressed="true">Internal — our truck</button>
       <button type="button" data-k="external" aria-pressed="false">External — outside company</button></div>
@@ -5891,6 +5894,7 @@ function openRecordHaul(pileId){
     {label:'Cancel', cls:'ghost', onClick:closeModal},
     {label:'Record', cls:'primary', onClick: async m=>{
       const hint = $('#rhHint'), ext = $('#rhKind [aria-pressed="true"]').dataset.k === 'external';
+      const pl = debrisPiles().find(x=>x.id === $('#rhPile').value) || piles[0];
       const units = num($('#rhUnits').value, 0), date = $('#rhDate').value, yards = r1(u2yd(units));
       const t = truckById($('#rhTruck').value), loads = ext ? 1 : Math.round(num($('#rhLoads').value, 0)), who = $('#rhWho').value.trim();
       if(ext && !who){ hint.textContent = 'Enter the company.'; return; }
@@ -5912,22 +5916,23 @@ function openRecordHaul(pileId){
         hint.textContent = 'Not recorded — ' + e.message; btn.disabled = false; return;
       }
       const log = debrisLog();
-      log.push({id:uid(), date, kind: ext ? 'external' : 'internal', truckId: ext ? null : t.id, company: ext ? who : '', loads, yards, perLoad, eventId:String(row.id), at:new Date().toISOString()});
+      log.push({id:uid(), date, kind: ext ? 'external' : 'internal', truckId: ext ? null : t.id, company: ext ? who : '', loads, yards, perLoad, pileId:pl.id, pileName:pl.name, eventId:String(row.id), at:new Date().toISOString()});
       if(log.length > 300) log.splice(0, log.length - 300);
       if(ext){ DB.settings.lastExtHauler = who;
         extHauls().push({id:uid(), pileId:pl.id, hauler:who, date, time:'', yards, note:'', eventId:String(row.id), done:true}); }        // shows, done, in the Outside haulers column
-      else { const d = debrisDuty().find(x=>x.truckId === t.id && x.date === date && !x.done);                                   // that truck's debris day is now recorded
+      else { const d = pl.role !== 'ground' ? null : debrisDuty().find(x=>x.truckId === t.id && x.date === date && !x.done);     // that truck's debris day is now recorded
         if(d) Object.assign(d, {done:true, loads, yards, perLoad, eventId:String(row.id)}); }
       Store.save(); closeModal(); renderSchedule(); try{ renderConfirm(); }catch(e){} Piles.refresh();
       toast(`Recorded: ${ext ? who : t.name} hauled ${uTxt(yards)} of ${pl.name}${ext ? '' : ` in ${loads} load${loads>1?'s':''}`}`, 5000);
     }}
   ]);
   const upd = ()=>{ const u = num($('#rhUnits').value, 0), l = num($('#rhLoads').value, 0), ext = !$('#rhExt').hidden;
+    const pl = debrisPiles().find(x=>x.id === $('#rhPile').value) || piles[0];
     $('#rhNote').textContent = `One unit is ${unitYd()} yd. ${pl.name} is at ${uTxt(pl.onHand)}.` + (u > 0 ? ` This takes off ${uTxt(u2yd(u))} (${r1(u2yd(u))} yd)` + (!ext && l > 0 ? `, about ${Math.round(u/l*100)/100} units a load.` : '.') : ''); };
   $$('#rhKind button').forEach(b=>b.onclick = ()=>{
     $$('#rhKind button').forEach(x=>x.setAttribute('aria-pressed', String(x === b)));
     $('#rhInt').hidden = b.dataset.k !== 'internal'; $('#rhExt').hidden = b.dataset.k !== 'external'; upd(); });
-  $('#rhUnits').oninput = upd; $('#rhLoads').oninput = upd;
+  $('#rhUnits').oninput = upd; $('#rhLoads').oninput = upd; $('#rhPile').onchange = upd;
 }
 
 /* --------------------------------------------- outside haulers: a customer delivery */
@@ -6176,7 +6181,7 @@ function historyData(from, to){
         kind: k === 'delivery' ? 'Customer delivery' : (k === 'yard-haul' ? 'Retail Yard delivery' : 'Haul back'),
         what: k === 'delivery' ? [o.customer || '—', o.address || ''].filter(Boolean).join(' · ') : jobLabel(o),
         load: k === 'debris' && o.back ? `${uTxt(o.yards)} ${o.back.label}` : `${num(o.yards)} yd${prod ? ' ' + prod.name : ''}`,
-        yards: num(o.yards), debris: k === 'debris'});
+        yards: num(o.yards), debris: k === 'debris', cat: o.back ? o.back.label : ''});
       if(k === 'yard-haul') yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: o.outside.hauler + ' (outside)', driver: ''});
       return;
     }
@@ -6195,23 +6200,113 @@ function historyData(from, to){
     if(d.eventId) dutyEvents.add(String(d.eventId));
     if(!d.done || !(num(d.loads) > 0) || !inR(d.date)) return;
     const t = truckById(d.truckId), drv = (()=>{ try{ return (driverFor(d.date, d.truckId, d.start)||{}).name || ''; }catch(e){ return ''; } })();
-    debris.push({date: d.date, time: d.start || '', what: pileName, yards: num(d.yards), loads: num(d.loads), truck: t ? t.name : 'truck', driver: drv, how: 'Debris duty'});
+    debris.push({date: d.date, time: d.start || '', what: pileName, yards: num(d.yards), loads: num(d.loads), truck: t ? t.name : 'truck', driver: drv, how: 'Debris duty', edit: 'duty|' + d.id});
   });
   // "Record a haul" entries for our own trucks that were not already a debris day
   debrisLog().forEach(x=>{
     if(x.kind !== 'internal' || !inR(x.date) || (x.eventId && dutyEvents.has(String(x.eventId)))) return;
     const t = truckById(x.truckId);
-    debris.push({date: x.date, time: '', what: pileName, yards: num(x.yards), loads: num(x.loads, 1) || 1, truck: t ? t.name : 'truck', driver: '', how: 'Recorded haul'});
+    debris.push({date: x.date, time: '', what: x.pileName || (debrisPiles().find(p=>p.id === x.pileId)||{}).name || pileName, yards: num(x.yards), loads: num(x.loads, 1) || 1, truck: t ? t.name : 'truck', driver: '', how: 'Recorded haul', edit: 'log|' + x.id});
   });
   // outside haulers taking debris from Retail Yard
   extHauls().forEach(x=>{
     if(!x.done || !inR(x.date)) return;
     const pl = debrisPiles().find(p=>p.id === x.pileId), lg = debrisLog().find(l=>l.eventId && l.eventId === x.eventId);
     outside.push({date: x.date, time: x.time || '', hauler: x.hauler, kind: 'Debris haul', what: `${pl ? pl.name : pileName} from Retail Yard${x.note ? ' · ' + x.note : ''}`,
-      load: uTxt(x.yards), yards: num(x.yards), debris: true, loads: lg ? num(lg.loads, 1) || 1 : 1});
+      load: uTxt(x.yards), yards: num(x.yards), debris: true, cat: pl ? pl.name : pileName, loads: lg ? num(lg.loads, 1) || 1 : 1, edit: 'ext|' + x.id});
   });
   const srt = a=>a.sort((x,y)=>y.date.localeCompare(x.date) || String(x.time).localeCompare(String(y.time)));
   return {cust: srt(cust), yard: srt(yard), debris: srt(debris), outside: srt(outside)};
+}
+/** A recorded haul and every local record that points at it (debris day, haul log, outside hauler). */
+function haulRecord(src, id){
+  const ground = (groundPiles()[0]||{}).id || null;
+  let d = null, lg = null, x = null;
+  if(src === 'duty'){ d = debrisDuty().find(e=>e.id === id); if(!d) return null; lg = d.eventId ? debrisLog().find(l=>l.eventId === d.eventId) : null; }
+  else if(src === 'log'){ lg = debrisLog().find(l=>l.id === id); if(!lg) return null; x = lg.eventId ? extHauls().find(e=>e.eventId === lg.eventId) : null; }
+  else if(src === 'ext'){ x = extHauls().find(e=>e.id === id); if(!x) return null; lg = x.eventId ? debrisLog().find(l=>l.eventId === x.eventId) : null; }
+  else return null;
+  const ext = !!x || (lg && lg.kind === 'external');
+  return {d, lg, x, ext, eventId: (d && d.eventId) || (lg && lg.eventId) || (x && x.eventId) || null,
+    pileId: (lg && lg.pileId) || (x && x.pileId) || ground,
+    date: d ? d.date : (lg ? lg.date : x.date), truckId: d ? d.truckId : (lg ? lg.truckId : null),
+    company: x ? x.hauler : (lg ? lg.company : ''), loads: d ? num(d.loads) : (lg ? num(lg.loads, 1) : 1), yards: d ? num(d.yards) : (lg ? num(lg.yards) : num(x.yards))};
+}
+/**
+ * Correct (or remove) a haul that was recorded wrong. Retail Yard keeps a recorded haul as one entry
+ * that cannot be rewritten, so a correction writes the right entry first and then cancels the wrong
+ * one: the pile ends up as if the right numbers had been entered the first time.
+ */
+function openEditHaul(src, id){
+  const h = haulRecord(src, id); if(!h){ toast('That haul is no longer on file'); return; }
+  if(h.eventId && !BackSync.on()){ toast('Turn on “send updates to Retail Yard” in Settings to change a recorded haul', 6000); return; }
+  const pl = debrisPiles().find(p=>p.id === h.pileId), trucks = boardTrucks(), lockDay = !!h.d;      // a debris day stays on its truck and day
+  if(h.eventId && !pl){ toast('That pile has not been read from Retail Yard yet — try again in a moment'); return; }
+  openModal(`Edit recorded haul — ${pl ? pl.name : 'debris'}`, `
+    ${h.ext ? `<label class="field">Company<input type="text" id="ehWho" value="${esc(h.company||'')}" maxlength="60"></label>`
+            : `<div class="two"><label class="field">Truck<select id="ehTruck" ${lockDay ? 'disabled' : ''}>${trucks.map(t=>`<option value="${esc(t.id)}" ${t.id === h.truckId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+               <label class="field">Number of loads<input type="number" inputmode="numeric" id="ehLoads" min="1" step="1" value="${esc(h.loads)}"></label></div>`}
+    <div class="two" style="margin-top:8px">
+      <label class="field">Total volume hauled (units)<input type="number" inputmode="decimal" id="ehUnits" min="0.25" step="0.25" value="${esc(yd2u(h.yards))}"></label>
+      <label class="field">Date<input type="date" id="ehDate" value="${esc(h.date)}" max="${todayISO()}" ${lockDay ? 'disabled' : ''}></label>
+    </div>
+    <div class="small muted" style="margin-top:6px">One unit is ${unitYd()} yd.${lockDay ? ' This is a debris day, so its truck and date stay as booked.' : ''} The pile at Retail Yard is corrected to match.</div>
+    <div class="small" id="ehHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
+    {label:'Remove this haul', cls:'ghost', onClick: m=>{
+      const hint = $('#ehHint'), btn = [...m.querySelectorAll('footer .btn')].find(b=>/Remove/.test(b.textContent));
+      if(btn.dataset.sure !== '1'){ btn.dataset.sure = '1'; btn.textContent = 'Remove — are you sure?'; hint.textContent = 'This takes the haul off the record and puts the volume back on the pile.'; return; }
+      saveEditHaul(h, pl, null, m);
+    }},
+    {label:'Cancel', cls:'ghost', onClick:closeModal},
+    {label:'Save', cls:'primary', onClick: m=>{
+      const hint = $('#ehHint'), units = num($('#ehUnits').value, 0), yards = r1(u2yd(units));
+      const date = lockDay ? h.date : $('#ehDate').value, loads = h.ext ? Math.max(1, h.loads) : Math.round(num($('#ehLoads').value, 0));
+      const t = h.ext ? null : truckById(lockDay ? h.truckId : $('#ehTruck').value), who = h.ext ? $('#ehWho').value.trim() : '';
+      if(h.ext && !who){ hint.textContent = 'Enter the company.'; return; }
+      if(!h.ext && !t){ hint.textContent = 'Choose the truck.'; return; }
+      if(!h.ext && !(loads > 0)){ hint.textContent = 'Enter the number of loads.'; return; }
+      if(!(units > 0)){ hint.textContent = 'Enter the total volume hauled.'; return; }
+      if(!date || date > todayISO()){ hint.textContent = 'Pick the day it was hauled — today or earlier.'; return; }
+      if(yards > 3000 || loads > 60){ hint.textContent = 'That is more than gets hauled in a day — check the numbers.'; return; }
+      saveEditHaul(h, pl, {date, loads, yards, truck: t, who, perLoad: Math.round(units / loads * 100) / 100}, m);
+    }}
+  ]);
+}
+/** next = the corrected haul, or null to remove it. */
+async function saveEditHaul(h, pl, next, m){
+  const hint = $('#ehHint'), btns = [...m.querySelectorAll('footer .btn')]; btns.forEach(b=>b.disabled = true);
+  const fail = msg=>{ hint.textContent = msg; btns.forEach(b=>b.disabled = false); };
+  let row = null;
+  try{
+    if(next && h.eventId){
+      row = await BackSync._send('POST', '', {kind:'removal', bin_id:pl.id, qty_yd:next.yards, hauler:String(h.ext ? next.who : next.truck.name).slice(0,60), loads:next.loads,
+        happened_on:next.date, status:'scheduled', notes: (h.ext ? 'Outside hauler (Bulk Dispatch)' : `Hauled by ${next.truck.name} (Bulk Dispatch) — ${next.loads} load${next.loads>1?'s':''}, about ${next.perLoad} unit${next.perLoad===1?'':'s'} a load`) + ' — corrected entry'});
+      if(!row || !row.id) throw new Error('Retail Yard did not confirm it');
+      await BackSync._send('PATCH', `?id=eq.${encodeURIComponent(row.id)}&status=eq.scheduled`, {status:'done'});
+    }
+    if(h.eventId){
+      try{ await BackSync._send('PATCH', `?id=eq.${encodeURIComponent(h.eventId)}&status=eq.done`, {status:'cancelled'}); }
+      catch(e){   // the wrong entry could not be taken back: take the new one back too, so the pile is not counted twice
+        if(row && row.id){ try{ await BackSync._send('PATCH', `?id=eq.${encodeURIComponent(row.id)}&status=eq.done`, {status:'cancelled'}); }catch(_){} }
+        throw e;
+      }
+    }
+  }catch(e){
+    if(row && row.id){ try{ await BackSync._send('PATCH', `?id=eq.${encodeURIComponent(row.id)}&status=eq.scheduled`, {status:'cancelled'}); }catch(_){} }
+    return fail('Not saved — ' + e.message);
+  }
+  const ev = row && row.id ? String(row.id) : null;
+  if(next){
+    if(h.d) Object.assign(h.d, {done:true, loads:next.loads, yards:next.yards, perLoad:next.perLoad, eventId: ev || h.d.eventId});
+    if(h.lg) Object.assign(h.lg, {date:next.date, truckId: h.ext ? null : next.truck.id, company: h.ext ? next.who : '', loads:next.loads, yards:next.yards, perLoad:next.perLoad, eventId: ev || h.lg.eventId, editedAt:new Date().toISOString()});
+    if(h.x) Object.assign(h.x, {hauler:next.who, date:next.date, yards:next.yards, eventId: ev || h.x.eventId});
+  } else {
+    if(h.d) Object.assign(h.d, {done:false, loads:null, yards:null, perLoad:null, eventId:null});      // the day goes back to Confirm deliveries, loads to enter
+    if(h.lg) DB.settings.debrisLog = debrisLog().filter(l=>l !== h.lg);
+    if(h.x) DB.settings.extHauls = extHauls().filter(e=>e !== h.x);
+  }
+  Store.save(); closeModal(); renderSchedule(); try{ renderConfirm(); renderHistory(); renderMonthEnd(); }catch(e){} Piles.refresh();
+  toast(next ? 'Haul corrected' : 'Haul removed', 4000);
 }
 function monthBounds(ym){ const [y, m] = ym.split('-').map(Number); const last = new Date(y, m, 0).getDate();
   return {from: `${ym}-01`, to: `${ym}-${String(last).padStart(2,'0')}`}; }
@@ -6241,14 +6336,15 @@ function renderHistory(){
         h.yard.map(r=>`<tr>${day(r)}${td(r.product)}<td class="num">${r.yards} yd <span class="muted">(${esc(uTxt(r.yards))})</span></td>${td(r.bin)}${td(r.truck)}${td(r.driver)}</tr>`),
         'No product loads to Retail Yard confirmed in these dates.')) +
     histCard('Debris hauled back from Retail Yard', `${h.debris.reduce((a,r)=>a + r.loads, 0)} haul${h.debris.reduce((a,r)=>a + r.loads, 0) === 1 ? '' : 's'} · ${uTxt(sum(h.debris))}`,
-      histTable(['Date','What','Hauls','Volume','Truck','Driver','How it was recorded'],
-        h.debris.map(r=>`<tr>${day(r)}${td(r.what)}<td class="num">${r.loads}</td><td class="num">${esc(uTxt(r.yards))} <span class="muted">(${r1(r.yards)} yd)</span></td>${td(r.truck)}${td(r.driver)}${td(r.how)}</tr>`),
+      histTable(['Date','What','Hauls','Volume','Truck','Driver','How it was recorded',''],
+        h.debris.map(r=>`<tr>${day(r)}${td(r.what)}<td class="num">${r.loads}</td><td class="num">${esc(uTxt(r.yards))} <span class="muted">(${r1(r.yards)} yd)</span></td>${td(r.truck)}${td(r.driver)}${td(r.how)}<td style="text-align:right">${r.edit ? `<button class="btn sm" data-hauledit="${esc(r.edit)}">Edit</button>` : ''}</td></tr>`),
         'No debris hauls recorded in these dates.')) +
     `<h3 style="margin:18px 0 8px">Outside freight hauls</h3>` +
     histCard('Hauled by outside companies', `${h.outside.length} haul${h.outside.length === 1 ? '' : 's'}`,
-      histTable(['Date','Hauler','Type','Job','Load'],
-        h.outside.map(r=>`<tr>${day(r)}${td(r.hauler)}<td><span class="chip kind">${esc(r.kind)}</span></td>${td(r.what)}${td(r.load)}</tr>`),
+      histTable(['Date','Hauler','Type','Job','Load',''],
+        h.outside.map(r=>`<tr>${day(r)}${td(r.hauler)}<td><span class="chip kind">${esc(r.kind)}</span></td>${td(r.what)}${td(r.load)}<td style="text-align:right">${r.edit ? `<button class="btn sm" data-hauledit="${esc(r.edit)}">Edit</button>` : ''}</td></tr>`),
         'No outside hauls confirmed in these dates.'));
+  $$('#dhBody [data-hauledit]').forEach(b=>{ b.onclick = ()=>{ const [src, id] = b.dataset.hauledit.split('|'); openEditHaul(src, id); }; });
 }
 /** Month to date, by truck: debris hauls and product taken to Retail Yard. */
 function renderMonthEnd(){
@@ -6269,10 +6365,17 @@ function renderMonthEnd(){
       <tbody>${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td class="num">${r.loads}</td><td class="num">${vol(r.yards)}</td></tr>`).join('')}
       <tr style="background:var(--surface-2)"><td><b>Total</b></td><td class="num"><b>${tl}</b></td><td class="num"><b>${vol(ty)}</b></td></tr></tbody></table>`;
   };
-  const outDebris = h.outside.filter(r=>r.debris).map(r=>({truck: r.hauler + ' (outside)', loads: r.loads || 1, yards: r.yards}));
-  const debrisRows = group(h.debris.concat(outDebris), 'truck');
+  const outDebris = h.outside.filter(r=>r.debris).map(r=>({what: r.cat || 'Debris', truck: r.hauler + ' (outside)', loads: r.loads || 1, yards: r.yards}));
+  // one table per kind of haul back: Ground Debris and Food Waste always, anything else when it has hauls
+  const isFood = w=>/food/i.test(String(w||''));
+  const allBack = h.debris.concat(outDebris), gName = (groundPiles()[0]||{}).name || 'Ground Debris';
+  const food = allBack.filter(r=>isFood(r.what)), ground = allBack.filter(r=>!isFood(r.what) && (r.what === gName || /debris/i.test(r.what)));
+  const other = allBack.filter(r=>!food.includes(r) && !ground.includes(r));
+  const otherNames = [...new Set(other.map(r=>r.what))].sort();
   box.innerHTML =
-    histCard('Debris hauls by truck', 'Hauled back from Retail Yard', table('Truck', debrisRows, true, 'hauled')) +
+    histCard(`${gName} hauls by truck`, 'Hauled back from Retail Yard', table('Truck', group(ground, 'truck'), true, 'hauled')) +
+    histCard('Food Waste hauls by truck', 'Hauled back from Retail Yard', table('Truck', group(food, 'truck'), true, 'hauled')) +
+    otherNames.map(n=>histCard(`${n} hauls by truck`, 'Hauled back from Retail Yard', table('Truck', group(other.filter(r=>r.what === n), 'truck'), true, 'hauled'))).join('') +
     histCard('Product taken to Retail Yard by truck', 'Confirmed deliveries', table('Truck', group(h.yard, 'truck'), false, 'delivered')) +
     histCard('Product taken to Retail Yard by product', 'Same loads, split by product', table('Product', group(h.yard, 'product'), false, 'delivered'));
 }
