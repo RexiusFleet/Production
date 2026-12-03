@@ -594,6 +594,11 @@ svg.pin{flex:none}
 .reqqueue tr.stuck td{background:var(--crit-bg)}
 .reqqueue td.qname{font-weight:600;white-space:normal;min-width:150px}
 .reqqueue .qlate{color:var(--crit);font-weight:600}
+.reqqueue .qnote{margin-top:3px;padding:2px 0 2px 7px;border-left:3px solid var(--brand);font-weight:400;font-size:12px;white-space:normal;max-width:46ch}
+.reqqueue .qtrucks{white-space:normal}
+.reqqueue .tref{display:inline-block;margin:1px 5px 1px 0;padding:1px 7px;border:1px solid var(--rule);border-radius:999px;font-size:12px;white-space:nowrap;background:var(--surface-2)}
+.reqqueue .tref.est{border-style:dashed;background:transparent;color:var(--muted)}
+.scell .sub.jnote{font-style:italic;white-space:normal}
 .reqqueue .qmore{padding:6px 11px;border-top:1px solid var(--rule);font-size:11.5px}
 .reqqueue .qhead2{border-top:1px solid var(--rule)}
 .pilebox{display:grid;gap:7px;padding:10px 11px;font-size:12.5px}
@@ -2889,6 +2894,24 @@ function requestToOrder(r){
   };
 }
 
+/** What Jeff typed on the order in Retail Yard, for the request a load is for. */
+function reqNoteOf(o){
+  const r = o && o.requestId ? requestById(o.requestId) : null;
+  return r && r.note ? String(r.note).trim() : '';
+}
+/**
+ * Quick reference for a request: every yard truck that can bring it, and how much of
+ * that product it carries in one trip (Retail Yard's load size for the conditions picked;
+ * where Retail Yard has none on file for that truck and product, the truck's own limit).
+ */
+function reqTruckRef(r){
+  const p = reqProduct(r);
+  return activeTrucks().filter(isYardTruck).map(t=>{
+    const cap = Math.floor(num(haulCapacity(t, p).cap, 0) * 10 + 1e-6) / 10;
+    return {no: YardHauls.truckNo(t.id), cap, onFile: yardLoad(t, p) > 0};
+  }).filter(x=>x.cap > 0 && isFinite(x.cap)).sort((a,b)=>b.cap - a.cap || a.no.localeCompare(b.no));
+}
+
 /** Yards already on the board for this request. */
 function reqBooked(r){
   return r1((r.hauls||[]).reduce((a,h)=>{
@@ -4613,6 +4636,7 @@ function renderSchedule(){
           <div class="cust">${esc(jobLabel(o))}</div>
           ${o.driverId && byId(DB.drivers, o.driverId) ? `<div class="sub"><span class="drvchip" title="This driver is named on this load">Driver: ${esc(byId(DB.drivers, o.driverId).name)}</span></div>` : ''}
           <div class="sub">${esc(what)}</div>
+          ${reqNoteOf(o) ? `<div class="sub jnote" title="Note on the order in Retail Yard: ${esc(reqNoteOf(o))}">✎ ${esc(reqNoteOf(o))}</div>` : ''}
           ${jobKind(o) === 'delivery' && o.address ? `<div class="sub">${addrLink(o, String(o.address).split(',').slice(0,2).map(x=>x.trim()).filter(x=>x && !/^OR\b/i.test(x)).join(', '))}</div>` : ''}
           ${o.status === 'delivered' ? '' : thenStrip(iso, t.id, o.id)}
           ${backTxt ? `<div class="sub back">${esc(backTxt)}</div>` : ''}
@@ -5244,9 +5268,10 @@ function renderReqQueue(){
         <button class="btn sm" id="qPlaceStop" style="margin-left:auto">Cancel</button></div>`; })() : ''}
     ${open.length ? '' : '<div class="qmore muted">Nothing waiting — every request has a load booked.</div>'}
     <div class="qwrap"${open.length ? '' : ' hidden'}><table>
-      <thead><tr><th>#</th><th>Product</th><th>Bin space</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>Product</th><th>Trucks · one load, ${yardConditions()}</th><th>Bin space</th><th></th></tr></thead>
       <tbody>${open.map(r=>{
       const p = reqProduct(r), u = reqUrgency(r), st = binState(r);
+      const ref = reqTruckRef(r), note = r.note ? String(r.note).trim() : '';
       const full = st.known && st.room <= 0.01;
       const on = placing && placing.id === r.id;
       return `<tr class="${full?'stuck ':''}${on?'placing':''}" data-req="${esc(r.id)}" tabindex="0" draggable="true"
@@ -5254,7 +5279,12 @@ function renderReqQueue(){
         <td>${num(r.rank,0)? `<span class="rankchip">#${num(r.rank)}</span>` : ''}</td>
         <td class="qname">${esc(p? p.name : (r.product||'product not set'))}${
           r.goal === 'fill' ? ` <span class="chip kind">fill to ${Math.round(num(r.fillPct,0.9)*100)}%</span>` : ''}${
-          reqBooked(r)? ` <span class="muted small">· ${reqBooked(r)} yd already booked</span>` : ''}</td>
+          reqBooked(r)? ` <span class="muted small">· ${reqBooked(r)} yd already booked</span>` : ''}${
+          note ? `<div class="qnote" title="Note on the order in Retail Yard"><b>Note${r.requestedBy ? ' from ' + esc(String(r.requestedBy).split(' ')[0]) : ''}:</b> ${esc(note)}</div>` : ''}</td>
+        <td class="qtrucks">${ref.length ? ref.map(x=>`<span class="tref${x.onFile ? '' : ' est'}" title="${x.onFile
+              ? `Truck ${esc(x.no)}: Retail Yard's load size for this product, ${yardConditions()} (${esc(uTxt(x.cap))})`
+              : `Truck ${esc(x.no)}: no Retail Yard load size on file for this product, so this is the truck's own limit`}"><b>${esc(x.no)}</b> ${x.cap} yd</span>`).join('')
+            : '<span class="muted">no yard truck set up</span>'}</td>
         <td>${st.known
             ? (full ? '<span class="qlate">Full</span>' : `<b>${st.room} yd</b>`) +
               ` <span class="muted">· ${esc(r.bin||'bin')} holds ${st.current}${st.inbound? ' + '+st.inbound+' on the way' : ''} of ${st.capacity}</span>` +
@@ -5263,7 +5293,8 @@ function renderReqQueue(){
         <td style="white-space:nowrap"><button class="btn sm${on?'':' primary'}" data-reqgo="${esc(r.id)}">${on? 'Cancel' : 'Schedule'}</button>
           <button class="btn sm ghost" data-reqdel="${esc(r.id)}" title="Delete this request">Delete</button></td>
       </tr>`;
-    }).join('')}</tbody></table></div>
+    }).join('')}</tbody></table>${open.some(r=>reqTruckRef(r).some(x=>!x.onFile))
+        ? '<div class="qmore muted">Dashed truck = Retail Yard has no load size on file for that product on that truck; the truck’s own limit is shown.</div>' : ''}</div>
     <div class="qhead qhead2"><b>Loads scheduled for Retail Yard</b>
       <span class="muted small">${loads.length ? `${loads.length} load${loads.length>1?'s':''} · ${r1(loads.reduce((a,l)=>a+l.yards,0))} yd · each stays here until you confirm it delivered`
                                               : 'none booked'}</span></div>
@@ -5273,7 +5304,8 @@ function renderReqQueue(){
         <td>${l.date ? esc(prettyDate(l.date)) : '<span class="muted">no date</span>'}${
           l.when ? ` <span class="muted">· ${esc(l.when)}</span>` : ''}</td>
         <td>${esc(l.truck)}${orderNoDriver(orderById(l.orderId)) ? ' <span class="chip late">⚠ no driver</span>' : ''}</td>
-        <td class="qname">${esc(l.product)}${l.fill ? ' <span class="chip kind">fill</span>' : ''}</td>
+        <td class="qname">${esc(l.product)}${l.fill ? ' <span class="chip kind">fill</span>' : ''}${
+          l.note ? `<div class="qnote" title="Note on the order in Retail Yard"><b>Note:</b> ${esc(l.note)}</div>` : ''}</td>
         <td class="num">${l.units ? esc(uTxt(l.yards)) : l.yards + ' yd'}</td>
         <td>${esc(l.bin || '—')}</td>
         <td><span class="chip ${l.chip}">${esc(l.label)}</span>${
@@ -5394,7 +5426,7 @@ function yardLoadsOpen(){
         sort: (o.schedDate || h.date || '9999') + ' ' + (o.slotTime || (o.windowId === 'pm' ? '12:00' : '00:00')),
         truck: (t && t.name) || h.truckId || '—',
         product: p ? p.name : (r.product || 'product not set'),
-        yards: r1(num(o.yards, 0)), bin: r.bin || '', fill: r.goal === 'fill',
+        yards: r1(num(o.yards, 0)), bin: r.bin || '', fill: r.goal === 'fill', note: r.note ? String(r.note).trim() : '',
         label: dropped ? 'delivered — updating Retail Yard' : (o.schedDate && o.schedDate < todayISO() ? 'past due — not marked delivered' : 'scheduled'),
         chip: dropped ? 'warn' : (o.schedDate && o.schedDate < todayISO() ? 'late' : 'ok'),
         error: r.pushError || ''
