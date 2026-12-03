@@ -322,6 +322,18 @@ table.eom-t{width:100%;border-collapse:collapse;table-layout:fixed}
 .ord-free{display:block;margin-top:3px;font-size:.76rem;color:var(--muted);white-space:nowrap}
 .ord-free.none{color:var(--bad,#b3261e)}
 .ord-all{border:0;background:none;padding:0 0 0 4px;font:inherit;font-weight:600;color:var(--accent);cursor:pointer;text-decoration:underline}
+.asg-lines{display:inline-grid;gap:2px;vertical-align:middle}
+.asg-line{font-size:.82rem;white-space:nowrap;color:var(--muted)}
+.asg-line b{font-family:var(--f-mono);font-weight:600;color:var(--ink)}
+.asg-line.full b{color:#0d6827}.asg-line.part b{color:#7a4b00}
+.ost{margin-bottom:16px}
+.ost-t td{vertical-align:middle}
+.ost-t td.ost-c{vertical-align:top}
+.ost-t tr.first td{border-top:2px solid var(--line-strong)}
+.ost-bar{width:160px}
+.ost-bar .bar{display:block;height:8px;border-radius:99px;background:var(--sunken,#e9e9e4);overflow:hidden}
+.ost-bar .bar i{display:block;height:100%;background:#c98a1b;border-radius:99px}
+.ost-bar .bar i.full{background:#2d6a47}
 .asg{display:inline-block;font:600 .72rem/1 var(--f-mono);text-transform:uppercase;letter-spacing:.05em;padding:4px 7px;border-radius:999px;white-space:nowrap;vertical-align:middle}
 .asg-full{background:#dcefe1;color:#0d6827}.asg-part{background:#fbeccb;color:#7a4b00}.asg-none{background:var(--sunken,#eee);color:var(--muted)}
 .btn.asg-btn{min-height:26px;padding:0 9px;font-size:.78rem;margin-left:6px;vertical-align:middle}
@@ -1072,7 +1084,7 @@ const TABLES={
         {k:'notes',l:'Notes',get:r=>r.notes||''},
       ]},
     inventory:{label:'Inventory',view:'orcinv',cols:[],groups:{},rows:()=>[]},
-    sales:{label:'Sales log',simple:true,rows:()=>DB.orders.filter(o=>o.line===UI.line),addable:true,addLabel:'Add +',onAdd:()=>openOrderForm(null,UI.line),
+    sales:{label:'Sales log',simple:true,pre:()=>orderStatusHTML(UI.line),rows:()=>DB.orders.filter(o=>o.line===UI.line),addable:true,addLabel:'Add +',onAdd:()=>openOrderForm(null,UI.line),
       groups:{'':'None',customer:'Customer',done:'Completed',month:'Month'},
       /* biochar sales only need the date, products and notes */
       get cols(){return UI.line==='biochar'?this.allCols.filter(c=>!['so','po','ready','carrier','shipDate','freight'].includes(c.k)):this.allCols},
@@ -1082,7 +1094,7 @@ const TABLES={
         {k:'so',l:'Sales order #',get:r=>r.so||''},
         {k:'po',l:'PO',get:r=>r.po||''},
         {k:'products',l:'Products',get:r=>orderSummary(r)},
-        {k:'assigned',l:'Stock',get:r=>r.done?'':({full:'Assigned',part:'Part assigned',none:'Not assigned'})[assignState(r)]+(assignText(r)?': '+assignText(r):''),fmt:(v,r)=>assignCell(r)},
+        {k:'assigned',l:'Status',get:r=>r.done?'':({full:'Assigned',part:'Part assigned',none:'Not assigned'})[assignState(r)]+(assignText(r)?': '+assignText(r):''),fmt:(v,r)=>assignCell(r)},
         {k:'ready',l:'Ready',get:r=>r.ready?'Yes':'No',fmt:(v,r)=>r.done?'':`<input type="checkbox" data-ready="${esc(r.id)}" ${r.ready?'checked':''} aria-label="Ready">`},
         {k:'done',l:'Completed',get:r=>r.done?'Yes':'No',fmt:(v,r)=>`<input type="checkbox" data-done="${esc(r.id)}" ${r.done?'checked':''} aria-label="Completed">`},
         {k:'doneOn',l:'Completed on',get:r=>r.done?(r.doneOn||''):'',fmt:v=>v?fmtDate(v):''},
@@ -1798,9 +1810,11 @@ function assignOrder(o){const H=stockOf(o.line),A=assignedBy(o.line,o.id),used={
     if(n<want-1e-9){const p=saleProduct(o.line,l.key);short.push(`${fmtN(want-n,2)} ${p.unit} ${p.name}`)}});
   return short}
 /* ---- Production counts against open orders. A production record that has not been counted yet
-   (entered on the phone sheets or here) gives what it made to open orders still short of that product:
-   oldest order first for biochar, the ranked order for orchid. Only what that record added to stock is
-   handed out, and never more than is free. Each record is counted once. ---- */
+   gives what it made to open orders still short of that product, in the ranked order. Only what that
+   record added to stock is handed out, and never more than is free. Each record is counted once.
+   ORCHID ONLY. Biochar works differently: the production sheet says which open order it was made for
+   (counted when the sheet is sent); anything else goes into inventory and is assigned by hand from the
+   Sales log. Biochar records are only marked as seen here. ---- */
 function applyProduction(){
   if(typeof Live!=='undefined'&&Live.base&&!Live.hasApplied)return [];
   const sets=[['biochar','bio'],['orchid','orc'],['orchid','oin']],notes=[];let touched=false;
@@ -1808,7 +1822,7 @@ function applyProduction(){
     const pend=(DB[name]||[]).filter(r=>r.applied!==true);if(!pend.length)return;
     pend.sort((a,b)=>String(a.date).localeCompare(String(b.date))).forEach(r=>{
       touched=true;
-      if(r.status==='void'){r.applied=true;return}
+      if(r.status==='void'||line==='biochar'){r.applied=true;return}
       const H=stockOf(line),all=DB[name];DB[name]=all.filter(x=>x!==r);
       let W;try{W=stockOf(line)}finally{DB[name]=all}
       Object.keys(H).forEach(k=>{
@@ -1825,8 +1839,28 @@ function applyProduction(){
   if(touched)saveDB();
   return notes;
 }
+/* "3 ft socks: 5 / 10" for each product on an order: what has been made for it or assigned to it, of what was ordered */
+const lineProgress=(o,l)=>{const p=saleProduct(o.line,l.key),a=Math.min(+l.assigned||0,+l.qty||0),q=+l.qty||0;return {name:p.name,unit:p.unit,a,q,pct:q>0?Math.round(a/q*100):0,full:a>=q-1e-9}};
+/* the reporting window above the Sales log: every open order, product by product */
+function orderStatusHTML(line){
+  const open=line==='orchid'?rankedOrchid():(DB.orders||[]).filter(o=>o.line===line&&!o.done).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  if(!open.length)return '';
+  const H=stockOf(line),A=assignedBy(line);
+  return `<section class="ao ost"><div class="ao-h"><h3>Open order status</h3><span class="muted">${open.length} open · made or assigned / ordered</span></div>
+    <table class="grid ao-t ost-t"><thead><tr><th>Customer</th><th>Order date</th><th>Product</th><th class="r">Progress</th><th></th><th class="r">Still needed</th><th class="r">Free in inventory</th><th></th></tr></thead><tbody>
+    ${open.map(o=>o.lines.map((l,i)=>{const g=lineProgress(o,l),free=Math.max(0,r2((H[l.key]||0)-(A[l.key]||0)));
+      return `<tr class="ost-row ${i?'':'first'}" data-order="${esc(o.id)}">
+        ${i?'':`<td rowspan="${o.lines.length}" class="ost-c"><b>${esc(o.customer||'')}</b>${o.so?`<div class="muted num">${esc(o.so)}</div>`:''}</td><td rowspan="${o.lines.length}" class="ost-c">${fmtDate(o.date)}</td>`}
+        <td>${esc(g.name)}</td>
+        <td class="r num ${g.full?'asg-ok':''}">${fmtN(g.a,2)} / ${fmtN(g.q,2)} <small>${esc(g.unit)}</small></td>
+        <td class="ost-bar"><span class="bar"><i style="width:${g.pct}%" class="${g.full?'full':''}"></i></span></td>
+        <td class="r num">${g.full?'<span class="asg asg-full">Covered</span>':fmtN(g.q-g.a,2)}</td>
+        <td class="r num ${!g.full&&free>0?'':'muted'}">${g.full?'':fmtN(free,2)}</td>
+        ${i?'':`<td rowspan="${o.lines.length}" class="ost-c asg-td">${assignState(o)==='full'?'':`<button type="button" class="btn asg-btn primary" data-assign="${esc(o.id)}" title="Give this order what is free in inventory">Assign stock</button>`}${assignState(o)==='none'?'':`<button type="button" class="btn asg-btn" data-unassign="${esc(o.id)}" title="Put this order's stock back as free">Release</button>`}</td>`}</tr>`}).join('')).join('')}
+    </tbody></table></section>`;
+}
 const assignCell=o=>{if(o.done)return '';const st=assignState(o);
-  return `<span class="asg asg-${st}">${st==='full'?'Assigned':st==='part'?'Part assigned':'Not assigned'}</span>${st==='full'?'':`<button type="button" class="btn asg-btn primary" data-assign="${esc(o.id)}">Assign stock</button>`}${st==='none'?'':`<button type="button" class="btn asg-btn" data-unassign="${esc(o.id)}" title="Put this order's stock back as free">Release</button>`}`};
+  return `<span class="asg-lines">${o.lines.map(l=>{const g=lineProgress(o,l);return `<span class="asg-line ${g.full?'full':g.a>0?'part':''}">${esc(g.name)}: <b>${fmtN(g.a,2)} / ${fmtN(g.q,2)}</b></span>`}).join('')}</span><span class="asg asg-${st}" hidden>${st==='full'?'Assigned':st==='part'?'Part assigned':'Not assigned'}</span>${st==='full'?'':`<button type="button" class="btn asg-btn primary" data-assign="${esc(o.id)}">Assign stock</button>`}${st==='none'?'':`<button type="button" class="btn asg-btn" data-unassign="${esc(o.id)}" title="Put this order's stock back as free">Release</button>`}`};
 const assignText=o=>{const ls=o.lines.filter(l=>+l.assigned>0);return ls.length?ls.map(l=>{const p=saleProduct(o.line,l.key);return `${fmtN(l.assigned,2)} of ${fmtN(l.qty,2)} ${p.unit} ${p.name}`}).join(', '):''};
 const orderSummary=o=>o.lines.map(l=>{const p=saleProduct(o.line,l.key);return `${fmtN(l.qty,2)} ${p.unit} ${p.name}`}).join(', ');
 function openOrderForm(rec,line){
@@ -3319,9 +3353,10 @@ Live.load=async function(){
   const bn=id=>(Live.bin(id)||{}).name||'';
   Live.hasTotes=runs.length?'pending_totes' in runs[0]:!(await sb.from('production_runs').select('pending_totes').limit(1)).error;
   DB.bio=runs.map(r=>({id:r.id,date:r.production_date,job:r.job_type,hours:+r.hours,crew:(r.run_workers||[]).map(w=>Live.empName(w.employee_id)).filter(Boolean),
-    lines:(r.run_lines||[]).map(l=>{const it=Live.item(l.item_id);const o={dir:l.direction,item:keyOfLine(it,l.custom_name),qty:+l.qty};if(l.custom_size_ft!=null)o.size=+l.custom_size_ft;if(l.tote_count!=null){o.totes=+l.tote_count;o.toteSize=+l.tote_size_yd}return o}),
+    lines:(r.run_lines||[]).map(l=>{const it=Live.item(l.item_id);const o={dir:l.direction,item:keyOfLine(it,l.custom_name),qty:+l.qty};if(l.custom_size_ft!=null)o.size=+l.custom_size_ft;if(l.tote_count!=null){o.totes=+l.tote_count;o.toteSize=+l.tote_size_yd}if(l.order_id)o.order=l.order_id;return o}),
     pendingTotes:(r.pending_totes||[]).map(p=>({key:keyOfLine(Live.item(p.item_id),p.custom_name),count:+p.count})),
     boxes:r.boxes??0,pallets:r.pallets??0,orders:r.order_refs||[],notes:r.notes||'',status:r.status,voidReason:r.void_reason||'',source:r.source,applied:r.orders_applied!==false}));
+  Live.hasLineOrder=runs.some(r=>(r.run_lines||[]).length)?runs.some(r=>(r.run_lines||[]).some(l=>'order_id' in l)):!(await sb.from('run_lines').select('order_id').limit(1)).error;
   Live.hasApplied=runs.length?'orders_applied' in runs[0]:!(await sb.from('production_runs').select('orders_applied').limit(1)).error;
   DB.orc=dryer.map(r=>({id:r.id,date:r.production_date,product:bn(r.product_bin_id),yardsIn:+r.yards_in,yardsOut:+r.yards_out,hours:+r.hours,
     dest:r.destination==='bin'?'Bin':'Totes',bin:r.bin_id?bn(r.bin_id):'',totes:r.totes!=null?+r.totes:0,toteSize:r.tote_size_yd!=null?+r.tote_size_yd:null,crew:(r.dryer_run_workers||[]).map(w=>Live.empName(w.employee_id)).filter(Boolean),
@@ -3431,7 +3466,7 @@ Live.sync=async function(){
           const changed=f=>!old||JSON.stringify(old[f]||[])!==JSON.stringify(r[f]||[]);
           if(c==='bio'&&(changed('crew')||changed('lines'))){
             const ws=(r.crew||[]).map(n=>Live.empId(n)).filter(Boolean);
-            const ls=(r.lines||[]).filter(l=>+l.qty>0).map(l=>({direction:l.dir,qty:+l.qty,...itemOfKey(l.item,l.size),...(Live.hasTotes&&l.totes?{tote_count:+l.totes,tote_size_yd:+l.toteSize}:{})}));
+            const ls=(r.lines||[]).filter(l=>+l.qty>0).map(l=>({direction:l.dir,qty:+l.qty,...itemOfKey(l.item,l.size),...(Live.hasTotes&&l.totes?{tote_count:+l.totes,tote_size_yd:+l.toteSize}:{}),...(Live.hasLineOrder&&l.order?{order_id:l.order}:{})}));
             if(Live.hasAtomic)await must(sb.rpc('replace_run_children',{p_run:id,p_workers:ws,p_lines:ls}));
             else{await must(sb.from('run_workers').delete().eq('run_id',id));if(ws.length)await must(sb.from('run_workers').insert(ws.map(e=>({run_id:id,employee_id:e}))));
               await must(sb.from('run_lines').delete().eq('run_id',id));if(ls.length)await must(sb.from('run_lines').insert(ls.map(l=>({run_id:id,...l}))))}

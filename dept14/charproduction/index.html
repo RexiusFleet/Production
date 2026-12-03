@@ -58,6 +58,12 @@ textarea{min-height:80px;resize:vertical}
 .chip{border:1.5px solid var(--line-strong);background:var(--surface);border-radius:99px;padding:10px 16px;min-height:46px;font-weight:600;cursor:pointer}
 .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .jobs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ordpick{display:grid;gap:8px}
+.ordbtn{display:grid;gap:3px;text-align:left;border:1.5px solid var(--line-strong);background:var(--surface);border-radius:8px;padding:12px 14px;min-height:56px;cursor:pointer}
+.ordbtn b{font-weight:700}
+.ordbtn span{font-size:.9rem;color:var(--muted)}
+.ordbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.ordbtn[aria-pressed="true"] span{color:var(--accent-ink);opacity:.9}
 .jobs .chip{border-radius:8px;min-height:64px;font:700 1.3rem/1 var(--f-display);text-transform:uppercase;letter-spacing:.06em}
 
 /* Stepper rows */
@@ -139,6 +145,7 @@ async function loadSheet(){
   if(error)throw error;
   (data.employees||[]).forEach(e=>CAT.crew[e.name]=e.id);SHEET.crew=(data.employees||[]).map(e=>e.name);
   CAT.items=data.items||[];
+  SHEET.orders=Array.isArray(data.orders)?data.orders:[];     // open orders the sheet can be counted against
   if(Array.isArray(data.tote_sizes)&&data.tote_sizes.length)SHEET.toteSizes=data.tote_sizes.filter(t=>+t.yd>0);
   SHEET.blends=CAT.items.filter(i=>i.kind==='blend'&&!i.is_custom).map(i=>i.blend);
   SHEET.sockSizes=CAT.items.filter(i=>i.kind==='sock'&&!i.is_custom).map(i=>+(i.name.match(/[\d.]+/)||[0])[0]).filter(Boolean);
@@ -153,12 +160,28 @@ function charLine(direction,kind,blendOrName,qty,isCustom){
 /* typed names: a ":" would break the dashboard's product keys */
 const cleanName=s=>String(s||'').replace(/:/g,'-').trim();
 const charName=x=>x.blend==='__custom'?cleanName(x.cname):x.blend;
+/* ---------- open orders: the crew can say which order a sheet was made for ----------
+   What the sheet makes is counted against that order (3 ft socks 5 / 10). Anything the order doesn't
+   call for, anything over what it needs, and any sheet with no order picked goes into inventory. */
+const OUT_KIND={wash:'blend',sock:'sock',bag:'bag'};
+const itemById=id=>CAT.items.find(i=>i.id===id);
+const sameProd=(a,b)=>a.item_id===b.item_id&&(a.custom_name||'')===(b.custom_name||'')&&(+a.custom_size_ft||0)===(+b.custom_size_ft||0);
+function orderLineName(l){const it=itemById(l.item_id);if(!it)return 'Product';
+  if(it.kind==='sock')return `${l.custom_size_ft?+l.custom_size_ft:(it.name.match(/[\d.]+/)||[''])[0]} ft socks`;
+  if(it.kind==='bag')return `${l.custom_name||it.blend||'Custom'} bags`;
+  if(it.kind==='blend')return `${l.custom_name||it.blend||'Custom'} (washed)`;
+  return it.name}
+const fmtQ=n=>String(Math.round((+n||0)*100)/100);
+const fmtDay=d=>{try{return new Date(d+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})}catch(e){return d}};
+/* open orders that call for something this kind of job makes */
+function ordersFor(job){const k=OUT_KIND[job];if(!k)return [];
+  return (SHEET.orders||[]).map(o=>({...o,lines:(o.lines||[]).filter(l=>(itemById(l.item_id)||{}).kind===k)})).filter(o=>o.lines.length)}
 const LAST_CREW=store.get('sheet.lastCrew',[]);
 
 const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
 const cap=s=>s[0].toUpperCase()+s.slice(1);
 const fresh=()=>({date:today(),crew:LAST_CREW.filter(c=>SHEET.crew.includes(c)),hours:'',job:'',
-  raw:'',totes:'',logoTotes:'',washOut:{},washSize:{},washCustom:[],photos:[],inputs:[{blend:'',yd:'',bags:''}],socks:{},custom:[],boxes:'',pallets:'',orders:'',notes:''});
+  raw:'',totes:'',logoTotes:'',washOut:{},washSize:{},washCustom:[],photos:[],inputs:[{blend:'',yd:'',bags:''}],socks:{},custom:[],boxes:'',pallets:'',orders:'',orderId:'',notes:''});
 let F=fresh(), errors={};
 
 /* ---------- wash totes: sizes come from settings (1 yd, 2 yd for Washed); Custom = size written in Notes ---------- */
@@ -221,11 +244,17 @@ function render(){
       <button type="button" class="link" id="addCustom">+ Add a custom size</button>`)}
 
   if(j){
-    if(j==='sock'&&(SHEET.questions.includes('shipping')||SHEET.questions.includes('orders'))){
+    const open=ordersFor(j);
+    if(!open.some(o=>o.id===F.orderId))F.orderId='';
+    if(open.length)h+=`<div class="sect">Order</div>`+q('order','Is this for an open order?',`<div class="ordpick" role="group">
+        <button type="button" class="ordbtn" data-chip="orderId" data-v="" aria-pressed="${!F.orderId}"><b>No order</b><span>It goes into inventory</span></button>
+        ${open.map(o=>`<button type="button" class="ordbtn" data-chip="orderId" data-v="${esc(o.id)}" aria-pressed="${F.orderId===o.id}"><b>${esc(o.customer)} · ${esc(fmtDay(o.date))}</b>
+          <span>${o.lines.map(l=>`${esc(orderLineName(l))}: ${fmtQ(l.assigned)} / ${fmtQ(l.qty)}`).join(' · ')}</span></button>`).join('')}</div>`,
+      'What you made counts against the order you pick. Anything extra goes into inventory.');
+    if(j==='sock'&&SHEET.questions.includes('shipping')){
       h+=`<div class="sect">Wrap up</div>`;
-      if(SHEET.questions.includes('shipping'))h+=q('ship','Wrapped for shipping',`<div class="rows">
+      h+=q('ship','Wrapped for shipping',`<div class="rows">
         <div class="row"><span class="name">Pallets</span><div style="display:flex;align-items:center;gap:8px">${stepper('pallets',F.pallets,1,'','pallets')}</div></div></div>`);
-      if(SHEET.questions.includes('orders'))h+=q('orders','Orders filled',`<input type="text" data-k="orders" value="${esc(F.orders)}" autocomplete="off">`);
     }
     if(j==='sock'||j==='bag')h+=q('photos','Photos',`<div class="ph-grid">${F.photos.map((p,i)=>`<div class="ph"><img src="${esc(p.url)}" alt="Photo ${i+1}"><button type="button" class="ph-x" data-rmphoto="${i}" aria-label="Remove photo ${i+1}">✕</button></div>`).join('')}
       ${F.photos.length<12?`<label class="ph-add">Take photo<input type="file" accept="image/*" capture="environment" class="phInput" hidden></label><label class="ph-add">Camera roll<input type="file" accept="image/*" multiple class="phInput" hidden></label>`:''}</div>${PH_ERR?`<div class="err">${esc(PH_ERR)}</div>`:''}`);
@@ -274,7 +303,8 @@ $('#app').addEventListener('click',e=>{
   if(b.id==='addCustom'){F.custom.push({len:'',qty:''});render();return}
   if(b.dataset.rmcustom!=null){F.custom.splice(+b.dataset.rmcustom,1);render();return}
   if(b.id==='submit'){submit();return}
-  if(b.id==='again'){F=fresh();F.crew=store.get('sheet.lastCrew',[]).filter(c=>SHEET.crew.includes(c));BASE=snap();errors={};render();scrollTo(0,0);return}
+  if(b.id==='again'){F=fresh();F.crew=store.get('sheet.lastCrew',[]).filter(c=>SHEET.crew.includes(c));BASE=snap();errors={};render();scrollTo(0,0);
+    loadSheet().then(()=>{if(snap()===BASE)render()}).catch(()=>{});return}
 });
 
 /* ---------- validation + payload ---------- */
@@ -312,9 +342,12 @@ function payload(){
     if(F.job==='sock'){SHEET.sockSizes.forEach(s=>{if(!n(F.socks[s]))return;const it=CAT.items.find(i=>i.kind==='sock'&&!i.is_custom&&+(i.name.match(/[\d.]+/)||[0])[0]===s);lines.push({direction:'out',item_id:it?.id,qty:n(F.socks[s])})});
       F.custom.forEach(c=>n(c.qty)&&lines.push({direction:'out',item_id:customOf('sock')?.id,qty:n(c.qty),custom_size_ft:n(c.len)}))}
     if(F.job==='bag')F.inputs.forEach(x=>lines.push(charLine('out','bag',charName(x),n(x.bags),x.blend==='__custom')))}
+  /* made for an order: mark each line the order calls for; the rest goes into inventory */
+  const ord=F.orderId?ordersFor(F.job).find(o=>o.id===F.orderId):null;
+  if(ord)lines.forEach(l=>{if(l.direction==='out'&&ord.lines.some(x=>sameProd(x,l)))l.order_id=ord.id});
   return {production_date:F.date,job_type:F.job,hours:n(F.hours),worker_ids:F.crew.map(c=>CAT.crew[c]),
     boxes:null,pallets:F.job==='sock'?n(F.pallets):null,
-    order_refs:F.job!=='sock'?[]:F.orders.split(',').map(s=>s.trim()).filter(Boolean),notes:F.notes.trim(),lines,...(pending.length?{pending_totes:pending}:{})};
+    order_refs:[],notes:F.notes.trim(),lines,...(pending.length?{pending_totes:pending}:{})};
 }
 let sending=false;
 async function submit(){
@@ -335,12 +368,14 @@ async function submit(){
   }
   store.set('sheet.lastCrew',F.crew);
   PHOTOS={runId,left:(F.job==='sock'||F.job==='bag')?F.photos.slice():[]};
+  { const ord=F.orderId?(SHEET.orders||[]).find(o=>o.id===F.orderId):null,hit=p.lines.filter(l=>l.order_id);
+    DONE_NOTE=ord&&hit.length?`Counted against ${ord.customer} · ${fmtDay(ord.date)}`:(ord?`Nothing on this sheet is on that order, so it went into inventory`:'Went into inventory'); }
   if(PHOTOS.left.length){btn.textContent='Sending photos…';await uploadPhotos()}
   sending=false;
   doneScreen();
 }
 /* photos go up after the sheet is saved, into runs/<run id>/ */
-let PHOTOS={runId:null,left:[]};
+let PHOTOS={runId:null,left:[]},DONE_NOTE='';
 async function uploadPhotos(){
   const still=[];
   for(const p of PHOTOS.left){const name=`runs/${PHOTOS.runId}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}.jpg`;
@@ -356,6 +391,7 @@ function doneScreen(){
   $('#app').innerHTML=`<div class="done">
     <div class="tick" aria-hidden="true">✓</div>
     <h2>Sent</h2>
+    ${DONE_NOTE?`<div class="summary">${esc(DONE_NOTE)}</div>`:''}
     ${n?`<div class="formerr">${n} photo${n===1?'':'s'} didn’t send</div><button type="button" class="ghostbtn" id="retryPhotos">Send photos again</button>`:''}
     <button type="button" class="ghostbtn" id="again">Submit another job</button>
   </div>`;
