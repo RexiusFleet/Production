@@ -496,6 +496,11 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .wnext{margin-top:5px;padding:3px 7px;border-radius:3px;font-size:11px;line-height:1.35;white-space:normal}
 .wnext.reload{background:#fff3cd;color:#5c4400;box-shadow:inset 3px 0 0 #eda100}
 .wnext.home{background:#dff3e4;color:#0b5a23;box-shadow:inset 3px 0 0 #0f7a2e}
+/* On a slotted truck the "Then →" line is a bar of its own under the event: pushed to the bottom,
+   edge to edge, on a solid background that covers the event's tint and outline. */
+.scell.booked .wnext.under{margin:auto -8px -5px;padding:4px 8px;border-radius:0 0 3px 3px;border-top:3px solid var(--surface);position:relative}
+.scell.booked .wnext.under.home{background:#dff3e4}
+.scell.booked .wnext.under.reload{background:#fff3cd}
 .adddrv{font:inherit;font-size:11px;font-weight:700;color:#fff;background:var(--crit);border:0;border-radius:3px;padding:2px 7px;cursor:pointer;white-space:nowrap}
 .adddrv:hover{filter:brightness(1.15)}
 .maplink{display:inline-flex;align-items:center;gap:4px;margin-left:8px;font-size:12px;font-weight:600;white-space:nowrap;padding:3px 9px;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--surface);color:inherit;text-decoration:none}
@@ -4629,7 +4634,7 @@ function renderSchedule(){
           : (jobKind(o) === 'yard-haul' && !o.back && dutyOn(iso, t.id) ? '↩ debris back' : '');
         let when = '', whenCls = '';
         if(o.status === 'delivered'){ when = 'delivered'; whenCls = 'muted'; }
-        else if(s){
+        else if(s && !inter){      // our own yard-to-yard runs (restock, haul back) show no arrival or late line
           const d = Math.round(s.drift||0), tol = num(DB.settings.lateTol, 30);
           when = 'arrives ' + min2hm(s.arriveMin) + (Math.abs(d) <= 10 ? '' : (d > 0 ? ` · ${d} min late` : ` · ${-d} min early`));
           whenCls = d > tol ? 'bad' : '';
@@ -4640,18 +4645,17 @@ function renderSchedule(){
           ${isNewOrder(o)? '<i class="newdot" title="added since you last marked seen"></i>':''}
           <input type="checkbox" class="del" data-del="${esc(o.id)}" ${o.status==='delivered'?'checked':''}
                  title="Delivered" onclick="event.stopPropagation()">
+          <div class="cust">${esc(jobLabel(o))}</div>
           ${yardHaul ? `<div class="ypair">
-            <div class="yprod" title="Going out to Retail Yard"><b>${prod ? esc(productShort(prod)) : 'Product not set'}</b>${num(o.yards) ? ` <span>${num(o.yards)} yd</span>` : ''}</div>
-            ${backTxt ? `<div class="yback" title="Coming back from Retail Yard on the same truck">${esc(backTxt)}</div>` : ''}</div>
-          <div class="sub">${esc(jobLabel(o))}${jobRoute(o) ? ' · ' + esc(jobRoute(o)) : ''}</div>`
-          : `<div class="cust">${esc(jobLabel(o))}</div>`}
+            <div class="yprod" title="Going out to Retail Yard${jobRoute(o) ? ' · ' + esc(jobRoute(o)) : ''}"><b>${prod ? esc(productShort(prod)) : 'Product not set'}</b>${num(o.yards) ? ` <span>${num(o.yards)} yd</span>` : ''}</div>
+            ${backTxt ? `<div class="yback" title="Coming back from Retail Yard on the same truck">${esc(backTxt)}</div>` : ''}</div>` : ''}
           ${o.driverId && byId(DB.drivers, o.driverId) ? `<div class="sub"><span class="drvchip" title="This driver is named on this load">Driver: ${esc(byId(DB.drivers, o.driverId).name)}</span></div>` : ''}
           ${yardHaul ? '' : `<div class="sub">${esc(what)}</div>`}
           ${!yardHaul && backTxt ? `<div class="sub back">${esc(backTxt)}</div>` : ''}
           ${reqNoteOf(o) ? `<div class="sub jnote" title="Note on the order in Retail Yard: ${esc(reqNoteOf(o))}">✎ ${esc(reqNoteOf(o))}</div>` : ''}
           ${jobKind(o) === 'delivery' && o.address ? `<div class="sub">${addrLink(o, String(o.address).split(',').slice(0,2).map(x=>x.trim()).filter(x=>x && !/^OR\b/i.test(x)).join(', '))}</div>` : ''}
-          ${o.status === 'delivered' ? '' : thenStrip(iso, t.id, o.id)}
           ${when || orderNoDriver(o) ? `<div class="sub when ${whenCls}">${orderNoDriver(o) ? `<button type="button" class="adddrv" data-adddrv="${esc(o.id)}" title="Nobody is assigned to this truck or this order — click to add a driver">⚠ no driver · add</button>` + (when ? ' · ' : '') : ''}${esc(when)}</div>` : ''}
+          ${o.status === 'delivered' ? '' : thenStrip(iso, t.id, o.id).replace('class="wnext ', 'class="wnext under ')}
         </div>`;
       } else if(blocked.includes(time)){
         html += `<div class="scell blocked" style="${pos}" data-slot="${esc(t.id)}|${esc(time)}">Don't schedule</div>`;
