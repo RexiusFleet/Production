@@ -9505,7 +9505,10 @@ function editTruck(id){
     {label:'Save',cls:'primary',onClick:m=>{
       const bx = readBoxes(m);
       if(!bx.length){ toast('A truck needs at least one box with a size'); return; }
-      const rec = {id:t.id||uid('t'), name:val(m,'name')||'Truck', active:val(m,'active'),
+      // Keep what the form does not show — above all whether the truck runs AM/PM waves or hourly slots.
+      // Dropping that on save put a wave truck back on the hourly grid, and its wave orders had no truck.
+      const rec = {...(t||{}), scheduleMode: (t && t.scheduleMode) || (bx.length > 1 ? 'window' : 'slot'),
+        id:t.id||uid('t'), name:val(m,'name')||'Truck', active:val(m,'active'),
         color:val(m,'color'), slotMinutes:num(val(m,'slotMinutes'),60), boxes:bx,
         weightCapacity:num(val(m,'weightCapacity')),
         shiftStart:val(m,'shiftStart'), shiftEnd:val(m,'shiftEnd'),
