@@ -6,7 +6,7 @@
                    Minimum for a mix | Minimum unit | Paid for by | Cost | Incoming cost |
                    Name in a recipe | Organic class | Active | Last count | New count
      Bulk:         Current name in the tool | Product name | Category | Supplier | Cost per yard |
-                   Lbs per yard | Organic class | In Mix Maker | Active
+                   Counted in | Minimum for a mix | Minimum unit | Lbs per yard | Organic class | In Mix Maker | Active
    Rules: a row is matched by "Current name in the tool" (or, when that is blank, by
    Product name); no match and no current name = a new item. Only the columns the file has
    are touched. Nothing is saved until the preview is approved. A supplier name is tied to
@@ -24,10 +24,12 @@
     fert: [['cur', 'Current name in the tool'], ['name', 'Product name'], ['grp', 'Group'], ['supplier', 'Supplier'], ['unit', 'Counted in'],
            ['minQty', 'Minimum for a mix'], ['minUnit', 'Minimum unit'], ['owner', 'Paid for by'], ['cost', 'Cost'], ['next', 'Incoming cost'],
            ['mix_name', 'Name in a recipe'], ['org', 'Organic class'], ['active', 'Active'], ['last', 'Last count'], ['count', 'New count']],
-    bulk: [['cur', 'Current name in the tool'], ['name', 'Product name'], ['category', 'Category'], ['supplier', 'Supplier'], ['cost', 'Cost per yard'],
+    bulk: [['cur', 'Current name in the tool'], ['name', 'Product name'], ['category', 'Category'], ['supplier', 'Supplier'], ['unit', 'Counted in'],
+           ['minQty', 'Minimum for a mix'], ['minUnit', 'Minimum unit'], ['cost', 'Cost per yard'],
            ['lbs', 'Lbs per yard'], ['org', 'Organic class'], ['mix', 'In Mix Maker'], ['active', 'Active']]
   };
-  var SIGN = { fert: ['unit', 'minUnit', 'count', 'minQty'], bulk: ['lbs', 'cost', 'mix', 'category'] };
+  /* the columns only one of the two lists has: how a sheet is told apart */
+  var SIGN = { fert: ['owner', 'count', 'next', 'grp', 'mix_name', 'last'], bulk: ['lbs', 'mix', 'category'] };
   var WORD = { fert: 'fertilizer', bulk: 'bulk material' }, TAB = { fert: 'Fertilizers', bulk: 'Bulk Inventory' };
 
   function norm(s) { return String(s == null ? '' : s).toLowerCase().replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
@@ -96,6 +98,7 @@
         var b = bi[p.id] || {}, l = (links[p.id] || []).sort(function (x, y) { return (y.is_primary ? 1 : 0) - (x.is_primary ? 1 : 0) || supName(N, x.supplier_id).localeCompare(supName(N, y.supplier_id)); });
         return { id: p.id, raw: p, name: p.name, category: p.category || '', supIds: l.map(function (x) { return x.supplier_id; }),
                  supplier: l.map(function (x) { return supName(N, x.supplier_id); }).filter(Boolean).join('; '),
+                 unit: b.unit || '', minUnit: b.min_qty == null ? '' : b.min_unit === 'cf' ? 'cf' : 'yd', minQty: b.min_qty == null ? null : Number(b.min_qty),
                  cost: b.cost_per_yard == null ? null : Number(b.cost_per_yard), lbs: p.lbs_per_yard == null ? null : Number(p.lbs_per_yard),
                  org: b.organic_class || '', mix: !!b.in_mixes, active: p.active !== false };
       });
@@ -128,6 +131,8 @@
         });
         if (best && map[best[0]] == null) map[best[0]] = c;
       }
+      var other = kind === 'fert' ? 'bulk' : 'fert', theirs = COLS[other].filter(function (c) { return SIGN[other].indexOf(c[0]) !== -1; }).map(function (c) { return norm(c[1]); });
+      if (row.some(function (v) { return theirs.indexOf(norm(v)) !== -1; })) continue;      /* that is the other list */
       if (map.name != null && SIGN[kind].some(function (s) { return map[s] != null; })) return { at: r, map: map };
     }
     return null;
@@ -226,6 +231,17 @@
         }
       } else {
         if (has('category')) put('category', 'Category', cell('category'));
+        if (has('unit') && costCols) put('unit', 'Counted in', cell('unit'));
+        if (has('minQty') && costCols) {                 /* the smallest amount a batch takes: yards unless the sheet says cu ft */
+          var bt = cell('minQty'), bq = bt === '' ? null : Math.round(num(bt) * 10000) / 10000, bu = has('minUnit') ? unitOf(cell('minUnit')) : (was.minUnit || 'yd');
+          if (bq !== null && !(bq > 0 && bq < 1000)) bad('Minimum for a mix has to be a number, or blank for any amount.');
+          else if (bq !== null && bu !== 'yd' && bu !== 'cf' && bu !== '') bad('Minimum unit has to be yd or cu ft.');
+          else {
+            bu = bq === null ? '' : bu || 'yd';
+            var wasB = was.minQty == null ? '' : was.minQty + (was.minUnit === 'cf' ? ' cu ft' : ' yd'), nowB = bq === null ? '' : bq + (bu === 'cf' ? ' cu ft' : ' yd');
+            if (wasB !== nowB) { want.minUnit = bu; want.minQty = bq; row.changes.push({ label: 'Minimum for a mix', from: wasB || 'Any amount', to: nowB || 'Any amount' }); }
+          }
+        }
         money('cost', 'Cost per yard');
         if (has('lbs')) { var lt = cell('lbs'), lv = lt === '' ? null : num(lt); if (lv !== null && !(lv > 0 && lv < 10000)) bad('Lbs per yard must be between 1 and 9,999.'); else put('lbs', 'Lbs per yard', lv); }
         if (has('mix') && costCols) { var mx = yn(cell('mix')); if (mx === null) bad('In Mix Maker has to be Yes or No.'); else if (mx !== undefined) put('mix', 'In Mix Maker', mx); }
@@ -334,8 +350,10 @@
           if (x.isNew && row.active == null) row.active = true;
           if (x.isNew) id = must(await core.from('products').insert(row).select('id').single()).id;
           else if (Object.keys(row).length) { var u2 = await core.from('products').update(row).eq('id', id); if (u2.error) throw u2.error; }
-          if (N.canCost && (s.cost !== undefined || s.org !== undefined || s.mix !== undefined)) {
+          if (N.canCost && (s.cost !== undefined || s.org !== undefined || s.mix !== undefined || s.unit != null || s.minUnit !== undefined)) {
             var inv = { product_id: id, cost_per_yard: s.cost !== undefined ? s.cost : was ? was.cost : null,
+                        unit: s.unit != null ? s.unit : was ? was.unit : '', min_qty: s.minUnit !== undefined ? s.minQty : was ? was.minQty : null,
+                        min_unit: (s.minUnit !== undefined ? s.minUnit : was ? was.minUnit : '') || null,
                         organic_class: (s.org !== undefined ? s.org : was ? was.org : '') || null, in_mixes: s.mix !== undefined ? s.mix : was ? was.mix : false };
             if (s.cost !== undefined) inv.needs_cost_check = false;
             must(await core.from('bulk_inventory').upsert(inv, { onConflict: 'product_id' }));
@@ -423,11 +441,11 @@
   /* ================= download the list in the same layout ================= */
   async function download(kind) {
     try {
-      var N = await loadNow(kind), cols = COLS[kind].filter(function (c) { return N.canCost || !/^(cost|next|org|mix)$/.test(c[0]) || (kind === 'fert' && c[0] === 'org'); });
+      var N = await loadNow(kind), cols = COLS[kind].filter(function (c) { return N.canCost || (kind === 'fert' ? !/^(cost|next)$/.test(c[0]) : !/^(cost|org|mix|unit|minQty|minUnit)$/.test(c[0])); });
       var rows = [cols.map(function (c) { return c[1]; })].concat(N.rows.map(function (r) {
         return cols.map(function (c) {
           var k = c[0];
-          return k === 'cur' || k === 'name' ? r.name : k === 'count' ? '' : k === 'minUnit' ? (UNIT[r.minUnit] || '') : k === 'org' ? (ORG[r.org] || '')
+          return k === 'cur' || k === 'name' ? r.name : k === 'count' ? '' : k === 'minUnit' ? (kind === 'bulk' && r.minUnit === 'yd' ? 'yd' : UNIT[r.minUnit] || '') : k === 'org' ? (ORG[r.org] || '')
             : k === 'owner' ? (r.owner === 'customer' ? 'Customer' : 'Rexius') : k === 'active' || k === 'mix' ? (r[k] ? 'Yes' : 'No') : r[k] == null ? '' : r[k];
         });
       }));

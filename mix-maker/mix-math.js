@@ -232,6 +232,12 @@ var MixMath = (function () {
           if (pkgIng.needs_cost_check) out.unchecked = true;
           lbsYd = n(pkgIng.lbs_per_yard);
         } else {                                         /* loose material: yards */
+          var stepY = n(ing.min_yards), perY = yards / B;  /* taken in steps: a quarter-yard bucket, a whole tote */
+          if (ok(stepY) && stepY > 0 && perY > 0) {
+            var eachY = Math.max(stepY, Math.round(perY / stepY + 1e-9) * stepY);
+            row.minYards = stepY; row.targetYards = round(perY, 4); row.rounded = Math.abs(eachY - perY) > 0.0005;
+            yards = eachY * B;
+          }
           row.kind = 'yards'; row.yards = round(yards, 4); row.perBatchYards = round(yards / B, 4);
           if (ing.package === 'unit' && ypp) row.units = round(yards / ypp, 2);
           row.cost = ok(cost) && ypp ? yards * cost / ypp : null;

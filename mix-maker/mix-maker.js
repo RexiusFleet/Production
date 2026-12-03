@@ -244,6 +244,7 @@
     products.forEach(function (p) {
       var b = bi[p.id]; if (!b) return;
       out.push({ id: 'p:' + p.id, source: 'bulk', name: p.name, stockName: p.name, basis: 'volume', package: 'yard', yards_per_package: 1,
+                 min_yards: b.min_qty == null ? null : b.min_unit === 'cf' ? Number(b.min_qty) / 27 : Number(b.min_qty), unit: b.unit || '',
                  cost: b.cost_per_yard, needs_cost_check: !!b.needs_cost_check, lbs_per_yard: p.lbs_per_yard, organic_class: b.organic_class || null,
                  active: !!(p.active && b.in_mixes), notes: '', reserved: [], customerSupplied: false });
     });
@@ -815,6 +816,10 @@
         var packs = r && t && (r.kind === 'split' || r.kind === 'package' || r.kind === 'weighed' || r.kind === 'fit');
         pb.textContent = packs ? t.perBatch + (r.kind === 'split' ? ' (' + qty(r.suggested, 1) + ' ' + plural(r.parts[1].package, r.suggested) + ' worked out)' : '') : '';
         tt.textContent = packs ? t.total.replace(/ \(.*\)$/, '') : r && t && r.units != null ? qty(r.units) + ' u' : '';
+        if (r && Y && r.kind === 'yards' && r.rounded) {   /* a bulk material taken in steps: what the batch really takes */
+          pb.textContent = 'Uses ' + qty(r.perBatchYards) + ' yd · ' + qty(r.minYards) + ' yd steps';
+          tt.textContent = 'Uses ' + qty(r.yards) + ' yd';
+        }
         /* Weighed out in steps (whole 50 lb bags, or to the pound): say what the batch really takes. */
         if (r && Y && r.kind === 'lbs' && r.rounded) {
           pb.textContent = 'Uses ' + qty(r.perBatchLbs) + ' lb · ' + qty(r.minLbs) + ' lb steps';

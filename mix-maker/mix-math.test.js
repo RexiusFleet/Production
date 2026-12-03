@@ -169,4 +169,9 @@ eq([lm('').item_id, lm('').totalLbs, lm('').cost, lm('').note], ['f:b', 50, 10, 
 eq([lm('Marion Ag').item_id, lm('Marion Ag').cost, lm('Marion Ag').note], ['f:a', 12, 'Marion Ag only · 4 Way Lime Bags'], 'one supplier: that supplier\'s line and cost');
 eq(M.manifest({ ingredients: lime, yards: 10, multiplier: 1, batches: 2, customerId: 'c9', lines: [{ ingredient_id: lk, name: '4 Way Lime', supplier: '', amount: 5 }] }).rows[0].item_id, 'f:c', 'stock held for this customer is used first');
 eq([lm('Nobody').missing, lm('Nobody').cost], [true, null], 'a supplier with nothing stocked: not stocked, no cost');
+// --- a bulk material with a minimum: each batch takes whole steps of it
+const stepIng = [{ id: 'p:a', source: 'bulk', name: 'Bark', basis: 'volume', package: 'yard', yards_per_package: 1, cost: 10 },
+                 { id: 'p:s', source: 'bulk', name: 'Sand', basis: 'volume', package: 'yard', yards_per_package: 1, cost: 40, min_yards: 0.25 }];
+const sm = M.manifest({ ingredients: stepIng, yards: 10, multiplier: 1, batches: 3, lines: [{ ingredient_id: 'p:a', amount: 90 }, { ingredient_id: 'p:s', amount: 10 }] });
+eq([sm.rows[1].perBatchYards, sm.rows[1].yards, sm.rows[1].rounded, sm.rows[1].cost, sm.rows[0].rounded], [0.25, 0.75, true, 30, undefined], 'bulk minimum: 0.333 yd a batch becomes one 0.25 yd step, priced at what is used');
 console.log(fail ? fail + ' FAILED' : 'all math checks passed');

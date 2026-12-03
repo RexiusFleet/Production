@@ -22,6 +22,13 @@
     var t = String(v == null ? '' : v).replace(/[$,\s]/g, '').replace(/(lbs?|#)$/i, '');
     return t === '' || !/^\d*\.?\d+$/.test(t) ? NaN : parseFloat(t);
   }
+  /* "counted in yards · minimum 0.25 yd a batch" */
+  function minText(b) {
+    var parts = [];
+    if (b.unit) parts.push('counted in ' + b.unit);
+    if (b.min_qty != null) parts.push('minimum ' + Number(b.min_qty) + (b.min_unit === 'cf' ? ' cu ft' : ' yd') + ' a batch');
+    return parts.join(' · ');
+  }
   function costText(v) { return v == null ? '' : Number(v).toFixed(4).replace(/0{1,2}$/, ''); }
   function fmtDate(d) { return d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
   function must(r) { if (r.error) throw r.error; return r.data; }
@@ -114,7 +121,7 @@
     $('#b-rows').innerHTML = list.length ? list.map(function (p) {
       var b = p.inv, multi = p.sups.length > 1;
       return '<tr class="' + (p.active ? '' : 'off') + (multi ? ' parent' : '') + '"><td class="name"><b>' + esc(p.name) + '</b>' + (p.active ? '' : ' <span class="tag">Inactive</span>') +
-        (p.category ? '<span class="sub">' + esc(p.category) + '</span>' : '') + (multi ? '<span class="sub">' + p.sups.length + ' suppliers</span>' : '') + '</td>' +
+        (p.category ? '<span class="sub">' + esc(p.category) + '</span>' : '') + (minText(b) ? '<span class="sub" data-min="' + esc(p.id) + '">' + esc(minText(b)) + '</span>' : '') + (multi ? '<span class="sub">' + p.sups.length + ' suppliers</span>' : '') + '</td>' +
         '<td>' + (multi ? '<span class="muted" style="font-size:.78rem">see lines below</span>' : supCell(p)) + '</td>' +
         '<td class="n"><input class="wt" inputmode="decimal" data-cost="' + esc(p.id) + '" value="' + esc(costText(b.cost_per_yard)) + '" aria-label="Cost per yard of ' + esc(p.name) + '"></td>' +
         '<td data-cu="' + esc(p.id) + '">' + costNote(b) + '</td>' +
@@ -214,6 +221,9 @@
       '<datalist id="bp-cats">' + cats.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></label>' +
       '<label class="field"><span>Cost per yard <small>(optional)</small></span><input id="bp-cost" inputmode="decimal" placeholder="0.00" value="' + esc(costText(b.cost_per_yard)) + '"></label>' +
       '<label class="field"><span>Lbs per yard <small>(optional)</small></span><input id="bp-wt" inputmode="decimal" value="' + esc(p.lbs_per_yard == null ? '' : Number(p.lbs_per_yard)) + '"></label>' +
+      '<label class="field"><span>Counted in <small>(optional)</small></span><input id="bp-unit" maxlength="20" placeholder="yards" value="' + esc(b.unit || '') + '"></label>' +
+      '<label class="field"><span>Minimum for a mix <small>(optional)</small></span><span style="display:flex;gap:6px"><input id="bp-min" inputmode="decimal" placeholder="any amount" value="' + esc(b.min_qty == null ? '' : Number(b.min_qty)) + '">' +
+      '<select id="bp-minu" aria-label="Minimum unit" style="width:auto"><option value="yd">yd</option><option value="cf"' + (b.min_unit === 'cf' ? ' selected' : '') + '>cu ft</option></select></span></label>' +
       '<label class="field full"><span>Organic</span><select id="bp-org"><option value="">Not classified</option>' +
       Object.keys(ORG).map(function (k) { return '<option value="' + k + '"' + (b.organic_class === k ? ' selected' : '') + '>' + esc(ORG[k]) + '</option>'; }).join('') + '</select></label>' +
       '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-mix"' + (b.in_mixes ? ' checked' : '') + '> In Mix Maker <span class="muted">— offered as a bulk ingredient in a recipe</span></label>' +
@@ -231,6 +241,8 @@
       if (!name) { hint.textContent = 'Give the product a name.'; return; }
       if (cost !== null && !(cost >= 0)) { hint.textContent = 'Cost has to be a dollar amount.'; return; }
       if (wt !== null && (isNaN(wt) || wt <= 0 || wt >= MAX_LBS)) { hint.textContent = 'Lbs per yard must be between 1 and 9,999.'; return; }
+      var minT = $('#bp-min', m).value.trim(), minQ = minT === '' ? null : num(minT);
+      if (minQ !== null && !(minQ > 0 && minQ < 1000)) { hint.textContent = 'Minimum for a mix has to be a number, or blank for any amount.'; return; }
       var row = { name: name, category: $('#bp-cat', m).value.trim(), active: $('#bp-active', m).checked };
       if (wt !== (p.lbs_per_yard == null ? null : Number(p.lbs_per_yard))) { row.lbs_per_yard = wt; row.weight_source = wt === null ? '' : 'manual'; }
       if (!isNew && (p.aliases || []).some(function (a) { return norm(a) === norm(name); }))      /* a name is never also its own alias */
@@ -238,7 +250,8 @@
       this.disabled = true;
       var r = isNew ? await core.from('products').insert(row).select('id').single() : await core.from('products').update(row).eq('id', p.id).select('id').single();
       if (r.error) { this.disabled = false; hint.textContent = r.error.code === '23505' ? 'A product with that name already exists.' : R.friendly(r.error); return; }
-      var inv = { product_id: r.data.id, organic_class: $('#bp-org', m).value || null, in_mixes: $('#bp-mix', m).checked };
+      var inv = { product_id: r.data.id, organic_class: $('#bp-org', m).value || null, in_mixes: $('#bp-mix', m).checked,
+                  unit: $('#bp-unit', m).value.trim(), min_qty: minQ, min_unit: minQ === null ? null : $('#bp-minu', m).value };
       /* Typing a cost counts as checking it; leaving it alone keeps its "check" flag. */
       if (cost !== (b.cost_per_yard == null ? null : Number(b.cost_per_yard))) { inv.cost_per_yard = cost; inv.needs_cost_check = false; }
       var r2 = await core.from('bulk_inventory').upsert(inv, { onConflict: 'product_id' });
