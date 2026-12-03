@@ -73,7 +73,7 @@
       '<select id="b-f" aria-label="Filter"><option value="">Everything</option><option value="mix">In Mix Maker</option><option value="nosup">No supplier yet</option><option value="multi">More than one supplier</option>' +
       '<option value="nocost">No cost yet</option><option value="check">Cost to check</option><option value="noweight">No weight yet</option></select>' +
       '<label class="chk"><input type="checkbox" id="b-off"> Show inactive</label><span class="sp"></span>' +
-      (S.me.is_admin ? '<button class="btn" id="b-upload">Upload weights</button><button class="btn primary" id="b-add">Add product</button>' : '') + '</div>' +
+      (S.me.is_admin ? '<button class="btn" id="b-down">Download list</button><button class="btn" id="b-list">Upload a list</button><button class="btn" id="b-upload">Upload weights</button><button class="btn primary" id="b-add">Add product</button>' : '') + '</div>' +
       '<div class="scroll"><table><thead><tr><th>Product</th><th title="Who we buy it from. Set on the Suppliers tab; Rexius means we make it.">Supplier</th><th class="n">Cost / yd</th><th>Cost updated</th><th class="n">Lbs / yd</th>' +
       '<th>Weight updated</th><th>Organic</th><th class="c" title="Offered as a bulk ingredient in Mix Maker">In Mix Maker</th>' + (S.me.is_admin ? '<th></th>' : '') + '</tr></thead>' +
       '<tbody id="b-rows"></tbody></table></div>' +
@@ -82,6 +82,10 @@
     $('#b-q').addEventListener('input', function (e) { S.q = e.target.value; rows(); });
     $('#b-f').addEventListener('change', function (e) { S.filter = e.target.value; rows(); });
     $('#b-off').addEventListener('change', function (e) { S.showOff = e.target.checked; rows(); });
+    if ($('#b-list')) {
+      $('#b-down').addEventListener('click', function () { if (window.RexiusListUpload) window.RexiusListUpload.download('bulk'); });
+      $('#b-list').addEventListener('click', function () { if (window.RexiusListUpload) window.RexiusListUpload.open('bulk', function () { everywhere(); }); });
+    }
     var up = $('#b-upload');
     if (up) up.addEventListener('click', function () { if (window.RexiusProductsIO && window.RexiusProductsIO.uploadWeights) window.RexiusProductsIO.uploadWeights(); });
     $('#b-rows').addEventListener('change', onChange);

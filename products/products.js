@@ -342,7 +342,7 @@
   }
 
   /* Minimal .xlsx reader (first sheet): unzip with the browser's own inflate, read the XML. */
-  async function readXlsx(buf) {
+  async function readXlsxAll(buf) {
     if (typeof DecompressionStream === 'undefined') throw new Error('This browser can\'t read Excel files. Save the sheet as CSV, or copy and paste the cells instead.');
     var u8 = new Uint8Array(buf), dv = new DataView(buf), td = new TextDecoder(), i = u8.length - 22, files = {}, k;
     while (i >= 0 && dv.getUint32(i, true) !== 0x06054b50) i--;
@@ -360,14 +360,24 @@
       return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
     }
     function xml(t) { return new DOMParser().parseFromString(t, 'application/xml'); }
-    var sheet = Object.keys(files).filter(function (f) { return /^xl\/worksheets\/sheet\d+\.xml$/.test(f); })
-      .sort(function (a, b) { return parseInt(a.match(/\d+/)[0], 10) - parseInt(b.match(/\d+/)[0], 10); })[0];
-    if (!sheet) throw new Error('No worksheet found in that file.');
+    var paths = Object.keys(files).filter(function (f) { return /^xl\/worksheets\/sheet\d+\.xml$/.test(f); })
+      .sort(function (a, b) { return parseInt(a.match(/\d+/)[0], 10) - parseInt(b.match(/\d+/)[0], 10); });
+    if (!paths.length) throw new Error('No worksheet found in that file.');
+    /* tab names, in the order the workbook shows them */
+    var named = [], rel = {};
+    Array.from(xml(await get('xl/_rels/workbook.xml.rels') || '<x/>').getElementsByTagName('Relationship')).forEach(function (r) {
+      rel[r.getAttribute('Id')] = 'xl/' + String(r.getAttribute('Target') || '').replace(/^\/?xl\//, '').replace(/^\//, '');
+    });
+    Array.from(xml(await get('xl/workbook.xml') || '<x/>').getElementsByTagName('sheet')).forEach(function (sh) {
+      var path = rel[sh.getAttribute('r:id')];
+      if (path && files[path]) named.push({ name: sh.getAttribute('name') || '', path: path });
+    });
+    if (!named.length) named = paths.map(function (p, n) { return { name: 'Sheet ' + (n + 1), path: p }; });
     var ss = Array.from(xml(await get('xl/sharedStrings.xml') || '<x/>').getElementsByTagName('si')).map(function (si) {
       return Array.from(si.getElementsByTagName('t')).filter(function (t) { return t.parentNode.nodeName !== 'rPh'; })
         .map(function (t) { return t.textContent; }).join('');
     });
-    return Array.from(xml(await get(sheet)).getElementsByTagName('row')).map(function (r) {
+    async function rowsOf(sheet) { return Array.from(xml(await get(sheet)).getElementsByTagName('row')).map(function (r) {
       var out = [];
       Array.from(r.getElementsByTagName('c')).forEach(function (c, idx) {
         var ref = (c.getAttribute('r') || '').replace(/\d+/g, ''), col = idx, t = c.getAttribute('t'), j;
@@ -377,8 +387,12 @@
       });
       for (var x = 0; x < out.length; x++) if (out[x] == null) out[x] = '';
       return out;
-    });
+    }); }
+    var out = [];
+    for (var q = 0; q < named.length; q++) out.push({ name: named[q].name, rows: await rowsOf(named[q].path) });
+    return out;
   }
+  async function readXlsx(buf) { return (await readXlsxAll(buf))[0].rows; }
 
   /* Work out which column is the product name and which is the weight. */
   function analyze(grid) {
@@ -534,7 +548,7 @@
   }
 
   /* The Fertilizer tab reads count spreadsheets with the same readers. */
-  window.RexiusProductsIO = { readXlsx: readXlsx, parseDelimited: parseDelimited, uploadWeights: uploadDialog,
+  window.RexiusProductsIO = { readXlsx: readXlsx, readXlsxAll: readXlsxAll, parseDelimited: parseDelimited, uploadWeights: uploadDialog,
                              reload: function () { return load().then(rows).catch(function () {}); } };
 
   boot().catch(failScreen);

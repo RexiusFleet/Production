@@ -213,7 +213,7 @@
         : '<button class="btn" id="f-print">Print count sheet</button>' +
           '<button class="btn" id="f-hist">Count history</button><a class="btn" href="#fertilizer-history">Last 12 counts</a>' +
           (admin ? '<button class="btn" id="f-who">Counters</button>' : '') +
-          (S.can ? '<button class="btn" id="f-add">Add item</button><button class="btn" id="f-setup">Set up items</button><button class="btn primary" id="f-new">Enter a count</button>' : '')) +
+          (S.can ? '<button class="btn" id="f-down" title="The whole list as a spreadsheet: edit it, count on it, upload it back">Download list</button><button class="btn" id="f-up">Upload a list</button><button class="btn" id="f-add">Add item</button><button class="btn" id="f-setup">Set up items</button><button class="btn primary" id="f-new">Enter a count</button>' : '')) +
       '</div>' +
       '<div class="scroll"><table class="' + (setup ? 'setup' : 'sheet8') + '"><thead><tr><th>Product</th>' +
       '<th class="noprint">Supplier</th><th class="noprint">Counted in</th><th class="noprint">Minimum for a mix</th>' +
@@ -236,6 +236,8 @@
       if (admin) $('#f-who').addEventListener('click', countersDialog);
       if (S.can) {
         $('#f-add').addEventListener('click', function () { itemDialog(null); });
+        $('#f-down').addEventListener('click', function () { if (window.RexiusListUpload) window.RexiusListUpload.download('fert'); });
+        $('#f-up').addEventListener('click', function () { if (window.RexiusListUpload) window.RexiusListUpload.open('fert', function () { reload(); if (window.RexiusSuppliers && window.RexiusSuppliers.reload) window.RexiusSuppliers.reload(); }); });
         $('#f-new').addEventListener('click', function () { countView(null); });
         $('#f-setup').addEventListener('click', function () { S.setup = true; D = {}; listView(); });
       }
