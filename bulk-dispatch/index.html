@@ -456,6 +456,11 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .scell .cust{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .scell .sub{color:var(--ink-2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .scell .sub.back{color:#6b4514}
+.scell .ypair{display:flex;flex-direction:column;gap:2px;margin-right:18px}
+.scell .yprod{background:#e6e3f5;color:#2c2170;border-left:4px solid #41328f;border-radius:3px;padding:2px 6px;font-size:12.5px;line-height:1.25;white-space:normal}
+.scell .yprod b{font-weight:800}
+.scell .yprod span{font-weight:600;white-space:nowrap}
+.scell .yback{background:#f8e6c8;color:#6b4514;border-left:4px solid #b9781f;border-radius:3px;padding:2px 6px;font-size:11.5px;font-weight:700;line-height:1.25;white-space:normal}
 .scell .sub.when{font-size:10.5px;color:var(--ink-muted)}
 .scell .sub.when.bad{color:var(--crit);font-weight:600}
 .warnline{color:var(--crit);font-weight:600}
@@ -4616,6 +4621,8 @@ function renderSchedule(){
         // No tags on the card: who, then what and how much, then one plain line for time and anything that needs attention.
         const inter = isInternal(o);
         const isBack = jobKind(o) === 'debris' && o.back;
+        // A Retail Yard restock leads with the product, and what comes back sits right under it in its own colour.
+        const yardHaul = jobKind(o) === 'yard-haul';
         const what = [inter ? jobRoute(o) : cityOf(o), prod ? productShort(prod) : '',
           num(o.yards) ? (isBack ? uTxt(o.yards) : num(o.yards) + ' yd') : ''].filter(Boolean).join(' · ');
         const backTxt = o.back && !isBack ? `↩ ${o.back.label} ${uTxt(o.back.yards)} back`
@@ -4629,17 +4636,21 @@ function renderSchedule(){
         }
         html += `<div class="scell booked ${inter?'internal':''}" style="${pos};background:${hexRgba(c,.07)};
                         box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}"
-                      data-book="${esc(o.id)}" title="${esc(jobLabel(o))} — click to open">
+                      data-book="${esc(o.id)}" title="${esc(jobLabel(o))}${yardHaul && prod ? ' — ' + esc(productShort(prod)) : ''} — click to open">
           ${isNewOrder(o)? '<i class="newdot" title="added since you last marked seen"></i>':''}
           <input type="checkbox" class="del" data-del="${esc(o.id)}" ${o.status==='delivered'?'checked':''}
                  title="Delivered" onclick="event.stopPropagation()">
-          <div class="cust">${esc(jobLabel(o))}</div>
+          ${yardHaul ? `<div class="ypair">
+            <div class="yprod" title="Going out to Retail Yard"><b>${prod ? esc(productShort(prod)) : 'Product not set'}</b>${num(o.yards) ? ` <span>${num(o.yards)} yd</span>` : ''}</div>
+            ${backTxt ? `<div class="yback" title="Coming back from Retail Yard on the same truck">${esc(backTxt)}</div>` : ''}</div>
+          <div class="sub">${esc(jobLabel(o))}${jobRoute(o) ? ' · ' + esc(jobRoute(o)) : ''}</div>`
+          : `<div class="cust">${esc(jobLabel(o))}</div>`}
           ${o.driverId && byId(DB.drivers, o.driverId) ? `<div class="sub"><span class="drvchip" title="This driver is named on this load">Driver: ${esc(byId(DB.drivers, o.driverId).name)}</span></div>` : ''}
-          <div class="sub">${esc(what)}</div>
+          ${yardHaul ? '' : `<div class="sub">${esc(what)}</div>`}
+          ${!yardHaul && backTxt ? `<div class="sub back">${esc(backTxt)}</div>` : ''}
           ${reqNoteOf(o) ? `<div class="sub jnote" title="Note on the order in Retail Yard: ${esc(reqNoteOf(o))}">✎ ${esc(reqNoteOf(o))}</div>` : ''}
           ${jobKind(o) === 'delivery' && o.address ? `<div class="sub">${addrLink(o, String(o.address).split(',').slice(0,2).map(x=>x.trim()).filter(x=>x && !/^OR\b/i.test(x)).join(', '))}</div>` : ''}
           ${o.status === 'delivered' ? '' : thenStrip(iso, t.id, o.id)}
-          ${backTxt ? `<div class="sub back">${esc(backTxt)}</div>` : ''}
           ${when || orderNoDriver(o) ? `<div class="sub when ${whenCls}">${orderNoDriver(o) ? `<button type="button" class="adddrv" data-adddrv="${esc(o.id)}" title="Nobody is assigned to this truck or this order — click to add a driver">⚠ no driver · add</button>` + (when ? ' · ' : '') : ''}${esc(when)}</div>` : ''}
         </div>`;
       } else if(blocked.includes(time)){
@@ -4719,7 +4730,7 @@ function driverDayLanes(iso){
     const a = hm2min(o.slotTime), b = a + num(t.slotMinutes,60) * Math.max(1, num(o.slotSpan,1));
     const prod = productOf(o), isBack = jobKind(o) === 'debris' && o.back;
     laneOf(named || driverFor(iso, t.id, o.slotTime)).items.push({a, b, truckId:t.id, orderId:o.id, done:o.status === 'delivered',
-      title:jobLabel(o), sub:[isInternal(o) ? jobRoute(o) : cityOf(o), prod ? productShort(prod) : '', num(o.yards) ? (isBack ? uTxt(o.yards) : num(o.yards) + ' yd') : ''].filter(Boolean).join(' · '),
+      title:jobKind(o) === 'yard-haul' && prod ? `${productShort(prod)} → Retail Yard` : jobLabel(o), sub:[isInternal(o) ? jobRoute(o) : cityOf(o), prod ? productShort(prod) : '', num(o.yards) ? (isBack ? uTxt(o.yards) : num(o.yards) + ' yd') : ''].filter(Boolean).join(' · '),
       extra:o.back && !isBack ? `↩ ${o.back.label} ${uTxt(o.back.yards)} back` : ''});
   });
   if(plan) (plan.trucks||[]).forEach(pt=>{                      // a wave truck's loads
