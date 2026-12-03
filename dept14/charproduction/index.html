@@ -61,6 +61,12 @@ textarea{min-height:80px;resize:vertical}
 .ordpick{display:grid;gap:8px}
 .ordbtn{display:grid;gap:3px;text-align:left;border:1.5px solid var(--line-strong);background:var(--surface);border-radius:8px;padding:12px 14px;min-height:56px;cursor:pointer}
 .ordbtn b{font-weight:700}
+.ordqty{display:grid;gap:8px;margin:-4px 0 4px 14px;padding:10px 12px;border-left:3px solid var(--accent);background:var(--surface);border-radius:0 8px 8px 0}
+.oqrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.oqrow span{display:grid}.oqrow small{color:var(--muted);font-size:.85rem}
+.oqrow input{width:96px;height:48px;border:1.5px solid var(--line-strong);border-radius:8px;text-align:center;background:var(--surface);color:inherit;font:500 1.1rem var(--f-mono)}
+.oqrow input::placeholder{color:var(--muted);opacity:.7}
+.ordleft{margin-top:8px;font-size:.9rem;color:var(--muted)}
 .ordn{display:inline-grid;place-items:center;width:1.5em;height:1.5em;margin-right:6px;border-radius:99px;background:var(--accent-ink);color:var(--accent);font-style:normal;font-size:.85em}
 .ordbtn span{font-size:.9rem;color:var(--muted)}
 .ordbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
@@ -182,7 +188,7 @@ const LAST_CREW=store.get('sheet.lastCrew',[]);
 const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
 const cap=s=>s[0].toUpperCase()+s.slice(1);
 const fresh=()=>({date:today(),crew:LAST_CREW.filter(c=>SHEET.crew.includes(c)),hours:'',job:'',
-  raw:'',totes:'',logoTotes:'',washOut:{},washSize:{},washCustom:[],photos:[],inputs:[{blend:'',yd:'',bags:''}],socks:{},custom:[],boxes:'',pallets:'',orders:'',orderIds:[],notes:''});
+  raw:'',totes:'',logoTotes:'',washOut:{},washSize:{},washCustom:[],photos:[],inputs:[{blend:'',yd:'',bags:''}],socks:{},custom:[],boxes:'',pallets:'',orders:'',orderIds:[],orderQty:{},notes:''});
 let F=fresh(), errors={};
 
 /* ---------- wash totes: sizes come from settings (1 yd, 2 yd for Washed); Custom = size written in Notes ---------- */
@@ -247,11 +253,16 @@ function render(){
   if(j){
     const open=ordersFor(j);
     F.orderIds=F.orderIds.filter(id=>open.some(o=>o.id===id));
+    const sp=F.orderIds.length?orderSplit(payload(true).lines):null;
+    const qtyPanel=o=>`<div class="ordqty">${o.lines.map(l=>{const k=oqKey(o.id,l),r=sp.m[k];
+      return `<label class="oqrow"><span><b>${esc(orderLineName(l))}</b><small>${r.need>0?`still needs ${fmtQ(r.need)}`:'already covered'}</small></span>
+        <input type="number" inputmode="decimal" min="0" step="any" data-oq="${esc(k)}" value="${esc(F.orderQty[k]??'')}" placeholder="${fmtQ(r.give)}" aria-label="${esc(orderLineName(l))} for ${esc(o.customer)}"></label>`}).join('')}</div>`;
     if(open.length)h+=`<div class="sect">Orders</div>`+q('order','Is this for open orders?',`<div class="ordpick" role="group">
         <button type="button" class="ordbtn" data-ordpick="" aria-pressed="${!F.orderIds.length}"><b>No order</b><span>It goes into inventory</span></button>
         ${open.map(o=>{const n=F.orderIds.indexOf(o.id);return `<button type="button" class="ordbtn" data-ordpick="${esc(o.id)}" aria-pressed="${n>=0}"><b>${n>=0&&F.orderIds.length>1?`<i class="ordn">${n+1}</i>`:''}${esc(o.customer)} · ${esc(fmtDay(o.date))}</b>
-          <span>${o.lines.map(l=>`${esc(orderLineName(l))}: ${fmtQ(l.assigned)} / ${fmtQ(l.qty)}`).join(' · ')}</span></button>`}).join('')}</div>`,
-      'Tap every order this run is for. They are filled in the order you tap them: the first gets what it still needs, then the next. Anything left over goes into inventory.');
+          <span>${o.lines.map(l=>`${esc(orderLineName(l))}: ${fmtQ(l.assigned)} / ${fmtQ(l.qty)}`).join(' · ')}</span></button>${n>=0?qtyPanel(o):''}`}).join('')}</div>
+        ${sp?`<div class="ordleft" id="ordLeft">${esc(leftText(sp))}</div>`:''}`,
+      'Tap every order this run is for, then type how many go to each. Leave a box blank and that order takes what it still needs (the grey number). Anything left over goes into inventory.');
     if(j==='sock'&&SHEET.questions.includes('shipping')){
       h+=`<div class="sect">Wrap up</div>`;
       h+=q('ship','Wrapped for shipping',`<div class="rows">
@@ -277,10 +288,11 @@ function setPath(path,val){
   F[path]=val;
 }
 function getPath(path){const p=splitPath(path);if(p.length===3)return F[p[0]][+p[1]][p[2]];return p.length===2?F[p[0]][p[1]]:F[path]}
-const errFor={date:'date',crew:'crew',hours:'hours',job:'job',raw:'raw',washOut:'washOut',washSize:'washOut',washCustom:'washOut',notes:'notes',inputs:'inputs',socks:'socks',custom:'socks'};
+const errFor={date:'date',crew:'crew',hours:'hours',job:'job',raw:'raw',washOut:'washOut',washSize:'washOut',washCustom:'washOut',notes:'notes',inputs:'inputs',socks:'socks',custom:'socks',order:'order'};
 function clearErr(path){const k=errFor[path.split('.')[0]];if(k&&errors[k]){delete errors[k];const el=$('#q-'+k);if(el){el.classList.remove('bad');el.querySelector('.err')?.remove()}if(!Object.keys(errors).length&&$('#formerr'))$('#formerr').textContent=''}}
 
-$('#app').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k||sending)return;
+$('#app').addEventListener('input',e=>{if(e.target.dataset.oq!=null&&!sending){F.orderQty[e.target.dataset.oq]=e.target.value===''?'':+e.target.value;clearErr('order');updOrderHints();return}
+  const k=e.target.dataset.k;if(!k||sending)return;setTimeout(updOrderHints,0);
   const v=e.target.type==='number'?(e.target.value===''?'':+e.target.value):e.target.value;setPath(k,v);clearErr(k);if(k.endsWith('.blend'))render();else if(/^wash/.test(k))updYards()});
 let PH_ERR='';
 $('#app').addEventListener('change',async e=>{if(!e.target.classList.contains('phInput')||sending)return;
@@ -291,7 +303,7 @@ $('#app').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||b.disabled||sending)return;
   if(b.dataset.inc||b.dataset.dec){const k=b.dataset.inc||b.dataset.dec,st=+b.dataset.step;const cur=+getPath(k)||0;
     const nv=Math.max(0,Math.round((cur+(b.dataset.inc?st:-st))*100)/100);setPath(k,nv||'');
-    const inp=b.parentElement.querySelector('input');inp.value=nv||'';clearErr(k);if(/^wash/.test(k))updYards();return}
+    const inp=b.parentElement.querySelector('input');inp.value=nv||'';clearErr(k);if(/^wash/.test(k))updYards();updOrderHints();return}
   if(b.dataset.ordpick!=null){const id=b.dataset.ordpick;
     if(!id)F.orderIds=[];else{const i=F.orderIds.indexOf(id);i<0?F.orderIds.push(id):F.orderIds.splice(i,1)}
     render();return}
@@ -330,9 +342,30 @@ function validate(){
   if(F.job==='sock'){const any=SHEET.sockSizes.some(s=>n(F.socks[s])>0)||F.custom.some(c=>n(c.qty)>0);
     if(!any)e.socks='Enter how many socks you made.';
     else if(F.custom.some(c=>n(c.qty)>0&&!(n(c.len)>0)))e.socks='Enter the length for each custom size.'}
+  if(F.orderIds.length&&F.job){const sp=orderSplit(payload(true).lines);
+    for(const r of Object.values(sp.m)){const t=r.typed===''||r.typed==null?null:+r.typed;if(t==null||!(t>0))continue;
+      const nm=orderLineName(r.line),who=`${r.order.customer} · ${fmtDay(r.order.date)}`;
+      if(!r.made){e.order=`You didn't enter any ${nm} made on this sheet. Clear that box for ${who}.`;break}
+      if(t>r.need){e.order=`${who} only needs ${fmtQ(r.need)} more ${nm}.`;break}}
+    if(!e.order){const over=sp.left.find(x=>x.asked>+x.line.qty);if(over)e.order=`You gave orders ${fmtQ(over.asked)} ${orderLineName(over.line)} but only made ${fmtQ(over.line.qty)}.`}}
   return e;
 }
-function payload(){
+/* how each picked order shares what was made: a typed amount is exact, a blank box takes what the order still needs */
+const oqKey=(oid,l)=>[oid,l.item_id,l.custom_name||'',+l.custom_size_ft||0].join('~');
+function orderSplit(lines){
+  const picked=F.orderIds.map(id=>ordersFor(F.job).find(o=>o.id===id)).filter(Boolean),m={},left=[];
+  picked.forEach(o=>o.lines.forEach(x=>{m[oqKey(o.id,x)]={order:o,line:x,need:Math.max(0,(+x.qty||0)-(+x.assigned||0)),made:0,give:0,typed:F.orderQty[oqKey(o.id,x)]}}));
+  lines.forEach(l=>{if(l.direction!=='out'||!(+l.qty>0))return;let rem=+l.qty,hit=false,asked=0;
+    picked.forEach(o=>{const x=o.lines.find(x=>sameProd(x,l));if(!x)return;const r=m[oqKey(o.id,x)];hit=true;
+      const t=r.typed===''||r.typed==null?null:Math.max(0,+r.typed||0);if(t!=null)asked+=t;
+      r.made+=+l.qty;r.give=Math.round(Math.min(rem,r.need,t==null?rem:t)*100)/100;rem=Math.round((rem-r.give)*100)/100});
+    if(hit)left.push({line:l,rem,asked})});
+  return {picked,m,left}}
+function updOrderHints(){if(!$('.ordqty'))return;const sp=orderSplit(payload(true).lines);
+  document.querySelectorAll('[data-oq]').forEach(i=>{const r=sp.m[i.dataset.oq];if(r)i.placeholder=fmtQ(r.give)});
+  const el=$('#ordLeft');if(el)el.textContent=leftText(sp)}
+const leftText=sp=>{const l=sp.left.filter(x=>x.rem>0);return l.length?'Going into inventory: '+l.map(x=>`${fmtQ(x.rem)} ${orderLineName(x.line)}`).join(' · '):(sp.left.length?'Nothing left over for inventory':'')};
+function payload(noOrders){
   const n=v=>+v||0,lines=[],pending=[];
   const raw=CAT.items.find(i=>i.kind==='raw'&&i.unit==='yd'),totes=CAT.items.find(i=>i.kind==='other'&&/blank white tote/i.test(i.name)),logoTotes=CAT.items.find(i=>i.kind==='other'&&/stormwater logo tote/i.test(i.name));
   if(F.job==='wash'){lines.push({direction:'in',item_id:raw?.id,qty:n(F.raw)});if(n(F.totes)&&totes)lines.push({direction:'in',item_id:totes.id,qty:n(F.totes)});
@@ -347,9 +380,11 @@ function payload(){
       F.custom.forEach(c=>n(c.qty)&&lines.push({direction:'out',item_id:customOf('sock')?.id,qty:n(c.qty),custom_size_ft:n(c.len)}))}
     if(F.job==='bag')F.inputs.forEach(x=>lines.push(charLine('out','bag',charName(x),n(x.bags),x.blend==='__custom')))}
   /* made for an order: mark each line the order calls for; the rest goes into inventory */
-  const picked=F.orderIds.map(id=>ordersFor(F.job).find(o=>o.id===id)).filter(Boolean);
+  const picked=noOrders?[]:F.orderIds.map(id=>ordersFor(F.job).find(o=>o.id===id)).filter(Boolean);
   if(picked.length)lines.forEach(l=>{if(l.direction!=='out')return;
-    const ids=picked.filter(o=>o.lines.some(x=>sameProd(x,l))).map(o=>o.id);if(ids.length)l.order_ids=ids});
+    const on=picked.filter(o=>o.lines.some(x=>sameProd(x,l))),ids=on.map(o=>o.id);if(!ids.length)return;l.order_ids=ids;
+    const oq={};on.forEach(o=>{const t=F.orderQty[oqKey(o.id,o.lines.find(x=>sameProd(x,l)))];if(t!==''&&t!=null)oq[o.id]=Math.max(0,+t||0)});
+    if(Object.keys(oq).length)l.order_qty=oq});
   return {production_date:F.date,job_type:F.job,hours:n(F.hours),worker_ids:F.crew.map(c=>CAT.crew[c]),
     boxes:null,pallets:F.job==='sock'?n(F.pallets):null,
     order_refs:[],notes:F.notes.trim(),lines,...(pending.length?{pending_totes:pending}:{})};
@@ -373,8 +408,8 @@ async function submit(){
   }
   store.set('sheet.lastCrew',F.crew);
   PHOTOS={runId,left:(F.job==='sock'||F.job==='bag')?F.photos.slice():[]};
-  { const used=[...new Set(p.lines.flatMap(l=>l.order_ids||[]))].map(id=>(SHEET.orders||[]).find(o=>o.id===id)).filter(Boolean);
-    DONE_NOTE=used.length?`Counted against ${used.map(o=>`${o.customer} · ${fmtDay(o.date)}`).join(', then ')}`
+  { const sp=orderSplit(p.lines),by=sp.picked.map(o=>({o,got:o.lines.map(x=>sp.m[oqKey(o.id,x)]).filter(r=>r.give>0)})).filter(x=>x.got.length);
+    DONE_NOTE=by.length?'Counted against '+by.map(x=>`${x.o.customer} · ${fmtDay(x.o.date)}: ${x.got.map(r=>`${fmtQ(r.give)} ${orderLineName(r.line)}`).join(', ')}`).join('; ')+(sp.left.length?'. '+leftText(sp):'')
       :(F.orderIds.length?'Nothing on this sheet is on the orders you picked, so it went into inventory':'Went into inventory'); }
   if(PHOTOS.left.length){btn.textContent='Sending photos…';await uploadPhotos()}
   sending=false;
