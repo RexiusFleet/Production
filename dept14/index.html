@@ -1006,7 +1006,7 @@ const tags=a=>(a||[]).map(t=>`<span class="pill">${esc(t)}</span>`).join('');
 const TABLES={
   biochar:{
     inventory:{label:'Inventory',view:'inventory',cols:[],groups:{},rows:()=>[]},
-    runs:{label:'Production log',simple:true,addLabel:'Add +',rows:()=>DB.bio,addable:true,canVoid:true,pre:()=>calHTML('bio'),
+    runs:{label:'Production log',simple:true,addLabel:'Add +',rows:()=>DB.bio,addable:true,canVoid:true,
       groups:{'':'None',job:'Job type',month:'Month',crew:'Crew'},
       cols:[
         {k:'date',l:'Date',t:'📅',get:r=>r.date,fmt:v=>fmtDate(v)},
@@ -1112,7 +1112,9 @@ TABLES.orchid=Object.fromEntries(['inventory','calendar','sales','dryer','picker
 /* Biochar: Inventory · Production log · Sales log · Purchased log · Reports */
 TABLES.biochar.sales=TABLES.orchid.sales;
 TABLES.biochar.eom={label:'Month-end',view:'eom',cols:[],groups:{},rows:()=>[]};
-TABLES.biochar=Object.fromEntries(['inventory','runs','sales','purchased','monthend','eom'].map(k=>[k,TABLES.biochar[k]]));
+/* the production calendar used to sit on top of the production log; it is its own tab now */
+TABLES.biochar.calendar={label:'Production calendar',view:'biocal',cols:[],groups:{},rows:()=>[]};
+TABLES.biochar=Object.fromEntries(['inventory','calendar','runs','sales','purchased','monthend','eom'].map(k=>[k,TABLES.biochar[k]]));
 function curTable(){const T=TABLES[UI.line];if(T&&!T[UI.table[UI.line]])UI.table[UI.line]=Object.keys(T)[0];return T[UI.table[UI.line]]}
 function tkey(){return UI.line+'.'+UI.table[UI.line]}
 
@@ -1174,7 +1176,7 @@ function viewRows(){
   return rs;
 }
 function updateCount(){const c=$('#count');if(!c)return;if(isSales()&&!UI.q){const o=VIEW.filter(r=>!r.done).length,dn=VIEW.length-o;c.textContent=`${o} open · ${dn} completed`;return}c.textContent=`${VIEW.length} record${VIEW.length===1?'':'s'}`}
-function renderGrid(){$('#toolbar').hidden=false;if(curTable().report){renderReports();return}if(curTable().view==='inventory'){renderInventory();return}if(curTable().view==='orcinv'){renderOrcInventory();return}if(curTable().view==='eom'){$('#toolbar').innerHTML='';$('#toolbar').hidden=true;$('#gridWrap').innerHTML='<div id="eomBox"></div><div id="billBox"></div>';renderEOM($('#eomBox'));return}if(curTable().view==='orccal'){$('#toolbar').innerHTML='';$('#toolbar').hidden=true;$('#gridWrap').innerHTML=orcCalHTML();return}$('#toolbar').hidden=false;renderToolbar();drawRows()}
+function renderGrid(){$('#toolbar').hidden=false;if(curTable().report){renderReports();return}if(curTable().view==='inventory'){renderInventory();return}if(curTable().view==='orcinv'){renderOrcInventory();return}if(curTable().view==='eom'){$('#toolbar').innerHTML='';$('#toolbar').hidden=true;$('#gridWrap').innerHTML='<div id="eomBox"></div><div id="billBox"></div>';renderEOM($('#eomBox'));return}if(curTable().view==='orccal'){$('#toolbar').innerHTML='';$('#toolbar').hidden=true;$('#gridWrap').innerHTML=orcCalHTML();return}if(curTable().view==='biocal'){$('#toolbar').innerHTML='';$('#toolbar').hidden=true;$('#gridWrap').innerHTML=calHTML('bio');return}$('#toolbar').hidden=false;renderToolbar();drawRows()}
 function drawRows(){
   const T=curTable(),k=tkey(),hidden=T.simple?[]:UI.hidden[k]||[],grp=T.simple?'':UI.group[k]||'',sort=UI.sort[k];
   const cols=T.cols.filter(c=>!hidden.includes(c.k));
@@ -1795,6 +1797,34 @@ function assignOrder(o){const H=stockOf(o.line),A=assignedBy(o.line,o.id),used={
     if(n>0)l.assigned=n;else delete l.assigned;used[l.key]=(used[l.key]||0)+n;
     if(n<want-1e-9){const p=saleProduct(o.line,l.key);short.push(`${fmtN(want-n,2)} ${p.unit} ${p.name}`)}});
   return short}
+/* ---- Production counts against open orders. A production record that has not been counted yet
+   (entered on the phone sheets or here) gives what it made to open orders still short of that product:
+   oldest order first for biochar, the ranked order for orchid. Only what that record added to stock is
+   handed out, and never more than is free. Each record is counted once. ---- */
+function applyProduction(){
+  if(typeof Live!=='undefined'&&Live.base&&!Live.hasApplied)return [];
+  const sets=[['biochar','bio'],['orchid','orc'],['orchid','oin']],notes=[];let touched=false;
+  sets.forEach(([line,name])=>{
+    const pend=(DB[name]||[]).filter(r=>r.applied!==true);if(!pend.length)return;
+    pend.sort((a,b)=>String(a.date).localeCompare(String(b.date))).forEach(r=>{
+      touched=true;
+      if(r.status==='void'){r.applied=true;return}
+      const H=stockOf(line),all=DB[name];DB[name]=all.filter(x=>x!==r);
+      let W;try{W=stockOf(line)}finally{DB[name]=all}
+      Object.keys(H).forEach(k=>{
+        let amt=r2((H[k]||0)-(W[k]||0));if(!(amt>0))return;                      // what this record added to stock
+        const A=assignedBy(line);amt=Math.min(amt,Math.max(0,r2((H[k]||0)-(A[k]||0))));   // never more than is free
+        const open=line==='orchid'?rankedOrchid():(DB.orders||[]).filter(o=>o.line==='biochar'&&!o.done).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+        open.forEach(o=>o.lines.forEach(l=>{if(l.key!==k||!(amt>0))return;const short=r2((+l.qty||0)-(+l.assigned||0));if(!(short>0))return;
+          const give=Math.min(short,amt);l.assigned=r2((+l.assigned||0)+give);amt=r2(amt-give);
+          const p=saleProduct(line,k);notes.push(`${fmtN(give,2)} ${p.unit} ${p.name} → ${o.customer||'order'}`)}));
+      });
+      r.applied=true;
+    });
+  });
+  if(touched)saveDB();
+  return notes;
+}
 const assignCell=o=>{if(o.done)return '';const st=assignState(o);
   return `<span class="asg asg-${st}">${st==='full'?'Assigned':st==='part'?'Part assigned':'Not assigned'}</span>${st==='full'?'':`<button type="button" class="btn asg-btn primary" data-assign="${esc(o.id)}">Assign stock</button>`}${st==='none'?'':`<button type="button" class="btn asg-btn" data-unassign="${esc(o.id)}" title="Put this order's stock back as free">Release</button>`}`};
 const assignText=o=>{const ls=o.lines.filter(l=>+l.assigned>0);return ls.length?ls.map(l=>{const p=saleProduct(o.line,l.key);return `${fmtN(l.assigned,2)} of ${fmtN(l.qty,2)} ${p.unit} ${p.name}`}).join(', '):''};
@@ -3218,6 +3248,8 @@ vhButtons();
 
 
 function render(){
+  /* new production (from the phone sheets or entered here) is counted against open orders before anything is drawn */
+  try{const got=applyProduction();if(got.length)toast(`New production assigned to open orders: ${got.slice(0,3).join('; ')}${got.length>3?` and ${got.length-3} more`:''}`)}catch(e){console.warn('production → orders',e)}
   const st=UI.line==='settings';
   $('#baseSec').hidden=st;$('#settingsSec').hidden=!st;$('#ttabs').hidden=st;
   if(!st&&!TABLES[UI.line])UI.line='biochar';
@@ -3289,14 +3321,15 @@ Live.load=async function(){
   DB.bio=runs.map(r=>({id:r.id,date:r.production_date,job:r.job_type,hours:+r.hours,crew:(r.run_workers||[]).map(w=>Live.empName(w.employee_id)).filter(Boolean),
     lines:(r.run_lines||[]).map(l=>{const it=Live.item(l.item_id);const o={dir:l.direction,item:keyOfLine(it,l.custom_name),qty:+l.qty};if(l.custom_size_ft!=null)o.size=+l.custom_size_ft;if(l.tote_count!=null){o.totes=+l.tote_count;o.toteSize=+l.tote_size_yd}return o}),
     pendingTotes:(r.pending_totes||[]).map(p=>({key:keyOfLine(Live.item(p.item_id),p.custom_name),count:+p.count})),
-    boxes:r.boxes??0,pallets:r.pallets??0,orders:r.order_refs||[],notes:r.notes||'',status:r.status,voidReason:r.void_reason||'',source:r.source}));
+    boxes:r.boxes??0,pallets:r.pallets??0,orders:r.order_refs||[],notes:r.notes||'',status:r.status,voidReason:r.void_reason||'',source:r.source,applied:r.orders_applied!==false}));
+  Live.hasApplied=runs.length?'orders_applied' in runs[0]:!(await sb.from('production_runs').select('orders_applied').limit(1)).error;
   DB.orc=dryer.map(r=>({id:r.id,date:r.production_date,product:bn(r.product_bin_id),yardsIn:+r.yards_in,yardsOut:+r.yards_out,hours:+r.hours,
     dest:r.destination==='bin'?'Bin':'Totes',bin:r.bin_id?bn(r.bin_id):'',totes:r.totes!=null?+r.totes:0,toteSize:r.tote_size_yd!=null?+r.tote_size_yd:null,crew:(r.dryer_run_workers||[]).map(w=>Live.empName(w.employee_id)).filter(Boolean),
-    notes:r.notes||'',status:r.status,voidReason:r.void_reason||'',source:r.source}));
+    notes:r.notes||'',status:r.status,voidReason:r.void_reason||'',source:r.source,applied:r.orders_applied!==false}));
   Live.hasGrates=picker.length?'small_pct' in picker[0]:!(await sb.from('picker_runs').select('small_pct').limit(1)).error;
-  DB.oin=[...picker.map(p=>({id:p.id,type:'pick',date:p.production_date,material:bn(p.material_bin_id),units:+p.units,hours:+p.hours,yards:0,pallets:0,notes:p.notes||'',
+  DB.oin=[...picker.map(p=>({id:p.id,type:'pick',date:p.production_date,material:bn(p.material_bin_id),units:+p.units,hours:+p.hours,yards:0,pallets:0,notes:p.notes||'',applied:p.orders_applied!==false,
     ...(p.small_pct!=null?{grate:p.grate_profile||1,pct:{small:+p.small_pct,medium:+p.medium_pct,lost:+p.lost_pct}}:{})})),
-          ...bagging.map(b=>({id:b.id,type:'bag',date:b.production_date,material:bn(b.from_bin_id),yards:+b.yards_used,pallets:+b.pallets,hours:+b.hours,units:0,notes:b.notes||''}))];
+          ...bagging.map(b=>({id:b.id,type:'bag',date:b.production_date,material:bn(b.from_bin_id),yards:+b.yards_used,pallets:+b.pallets,hours:+b.hours,units:0,notes:b.notes||'',applied:b.orders_applied!==false}))];
   Live.hasPrio=!orders.length||'priority' in orders[0];
   if(!orders.length)Live.hasPrio=!(await sb.from('orders').select('priority').limit(1)).error;
   Live.hasAtomic=!(await sb.rpc('replace_order_lines',{p_order:'00000000-0000-0000-0000-000000000000',p_lines:[]})).error;
@@ -3354,13 +3387,13 @@ const ROW={
   cal:r=>({id:r.id,kind:r.kind,day:r.day,note:r.note||null,off:!!r.off,updated_at:new Date().toISOString()}),
   bio:r=>({id:r.id,line:'biochar',job_type:r.job,production_date:r.date,hours:+r.hours,boxes:r.boxes?Math.round(+r.boxes):null,pallets:r.pallets?Math.round(+r.pallets):null,
     order_refs:r.orders||[],notes:r.notes||null,source:r.source==='form'||r.source==='import'?r.source:'dashboard',status:r.status||'active',void_reason:r.status==='void'?(r.voidReason||null):null,
-    ...(Live.hasTotes?{pending_totes:(r.pendingTotes||[]).map(p=>{const it=itemOfKey(p.key);return {item_id:it.item_id,custom_name:it.custom_name||null,count:+p.count}})}:{})}),
+    ...(Live.hasTotes?{pending_totes:(r.pendingTotes||[]).map(p=>{const it=itemOfKey(p.key);return {item_id:it.item_id,custom_name:it.custom_name||null,count:+p.count}})}:{}),...(Live.hasApplied?{orders_applied:r.applied===true}:{})}),
   orc:r=>({id:r.id,production_date:r.date,product_bin_id:Live.binId(r.product),yards_in:+r.yardsIn,yards_out:+r.yardsOut,hours:+r.hours,destination:r.dest==='Bin'?'bin':'totes',
     bin_id:r.dest==='Bin'?Live.binId(r.bin):null,totes:r.dest==='Totes'?(+r.totes||0):null,tote_size_yd:r.dest==='Totes'&&[2,2.35,3].includes(+r.toteSize)?+r.toteSize:null,notes:r.notes||null,source:r.source==='form'||r.source==='import'?r.source:'dashboard',
-    status:r.status||'active',void_reason:r.status==='void'?(r.voidReason||null):null}),
+    status:r.status||'active',void_reason:r.status==='void'?(r.voidReason||null):null,...(Live.hasApplied?{orders_applied:r.applied===true}:{})}),
   pick:r=>({id:r.id,production_date:r.date,material_bin_id:Live.binId(r.material),units:+r.units,hours:+r.hours||0,notes:r.notes||null,
-    ...(Live.hasGrates&&r.pct?{grate_profile:r.grate||1,small_pct:r.pct.small,medium_pct:r.pct.medium,lost_pct:r.pct.lost}:{})}),
-  bag:r=>({id:r.id,production_date:r.date,from_bin_id:Live.binId(r.material),yards_used:+r.yards,pallets:+r.pallets,hours:+r.hours||0,notes:r.notes||null}),
+    ...(Live.hasGrates&&r.pct?{grate_profile:r.grate||1,small_pct:r.pct.small,medium_pct:r.pct.medium,lost_pct:r.pct.lost}:{}),...(Live.hasApplied?{orders_applied:r.applied===true}:{})}),
+  bag:r=>({id:r.id,production_date:r.date,from_bin_id:Live.binId(r.material),yards_used:+r.yards,pallets:+r.pallets,hours:+r.hours||0,notes:r.notes||null,...(Live.hasApplied?{orders_applied:r.applied===true}:{})}),
   orders:r=>({id:r.id,line:r.line,order_date:r.date,customer:r.customer,sales_order_no:r.so||null,notes:r.notes||null,completed:!!r.done,completed_on:r.done?(r.doneOn||iso(TODAY)):null,...(Live.hasPrio?{priority:r.done?null:(r.priority??null)}:{}),
     ...(Live.hasShip?{po:r.po||null,ready:!!r.ready}:{})}),
   purch:r=>{const raw=Object.entries(PURCH_RAW).find(([,n])=>n===r.material);
