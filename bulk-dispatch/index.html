@@ -909,7 +909,12 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
         <label class="small muted">To <input type="date" id="dhTo" style="width:auto"></label>
         <button class="btn sm" id="dhThis">This month</button>
         <button class="btn sm" id="dhLast">Last month</button>
+        <button class="btn sm" id="dhAll" title="Everything on file, back to the first delivery">All dates</button>
       </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+      <input type="search" id="dhSearch" placeholder="Search customer, address, product, truck, driver, hauler…" autocomplete="off" style="flex:1;max-width:520px">
+      <span class="muted small" id="dhFound"></span>
     </div>
     <div id="dhBody"></div>
   </section>
@@ -6358,26 +6363,36 @@ function renderHistory(){
   if(!f.value || !t.value){ const b = monthBounds(todayISO().slice(0,7)); f.value = b.from; t.value = todayISO(); }
   const from = f.value <= t.value ? f.value : t.value, to = f.value <= t.value ? t.value : f.value;
   const h = historyData(from, to), sum = a=>r1(a.reduce((x,y)=>x + num(y.yards), 0));
+  // search: every word typed has to appear somewhere on the line (any column, including the date as shown)
+  const words = String(($('#dhSearch')||{}).value || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if(words.length){
+    const hay = r=>[prettyDate(r.date), r.date, r.customer, r.product, r.address, r.truck, r.driver, r.bin, r.what, r.how, r.hauler, r.kind, r.load, r.cat,
+                    r.yards != null ? r.yards + ' yd' : ''].filter(Boolean).join(' ').toLowerCase();
+    ['cust','yard','debris','outside'].forEach(k=>{ h[k] = h[k].filter(r=>{ const t = hay(r); return words.every(w=>t.includes(w)); }); });
+  }
+  { const n = h.cust.length + h.yard.length + h.debris.length + h.outside.length, fd = $('#dhFound');
+    if(fd) fd.textContent = words.length ? `${n} match${n === 1 ? '' : 'es'} in these dates` : ''; }
+  const none = words.length ? 'Nothing matches the search in these dates.' : null;
   const td = v=>`<td>${v ? esc(v) : '<span class="muted">—</span>'}</td>`, day = r=>`<td style="white-space:nowrap">${esc(prettyDate(r.date))}</td>`;
   box.innerHTML =
     histCard('Deliveries to customers', `${h.cust.length} deliver${h.cust.length === 1 ? 'y' : 'ies'} · ${sum(h.cust)} yd`,
       histTable(['Date','Customer','Product and volume','Address','Truck','Driver'],
         h.cust.map(r=>`<tr>${day(r)}${td(r.customer)}<td>${r.yards} yd${r.product ? ' ' + esc(r.product) : ''}</td>${td(r.address)}${td(r.truck)}${td(r.driver)}</tr>`),
-        'No customer deliveries confirmed in these dates.')) +
+        none || 'No customer deliveries confirmed in these dates.')) +
     `<h3 style="margin:18px 0 8px">Hauls to and from Retail Yard</h3>` +
     histCard('Product delivered to Retail Yard', `${h.yard.length} load${h.yard.length === 1 ? '' : 's'} · ${sum(h.yard)} yd`,
       histTable(['Date','Product','Volume','Bin','Truck','Driver'],
         h.yard.map(r=>`<tr>${day(r)}${td(r.product)}<td class="num">${r.yards} yd <span class="muted">(${esc(uTxt(r.yards))})</span></td>${td(r.bin)}${td(r.truck)}${td(r.driver)}</tr>`),
-        'No product loads to Retail Yard confirmed in these dates.')) +
+        none || 'No product loads to Retail Yard confirmed in these dates.')) +
     histCard('Debris hauled back from Retail Yard', `${h.debris.reduce((a,r)=>a + r.loads, 0)} haul${h.debris.reduce((a,r)=>a + r.loads, 0) === 1 ? '' : 's'} · ${uTxt(sum(h.debris))}`,
       histTable(['Date','What','Hauls','Volume','Truck','Driver','How it was recorded',''],
         h.debris.map(r=>`<tr>${day(r)}${td(r.what)}<td class="num">${r.loads}</td><td class="num">${esc(uTxt(r.yards))} <span class="muted">(${r1(r.yards)} yd)</span></td>${td(r.truck)}${td(r.driver)}${td(r.how)}<td style="text-align:right">${r.edit ? `<button class="btn sm" data-hauledit="${esc(r.edit)}">Edit</button>` : ''}</td></tr>`),
-        'No debris hauls recorded in these dates.')) +
+        none || 'No debris hauls recorded in these dates.')) +
     `<h3 style="margin:18px 0 8px">Outside freight hauls</h3>` +
     histCard('Hauled by outside companies', `${h.outside.length} haul${h.outside.length === 1 ? '' : 's'}`,
       histTable(['Date','Hauler','Type','Job','Load',''],
         h.outside.map(r=>`<tr>${day(r)}${td(r.hauler)}<td><span class="chip kind">${esc(r.kind)}</span></td>${td(r.what)}${td(r.load)}<td style="text-align:right">${r.edit ? `<button class="btn sm" data-hauledit="${esc(r.edit)}">Edit</button>` : ''}</td></tr>`),
-        'No outside hauls confirmed in these dates.'));
+        none || 'No outside hauls confirmed in these dates.'));
   $$('#dhBody [data-hauledit]').forEach(b=>{ b.onclick = ()=>{ const [src, id] = b.dataset.hauledit.split('|'); openEditHaul(src, id); }; });
 }
 /** Month to date, by truck: debris hauls and product taken to Retail Yard. */
@@ -6416,6 +6431,10 @@ function renderMonthEnd(){
 function wireHistory(){
   const f = $('#dhFrom'), t = $('#dhTo'); if(!f || !t) return;
   f.onchange = t.onchange = ()=>renderHistory();
+  { const q = $('#dhSearch'); if(q) q.oninput = ()=>renderHistory(); }
+  $('#dhAll').onclick = ()=>{
+    const days = (DB.orders||[]).map(o=>o.schedDate).concat(debrisDuty().map(d=>d.date), debrisLog().map(l=>l.date), extHauls().map(x=>x.date)).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d||'')).sort();
+    f.value = days[0] && days[0] < todayISO() ? days[0] : monthBounds(todayISO().slice(0,7)).from; t.value = todayISO(); renderHistory(); };
   $('#dhThis').onclick = ()=>{ f.value = monthBounds(todayISO().slice(0,7)).from; t.value = todayISO(); renderHistory(); };
   $('#dhLast').onclick = ()=>{ const d = new Date(todayISO() + 'T12:00:00'); d.setDate(0); const b = monthBounds(isoOf(d).slice(0,7)); f.value = b.from; t.value = b.to; renderHistory(); };
   const m = $('#meMonth'), step = n=>{ const d = new Date((m.value || todayISO().slice(0,7)) + '-15T12:00:00'); d.setMonth(d.getMonth() + n); m.value = isoOf(d).slice(0,7); renderMonthEnd(); };
