@@ -3548,11 +3548,46 @@ function unslottedOn(iso){
   return DB.orders.filter(o=>o.schedDate===iso && !o.slotTime && !o.waveDate && !isOutside(o) &&
                              o.status!=='delivered' && o.status!=='cancelled');
 }
+/**
+ * Slots a customer delivery ties its truck up for: load, drive out, unload and the drive back to the
+ * home yard, rounded up to whole slots. null when it cannot be worked out (no map point, a wave
+ * truck, an internal haul) — those keep whatever span they have.
+ */
+function roundTripSlots(o){
+  if(!o || jobKind(o) !== 'delivery' || isOutside(o) || !o.pinTruck || !o.slotTime || o.lat == null || o.lng == null) return null;
+  const t = truckById(o.pinTruck); if(!t || isWindowTruck(t)) return null;
+  const dp = depotPoints(), from = (o.forceDepot && dp[o.forceDepot]) || depotsFor(productOf(o))[0] || dp.home;
+  if(!from || from.lat == null || !dp.home || dp.home.lat == null) return null;
+  const pt = {lat: o.lat, lng: o.lng};
+  const mins = num(t.loadMinutes, 20) + travel(from, pt).min + serviceMinutes(t, o.yards) + travel(pt, dp.home).min;
+  return Math.max(1, Math.min(12, Math.ceil((mins - 0.5) / Math.max(5, num(t.slotMinutes, 60)))));
+}
+/** Size a booking to its round trip unless someone set the span by hand. Never reaches over the next booking. */
+function autoSpan(o){
+  if(!o || o.spanManual) return false;
+  const n = roundTripSlots(o); if(!n) return false;
+  const was = num(o.slotSpan, 1);
+  o.slotSpan = n; clampSpan(o); o.spanAuto = true; o.spanShort = o.slotSpan < n ? n : null;
+  return o.slotSpan !== was;
+}
+/** Bookings made before spans were automatic: one slot becomes the round trip; a longer one was set by hand and stays. */
+function autoSpanSweep(){
+  const today = todayISO(); let changed = false;
+  (DB.orders||[]).forEach(o=>{
+    if(o.spanAuto || o.spanManual || !o.slotTime || !o.schedDate || o.schedDate < today) return;
+    if(o.status === 'delivered' || o.status === 'cancelled' || jobKind(o) !== 'delivery') return;
+    if(num(o.slotSpan, 1) > 1){ o.spanManual = true; changed = true; return; }
+    if(roundTripSlots(o) === null) return;
+    autoSpan(o); changed = true;
+  });
+  return changed;
+}
 function bookOrder(o, iso, truckId, time){
   delete o.outside;
   o.schedDate = iso; o.pinTruck = truckId; o.slotTime = time;
   o.bookedAt = new Date().toISOString();
   clampSpan(o);
+  autoSpan(o);
   if(o.status==='pending') o.status = 'scheduled';
 }
 function unbookOrder(o){
@@ -4543,6 +4578,7 @@ function gridBounds(){
 }
 
 function renderSchedule(){
+  try{ if(autoSpanSweep()) Store.save(); }catch(e){ console.warn('auto span', e); }   // bookings from before spans were automatic
   const iso = UI.date;
   $('#schedDate').value = iso;
   syncViewButtons();
@@ -4685,6 +4721,7 @@ function renderSchedule(){
           ${reqNoteOf(o) ? `<div class="sub jnote" title="Note on the order in Retail Yard: ${esc(reqNoteOf(o))}">✎ ${esc(reqNoteOf(o))}</div>` : ''}
           ${jobKind(o) === 'delivery' && o.address ? `<div class="sub">${addrLink(o, String(o.address).split(',').slice(0,2).map(x=>x.trim()).filter(x=>x && !/^OR\b/i.test(x)).join(', '))}</div>` : ''}
           ${when || orderNoDriver(o) ? `<div class="sub when ${whenCls}">${orderNoDriver(o) ? `<button type="button" class="adddrv" data-adddrv="${esc(o.id)}" title="Nobody is assigned to this truck or this order — click to add a driver">⚠ no driver · add</button>` + (when ? ' · ' : '') : ''}${esc(when)}</div>` : ''}
+          ${o.spanShort && o.status !== 'delivered' ? `<div class="sub when bad" title="The next booking on this truck starts before this trip is back">Round trip needs ${num(o.spanShort)} slots — only ${Math.max(1, num(o.slotSpan,1))} free here</div>` : ''}
           ${o.status === 'delivered' ? '' : thenStrip(iso, t.id, o.id).replace('class="wnext ', 'class="wnext under ')}
         </div>`;
       } else if(blocked.includes(time)){
@@ -7364,7 +7401,7 @@ function openSlotBooking(truckId, time, iso, span){
     if(!slotRangeFree(iso, truckId, time, span, o.id)){
       toast('Something else is already in that run of slots'); return;
     }
-    o.slotSpan = span;
+    o.slotSpan = span; o.spanManual = span > 1;
     bookOrder(o, iso, truckId, time);
     logActivity('booked', o, `${prettyDate(iso)} ${min2hm(hm2min(time))}` + (span>1? ` · ${span} slots`:''));
     runDay(iso); closeModal(); renderSchedule(); renderOrders();
@@ -8139,7 +8176,8 @@ function editOrder(id, prefill){
       </div>
       <div class="three">
         <label class="field">Slots held
-          <input type="number" min="1" max="12" name="slotSpan" value="${esc(num(o.slotSpan,1))}"></label>
+          <input type="number" min="1" max="12" name="slotSpan" value="${esc(num(o.slotSpan,1))}" data-opened="${esc(num(o.slotSpan,1))}"
+                 title="A customer delivery blocks its full round trip automatically. Change the number to set it by hand; clear it to go back to automatic."></label>
       </div>
       <div class="three">
         <label class="field">City (for the grid)
@@ -8223,6 +8261,11 @@ function editOrder(id, prefill){
         pinTruck: val(m,'pinTruck') || null,
         slotTime: val(m,'slotTime') || null,
         slotSpan: Math.max(1, num(val(m,'slotSpan'), 1)),
+        // by hand when the number was changed (or a new order was dragged over a run of slots); blank = automatic again
+        spanManual: (()=>{ const el = m.querySelector('[name="slotSpan"]'), v = String(el ? el.value : '').trim();
+          if(v === '') return false;
+          if(el && num(v, 1) !== num(el.dataset.opened, 1)) return true;
+          return o.id ? !!o.spanManual : num(v, 1) > 1; })(),
         driverId: val(m,'driverId') || null,
         city: val(m,'city').trim(),
         lat: val(m,'lat')===''? null : num(val(m,'lat')),
@@ -8235,6 +8278,7 @@ function editOrder(id, prefill){
         createdAt: o.createdAt || new Date().toISOString()
       };
       clampSpan(rec);
+      if(!rec.spanManual) autoSpan(rec); else { rec.spanAuto = true; rec.spanShort = null; }
       // a chosen day is the answer; a leftover hold date would only fight it
       if(rec.schedDate && ['am','pm','firm'].includes(rec.window)) rec.earliest = null;
       // a booked slot and a booked wave are alternatives, never both
