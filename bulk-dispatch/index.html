@@ -1148,7 +1148,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
             <label class="field">Firm appt. tolerance (min) <input type="number" id="set_firmTol"></label>
           </div>
           <div class="three">
-            <label class="field">Late flag after (min) <input type="number" id="set_lateTol"></label>
+            <label class="field" hidden>Late flag after (min) <input type="number" id="set_lateTol"></label>
             <label class="field">Protect big-truck days until (hrs) <input type="number" id="set_protectLeadHours"></label>
             <label class="field">Closed days (0=Sun) <input type="text" id="set_defaultClosedDays"></label>
           </div>
@@ -3755,9 +3755,7 @@ function planSlottedDay(iso){
     for(const tr of trips) for(const s of tr.stops){
       const drift = s.arriveMin - s.slotMin;
       s.drift = Math.round(drift);
-      if(drift > num(DB.settings.lateTol,30))
-        issues.push({orderId:s.orderId, kind:'late',
-          msg:`route puts the truck there ${Math.round(drift)} min after the ${min2hm(s.slotMin)} slot`});
+      // No "later than the slot" flag: a slot is when the truck is held from, not a promised arrival time.
     }
     if(endOfDay > hm2min(t.shiftEnd) + num(DB.settings.overtime,0))
       issues.push({truckId:t.id, kind:'overrun',
@@ -4704,9 +4702,7 @@ function renderSchedule(){
         let when = '', whenCls = '';
         if(o.status === 'delivered'){ when = 'delivered'; whenCls = 'muted'; }
         else if(s && !inter){      // our own yard-to-yard runs (restock, haul back) show no arrival or late line
-          const d = Math.round(s.drift||0), tol = num(DB.settings.lateTol, 30);
-          when = 'arrives ' + min2hm(s.arriveMin) + (Math.abs(d) <= 10 ? '' : (d > 0 ? ` · ${d} min late` : ` · ${-d} min early`));
-          whenCls = d > tol ? 'bad' : '';
+          when = 'arrives ' + min2hm(s.arriveMin);      // the time only: no late/early against the slot
         }
         html += `<div class="scell booked ${inter?'internal':''}" style="${pos};background:${hexRgba(c,.07)};
                         box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}"
@@ -7877,7 +7873,7 @@ function renderWeekView(){
         if(o){
           const s = arrivalOf[o.id];
           const tol = num(DB.settings.lateTol, 30);
-          const lateChip = s && s.drift > tol;
+          const lateChip = false;      // no late-against-the-slot chip
           html += `<div class="scell booked wk ${isInternal(o)?'internal':''}"
                     style="${pos};background:${hexRgba(truckTint(t),.07)};
                            box-shadow:inset 2px 0 0 ${truckTint(t)}, inset 0 0 0 1px ${hexRgba(truckTint(t),.4)}"
