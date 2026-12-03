@@ -87,13 +87,19 @@ var MixMath = (function () {
     var y = n(i.yards_per_package);
     return ok(y) && y > 0 ? round(y * CF_PER_YARD, 2) : null;
   }
-  function groups(ingredients) {
-    var out = {};
+  /* Additives dosed by the pound work the same way once one recipe name is stocked from
+     more than one supplier: the name is picked, then one supplier or any. With `all`, every
+     by-the-pound name is returned, so a saved line still resolves if the suppliers change. */
+  function groups(ingredients, all) {
+    var out = {}, lb = {};
     (ingredients || []).forEach(function (i) {
-      if (i.source !== 'fert' || i.basis !== 'volume' || !isWhole(i.package) || !packCf(i) || i.active === false) return;
+      if (i.source !== 'fert' || i.active === false) return;
       var k = groupKey(i.name);
-      (out[k] = out[k] || { key: k, name: i.name, items: [] }).items.push(i);
+      if (i.basis === 'weight') { (lb[k] = lb[k] || { key: k, name: i.name, basis: 'weight', items: [] }).items.push(i); return; }
+      if (i.basis !== 'volume' || !isWhole(i.package) || !packCf(i)) return;
+      (out[k] = out[k] || { key: k, name: i.name, basis: 'volume', items: [] }).items.push(i);
     });
+    Object.keys(lb).forEach(function (k) { if (!out[k] && (all || suppliersOf(lb[k]).length > 1)) out[k] = lb[k]; });
     return out;
   }
   function suppliersOf(group) {
@@ -184,7 +190,7 @@ var MixMath = (function () {
        { ingredient_id: 'n:<name>', name, supplier ('' = any), round, amount }
      Every row carries its total, its per-batch amount, and its cost.           */
   function manifest(input) {
-    var byId = {}, fam = families(input.ingredients), grp = groups(input.ingredients);
+    var byId = {}, fam = families(input.ingredients), grp = groups(input.ingredients, true);
     input.ingredients.forEach(function (i) { byId[i.id] = i; });
     var Y = Number(input.yards) || 0, m = Number(input.multiplier) || 1, B = Math.max(1, Math.round(Number(input.batches) || 1));
     var over = input.overrides || {}, raw = rawYards(Y, m);
@@ -199,15 +205,7 @@ var MixMath = (function () {
       if (ing.needs_cost_check) out.unchecked = true;
 
       if (ing.basis === 'weight') {                      /* pounds per FINISHED yard */
-        row.kind = 'lbs';
-        var perLb = Y * amount / B, step = n(ing.min_lbs);
-        if (ok(step) && step > 0 && perLb > 0) {         /* weighed out in steps: whole 50 lb bags, or to the pound */
-          var each = Math.max(step, Math.round(perLb / step + 1e-9) * step);
-          row.minLbs = step; row.targetLbs = round(perLb, 2); row.rounded = Math.abs(each - perLb) > 0.005;
-          row.perBatchLbs = round(each, 2); row.totalLbs = round(each * B, 2);
-        } else { row.totalLbs = round(Y * amount, 2); row.perBatchLbs = round(Y * amount / B, 2); }
-        row.cost = ok(cost) ? row.totalLbs * cost : null;
-        out.lbs += row.totalLbs;
+        byPound(row, ing, amount);
       } else if (ing.basis === 'per_yard') {             /* applied to every FINISHED yard */
         row.kind = 'per_yard'; row.forYards = Y;
         row.cost = ok(cost) ? Y * cost : null;
@@ -246,8 +244,34 @@ var MixMath = (function () {
       if (row.cost == null) out.complete = false; else { out.cost += row.cost; row.cost = money(row.cost); }
       out.rows.push(row);
     });
+    function byPound(row, ing, amount) {
+      row.kind = 'lbs';
+      var perLb = Y * amount / B, step = n(ing.min_lbs), cost = n(ing.cost);
+      if (ok(step) && step > 0 && perLb > 0) {           /* weighed out in steps: whole 50 lb bags, or to the pound */
+        var each = Math.max(step, Math.round(perLb / step + 1e-9) * step);
+        row.minLbs = step; row.targetLbs = round(perLb, 2); row.rounded = Math.abs(each - perLb) > 0.005;
+        row.perBatchLbs = round(each, 2); row.totalLbs = round(each * B, 2);
+      } else { row.totalLbs = round(Y * amount, 2); row.perBatchLbs = round(Y * amount / B, 2); }
+      row.cost = ok(cost) ? row.totalLbs * cost : null;
+      out.lbs += row.totalLbs;
+    }
+    /* An additive picked by name: one supplier's stock, or any. Of the lines it may draw on,
+       it uses the one held for this customer, then the cheaper, then the one with more on hand. */
+    function poundGroupRow(l, g) {
+      var amount = Number(l.amount), sup = String(l.supplier || '').trim(), items = eligible(g.items, sup, input.customerId), ing = items[0];
+      var row = { ingredient_id: l.ingredient_id, name: l.name || g.name, basis: 'weight', kind: 'lbs', amount: amount, supplier: sup, cost: null, note: '' };
+      if (!ing) { row.missing = true; row.totalLbs = 0; row.perBatchLbs = 0; out.complete = false; out.rows.push(row); return; }
+      byPound(row, ing, amount);
+      row.item_id = ing.id; row.stock = ing.stockName || ing.name; row.stockSupplier = ing.supplier || '';
+      row.note = (sup ? sup + ' only' : suppliersOf(g).length > 1 ? 'Any supplier' : '') ;
+      row.note = (row.note ? row.note + ' · ' : '') + row.stock;
+      if (ing.needs_cost_check) out.unchecked = true;
+      if (row.cost == null) out.complete = false; else { out.cost += row.cost; row.cost = money(row.cost); }
+      out.rows.push(row);
+    }
     /* A packaged material picked by name: whole packages per batch, closest to the recipe. */
     function groupRow(l) {
+      if (grp[l.ingredient_id] && grp[l.ingredient_id].basis === 'weight') return poundGroupRow(l, grp[l.ingredient_id]);
       var g = grp[l.ingredient_id], amount = Number(l.amount), yards = raw * amount / 100, target = yards * CF_PER_YARD / B;
       var row = { ingredient_id: l.ingredient_id, name: l.name || (g ? g.name : ''), basis: 'volume', kind: 'fit', amount: amount,
                   supplier: String(l.supplier || '').trim(), parts: [], cost: null, note: '', targetCf: round(target, 2) };
@@ -278,7 +302,8 @@ var MixMath = (function () {
       row.actualPct = raw > 0 ? round(row.yards / raw * 100, 2) : null;
       var names = [];
       row.parts.forEach(function (p) { if (names.indexOf(p.name) === -1) names.push(p.name); });
-      row.note = (row.supplier ? row.supplier + ' only' : 'Any supplier') + (names.length ? ' · ' + names.join(', ') : '');
+      var lead = row.supplier ? row.supplier + ' only' : suppliersOf(g).length > 1 ? 'Any supplier' : '';
+      row.note = lead + (names.length ? (lead ? ' · ' : '') + names.join(', ') : '');
       if (lbsKnown) out.lbs += lbs; else out.lbsKnown = false;
       if (costKnown) { out.cost += cost; row.cost = money(cost); } else out.complete = false;
       out.rows.push(row);

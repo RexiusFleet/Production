@@ -154,4 +154,19 @@ eq([am.rows[1].perBatchLbs, am.rows[1].rounded], [100, true], '75 lb a batch is 
 am = M.manifest({ ingredients: adds, yards: 30, multiplier: 1, batches: 2, lines: [{ ingredient_id: 'p:b', amount: 100 }, { ingredient_id: 'f:lime', amount: 0.5 }] });
 eq(am.rows[1].perBatchLbs, 50, 'under one bag is still one bag, never nothing');
 eq([M.isWhole('pallet'), M.isWhole('bag'), M.isWhole('yard'), M.isWhole('lb'), M.isWhole('')], [true, true, false, false, false], 'any counting word is a whole package; loose yards and pounds are not');
+// --- an additive by the pound, stocked from two suppliers: picked by name, then one supplier or any
+const lime = [
+  { id: 'p:b', source: 'bulk', name: 'Bark', basis: 'volume', package: 'yard', yards_per_package: 1, cost: 10 },
+  { id: 'f:a', source: 'fert', name: '4 Way Lime', stockName: '4 Way Lime Bags', basis: 'weight', supplier: 'Marion Ag', cost: 0.24, onHand: 100, reserved: [] },
+  { id: 'f:b', source: 'fert', name: '4 Way Lime', stockName: '4 Way Lime Bags', basis: 'weight', supplier: 'Acme', cost: 0.20, onHand: 5, reserved: [] },
+  { id: 'f:c', source: 'fert', name: '4 Way Lime', stockName: '4 Way Lime Totes', basis: 'weight', supplier: 'Acme', cost: 0.22, onHand: 9, reserved: ['c9'] },
+  { id: 'f:n1', source: 'fert', name: 'Nutra Rich', stockName: 'Nutra Rich Bags', basis: 'weight', supplier: 'Stutzmans', cost: 0.3, reserved: [] },
+  { id: 'f:n2', source: 'fert', name: 'Nutra Rich', stockName: 'Nutra Rich Totes', basis: 'weight', supplier: 'Stutzmans', cost: 0.28, reserved: [] }];
+const lg = M.groups(lime), lk = M.groupKey('4 Way Lime');
+eq([!!lg[lk], lg[lk].basis, !!lg[M.groupKey('Nutra Rich')], !!M.groups(lime, true)[M.groupKey('Nutra Rich')]], [true, 'weight', false, true], 'by the pound: one name from two suppliers is one ingredient; one supplier stays line by line');
+const lm = sup => M.manifest({ ingredients: lime, yards: 10, multiplier: 1, batches: 2, customerId: null, lines: [{ ingredient_id: 'p:b', amount: 100 }, { ingredient_id: lk, name: '4 Way Lime', supplier: sup, amount: 5 }] }).rows[1];
+eq([lm('').item_id, lm('').totalLbs, lm('').cost, lm('').note], ['f:b', 50, 10, 'Any supplier · 4 Way Lime Bags'], 'any supplier: the cheaper line, held stock left alone');
+eq([lm('Marion Ag').item_id, lm('Marion Ag').cost, lm('Marion Ag').note], ['f:a', 12, 'Marion Ag only · 4 Way Lime Bags'], 'one supplier: that supplier\'s line and cost');
+eq(M.manifest({ ingredients: lime, yards: 10, multiplier: 1, batches: 2, customerId: 'c9', lines: [{ ingredient_id: lk, name: '4 Way Lime', supplier: '', amount: 5 }] }).rows[0].item_id, 'f:c', 'stock held for this customer is used first');
+eq([lm('Nobody').missing, lm('Nobody').cost], [true, null], 'a supplier with nothing stocked: not stocked, no cost');
 console.log(fail ? fail + ' FAILED' : 'all math checks passed');

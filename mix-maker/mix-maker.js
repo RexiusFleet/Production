@@ -61,12 +61,14 @@
   /* Every ingredient by id. A packaged material picked by its recipe name ("n:peat moss")
      is one entry that stands for all of its sizes and suppliers. */
   function ingMap() {
-    var m = {}, g = M.groups(S.ingredients);
+    var m = {}, g = M.groups(S.ingredients, true);
     S.ingredients.forEach(function (i) { m[i.id] = i; });
     Object.keys(g).forEach(function (k) { m[k] = groupIng(k, g[k].name, g[k]); });
     return m;
   }
   function groupIng(key, name, group) {
+    /* by the pound: one line of stock is used at a time, so it reads like any other additive */
+    if (group && group.basis === 'weight') return { id: key, source: 'pick', name: name, basis: 'weight', package: 'lb', active: true, reserved: [], group: group };
     return { id: key, source: 'group', name: name, basis: 'volume', package: 'package', active: true, reserved: [], group: group || { key: key, name: name, items: [] } };
   }
   /* The ingredient a line points at. A name with nothing left under it still shows, so it can be fixed. */
@@ -119,7 +121,7 @@
     var byId = ingMap(), named = { non_organic: [], unknown: [] };
     var classes = [], cust = E ? E.customer_id : null;
     lines.forEach(function (l) {
-      var i = ingOf(l, byId), list = i && i.source === 'group' ? M.eligible(i.group.items, l.supplier, cust) : [i];
+      var i = ingOf(l, byId), list = i && i.source === 'group' ? M.eligible(i.group.items, l.supplier, cust) : i && i.source === 'pick' ? M.eligible(i.group.items, l.supplier, cust).slice(0, 1) : [i];
       if (!list.length) list = [null];
       list.forEach(function (x) {
         var k = x ? x.organic_class || null : null, nm = x ? x.stockName || x.name : '';
@@ -165,7 +167,7 @@
     /* mark each line priced at a typed cost, and keep only the changes this recipe really uses */
     var inUse = {};
     man.rows.forEach(function (r) {
-      var ids = [r.ingredient_id].concat((r.parts || []).map(function (x) { return x.item_id; }));
+      var ids = [r.ingredient_id].concat((r.parts || []).map(function (x) { return x.item_id; }), r.item_id ? [r.item_id] : []);
       r.edited = ids.some(function (k) { return swapped[k]; });
       ids.forEach(function (k) { inUse[k] = 1; });
     });
@@ -684,7 +686,7 @@
     if (!id) return;
     var ing = ingMap()[id];
     E.lines.push({ ingredient_id: id, amount: ing && ing.basis === 'per_yard' ? '1' : '', use_large: true,
-                   name: ing && ing.source === 'group' ? ing.name : '', supplier: '', round: 'nearest', costs: {} });
+                   name: ing && ing.group ? ing.name : '', supplier: '', round: 'nearest', costs: {} });
     drawLines();
     var inp = $('[data-amt="' + id + '"]'); if (inp) inp.focus();
   }
@@ -693,13 +695,29 @@
     E.lines.forEach(function (l) { used[l.ingredient_id] = true; if (fam[l.ingredient_id]) usedFam.push(fam[l.ingredient_id]); });
     /* A packaged material: its name, then one supplier or any. The sizes it can draw on,
        the whole packages per batch and the step down / step up are filled in by drawCalc. */
-    function groupRow(l, i) {
-      var id = esc(l.ingredient_id), sups = M.suppliersOf(i.group), bad = !(num(l.amount) > 0);
+    /* One supplier or any: only offered when the name is stocked from more than one. */
+    function supPick(l, i) {
+      var id = esc(l.ingredient_id), sups = M.suppliersOf(i.group);
       var known = !l.supplier || sups.some(function (x) { return M.norm(x) === M.norm(l.supplier); });
-      return '<tr class="grow"><td><div class="gname"><b>' + esc(i.name) + '</b>' +
-        '<select class="supsel" data-sup="' + id + '" aria-label="' + esc('Supplier for ' + i.name) + '"><option value="">Any supplier</option>' +
+      if (sups.length < 2 && known) return sups.length ? '<span class="sub">' + esc(sups[0]) + '</span>' : '';
+      return '<select class="supsel" data-sup="' + id + '" aria-label="' + esc('Supplier for ' + i.name) + '"><option value="">Any supplier</option>' +
         sups.map(function (x) { return '<option value="' + esc(x) + '"' + (l.supplier && M.norm(x) === M.norm(l.supplier) ? ' selected' : '') + '>' + esc(x) + ' only</option>'; }).join('') +
-        (known ? '' : '<option value="' + esc(l.supplier) + '" selected>' + esc(l.supplier) + ' only (none stocked)</option>') + '</select></div></td>' +
+        (known ? '' : '<option value="' + esc(l.supplier) + '" selected>' + esc(l.supplier) + ' only (none stocked)</option>') + '</select>';
+    }
+    /* An additive stocked from more than one supplier: its name, one supplier or any, and
+       under it the line of stock this mix draws on (filled in by drawCalc). */
+    function pickRow(l, i) {
+      var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
+      return '<tr><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-using="' + id + '"></span></td>' +
+        '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) + '" aria-label="' + esc('Pounds per yard of ' + i.name) + '"></td>' +
+        '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span class="sub mono" data-tot="' + id + '"></span></td>' +
+        '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="sub mono" data-pb="' + id + '"></span></td>' +
+        '<td class="n" data-oh="' + id + '"></td><td class="n" data-ucbox="' + id + '"></td><td class="n mono" data-cost="' + id + '"></td>' +
+        '<td class="n"><button class="btn sm" data-rm="' + id + '" aria-label="Remove ' + esc(i.name) + '">Remove</button></td></tr>';
+    }
+    function groupRow(l, i) {
+      var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
+      return '<tr class="grow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) +
         '" aria-label="' + esc('Percent of ' + i.name) + '"></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span data-tot="' + id + '" hidden></span></td>' +
@@ -712,6 +730,7 @@
     function row(l) {
       var i = ingOf(l, byId); if (!i) return '';
       if (i.source === 'group') return groupRow(l, i);
+      if (i.source === 'pick') return pickRow(l, i);
       var f = fam[i.id], bad = !(num(l.amount) > 0), flagged = f ? f.large.needs_cost_check || f.small.needs_cost_check : i.needs_cost_check;
       return '<tr><td><b>' + esc(i.name) + '</b>' +
         (f ? '<label class="chk sub"><input type="checkbox" data-large="' + esc(i.id) + '"' + (l.use_large !== false ? ' checked' : '') + '> Use ' + esc(f.large.package) + 's, then ' + esc(f.small.package) + 's</label>'
@@ -737,9 +756,11 @@
     $('#addBody').innerHTML = adds.map(row).join('') || '<tr><td colspan="8" class="empty">No additives.</td></tr>';
     /* Loose bulk materials one by one; a packaged material once, by its recipe name, however
        many sizes and suppliers it comes in. */
+    var picks = M.groups(S.ingredients);               /* names offered once, not line by line */
+    Object.keys(picks).forEach(function (k) { if (picks[k].basis !== 'weight') delete picks[k]; });
     function opts(test, label, withGroups) {
       var list = S.ingredients.filter(function (i) {
-        return i.active && !used[i.id] && test(i) && !(i.source === 'fert' && i.basis === 'volume' && M.isWhole(i.package));
+        return i.active && !used[i.id] && test(i) && !(i.source === 'fert' && i.basis === 'volume' && M.isWhole(i.package)) && !(i.source === 'fert' && picks[M.groupKey(i.name)]);
       }).map(function (i) {
         return { name: i.name, id: i.id, text: i.name + (i.stockName !== i.name ? ' (' + i.stockName + ')' : '') +
           (i.customerSupplied ? ' — customer-supplied' : '') +
@@ -751,6 +772,10 @@
         g.group.items.forEach(function (x) { sizes[M.packCf(x)] = 1; });
         var ns = Object.keys(sizes).length;
         list.push({ name: g.name, id: k, text: g.name + ' — whole packages, ' + ns + ' ' + plural('size', ns) + (sup ? ', ' + sup + ' ' + plural('supplier', sup) : '') });
+      });
+      if (!withGroups) Object.keys(picks).forEach(function (k) {
+        var sup = M.suppliersOf(picks[k]).length;
+        if (!used[k]) list.push({ name: picks[k].name, id: k, text: picks[k].name + ' — by the lb, ' + sup + ' suppliers' });
       });
       return '<option value="">' + label + '</option>' + list.sort(function (x, y) { return x.name.localeCompare(y.name); })
         .map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.text) + '</option>'; }).join('');
@@ -789,12 +814,21 @@
         }
       }
       if (ing.source === 'group') drawFit(l, ing, r, Y, w.batches);
+      var stock = ing;                                   /* the line of stock a by-name additive draws on */
+      if (ing.source === 'pick') {
+        stock = (r && r.item_id && S.ingredients.find(function (x) { return x.id === r.item_id; })) || M.eligible(ing.group.items, l.supplier, E.customer_id)[0] || null;
+        var us = $('[data-using="' + l.ingredient_id + '"]'), oh = $('[data-oh="' + l.ingredient_id + '"]');
+        if (us) us.innerHTML = stock ? 'Using ' + esc(stock.stockName) + (stock.supplier && !l.supplier ? ' · ' + esc(stock.supplier) : '') +
+            (stock.reserved.length ? ' <span class="tag ok">Held for this customer</span>' : '')
+          : '<span class="badtext">Nothing on the Fertilizers list matches' + (l.supplier ? ' from ' + esc(l.supplier) : '') + '.</span>';
+        if (oh) oh.innerHTML = stock ? onHandText(stock) : '<span class="muted">—</span>';
+      }
       var c = $('[data-cost="' + l.ingredient_id + '"]');
       c.innerHTML = !r ? '—' : r.missing ? '<span class="tag bad">Not stocked</span>' : r.cost == null ? '<span class="tag bad">No cost</span>' : Y ? esc(money(r.cost)) +
         (r.edited ? '<span class="sub"><span class="tag warn" title="Priced at a cost typed for this mix, not the on-hand cost">Cost changed</span></span>' : '') +
-        (paidBy(ing, r) ? '<span class="sub"><span class="tag paid" title="The customer paid for this stock, so it adds no cost to the mix">' + paidBy(ing, r) + '</span></span>' : '') : '—';
+        (paidBy(stock || ing, r) ? '<span class="sub"><span class="tag paid" title="The customer paid for this stock, so it adds no cost to the mix">' + paidBy(stock || ing, r) + '</span></span>' : '') : '—';
       var ub = $('[data-ucbox="' + l.ingredient_id + '"]');   /* the cost-each box, unless it is being typed in */
-      if (ub && ing.source !== 'group' && !ub.querySelector(':scope > .muted:only-child') && !(ub.contains(document.activeElement) && document.activeElement.classList.contains('uc'))) ub.innerHTML = costBox(l, ing);
+      if (ub && ing.source !== 'group' && !ub.querySelector(':scope > .muted:only-child') && !(ub.contains(document.activeElement) && document.activeElement.classList.contains('uc'))) ub.innerHTML = stock ? costBox(l, stock) : '—';
     });
     var off = M.round(100 - w.man.pct, 3), good = addsUp(w.man.pct), pt = $('#pctTotal');
     pt.textContent = qty(w.man.pct, good ? 2 : 3) + '% ' + (good ? '— adds up' : off > 0 ? '— ' + qty(off, 3) + '% still to assign' : '— ' + qty(-off, 3) + '% over');
