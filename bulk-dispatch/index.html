@@ -3550,7 +3550,7 @@ function unslottedOn(iso){
 }
 /**
  * Slots a customer delivery ties its truck up for: load, drive out, unload and the drive back to the
- * home yard, rounded up to whole slots. null when it cannot be worked out (no map point, a wave
+ * home yard, rounded to the nearest whole slot (never less than one). null when it cannot be worked out (no map point, a wave
  * truck, an internal haul) — those keep whatever span they have.
  */
 function roundTripSlots(o){
@@ -3560,23 +3560,24 @@ function roundTripSlots(o){
   if(!from || from.lat == null || !dp.home || dp.home.lat == null) return null;
   const pt = {lat: o.lat, lng: o.lng};
   const mins = num(t.loadMinutes, 20) + travel(from, pt).min + serviceMinutes(t, o.yards) + travel(pt, dp.home).min;
-  return Math.max(1, Math.min(12, Math.ceil((mins - 0.5) / Math.max(5, num(t.slotMinutes, 60)))));
+  return Math.max(1, Math.min(12, Math.round(mins / Math.max(5, num(t.slotMinutes, 60)))));
 }
 /** Size a booking to its round trip unless someone set the span by hand. Never reaches over the next booking. */
 function autoSpan(o){
   if(!o || o.spanManual) return false;
   const n = roundTripSlots(o); if(!n) return false;
   const was = num(o.slotSpan, 1);
-  o.slotSpan = n; clampSpan(o); o.spanAuto = true; o.spanShort = o.slotSpan < n ? n : null;
+  o.slotSpan = n; clampSpan(o); o.spanAuto = 2; o.spanShort = o.slotSpan < n ? n : null;      // 2 = sized by the round-to-nearest rule
   return o.slotSpan !== was;
 }
 /** Bookings made before spans were automatic: one slot becomes the round trip; a longer one was set by hand and stays. */
 function autoSpanSweep(){
   const today = todayISO(); let changed = false;
   (DB.orders||[]).forEach(o=>{
-    if(o.spanAuto || o.spanManual || !o.slotTime || !o.schedDate || o.schedDate < today) return;
+    if(o.spanAuto === 2 || o.spanManual || !o.slotTime || !o.schedDate || o.schedDate < today) return;
     if(o.status === 'delivered' || o.status === 'cancelled' || jobKind(o) !== 'delivery') return;
-    if(num(o.slotSpan, 1) > 1){ o.spanManual = true; changed = true; return; }
+    // spanAuto true = sized by the earlier round-up rule: size it again. No marker and longer than a slot = set by hand.
+    if(!o.spanAuto && num(o.slotSpan, 1) > 1){ o.spanManual = true; changed = true; return; }
     if(roundTripSlots(o) === null) return;
     autoSpan(o); changed = true;
   });
@@ -8278,7 +8279,7 @@ function editOrder(id, prefill){
         createdAt: o.createdAt || new Date().toISOString()
       };
       clampSpan(rec);
-      if(!rec.spanManual) autoSpan(rec); else { rec.spanAuto = true; rec.spanShort = null; }
+      if(!rec.spanManual) autoSpan(rec); else { rec.spanAuto = 2; rec.spanShort = null; }
       // a chosen day is the answer; a leftover hold date would only fight it
       if(rec.schedDate && ['am','pm','firm'].includes(rec.window)) rec.earliest = null;
       // a booked slot and a booked wave are alternatives, never both
