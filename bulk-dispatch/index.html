@@ -353,8 +353,7 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 /* ============================================================
    INTERNAL JOBS & ACTIVITY
    ============================================================ */
-.scell.internal{background:repeating-linear-gradient(135deg,
-  rgba(74,58,167,.13) 0 9px, rgba(74,58,167,.05) 9px 18px) !important}
+.scell.internal{background:#e9e6f6 !important}   /* solid: stripes read as "not confirmed" */
 .scell.internal .cust{color:#3d2f91}
 .chip.kind{background:#e6e3f5;color:#41328f}
 .chip.new{background:#dfeafb;color:#17508f;font-weight:700}
@@ -456,8 +455,8 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .scell .cust{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .scell .sub{color:var(--ink-2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .scell .sub.back{color:#6b4514}
-.scell .ypair{display:flex;flex-direction:column;gap:2px;margin-right:18px}
-.scell .yprod{background:#e6e3f5;color:#2c2170;border-left:4px solid #41328f;border-radius:3px;padding:2px 6px;font-size:12.5px;line-height:1.25;white-space:normal}
+.scell .ypair{display:flex;flex-direction:column;gap:2px}
+.scell .yprod{background:#d6d0f0;color:#2c2170;border-left:4px solid #41328f;border-radius:3px;padding:2px 6px;font-size:12.5px;line-height:1.25;white-space:normal}
 .scell .yprod b{font-weight:800}
 .scell .yprod span{font-weight:600;white-space:nowrap}
 .scell .yback{background:#f8e6c8;color:#6b4514;border-left:4px solid #b9781f;border-radius:3px;padding:2px 6px;font-size:11.5px;font-weight:700;line-height:1.25;white-space:normal}
@@ -773,6 +772,8 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
     <button role="tab" data-tab="schedule" aria-selected="true">Schedule</button>
     <button role="tab" data-tab="confirm" aria-selected="false">Confirm deliveries
       <span class="tabcount" id="cfCount" hidden></span></button>
+    <button role="tab" data-tab="history" aria-selected="false">Delivery history</button>
+    <button role="tab" data-tab="monthend" aria-selected="false">Month end</button>
     <button role="tab" data-tab="intake" aria-selected="false">Intake</button>
     <button role="tab" data-tab="requests" aria-selected="false" hidden>Retail Yard requests
       <span class="tabcount" id="reqCount" hidden></span></button>
@@ -895,6 +896,37 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
         <input type="checkbox" id="cfToday"> Include today</label>
     </div>
     <div id="cfBody"></div>
+  </section>
+
+  <section class="panel" id="panel-history" hidden>
+    <div class="spread" style="margin-bottom:12px">
+      <div>
+        <h3 style="margin:0 0 2px">Delivery history</h3>
+        <div class="muted small">Everything confirmed delivered or hauled, by the day it was scheduled for.</div>
+      </div>
+      <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <label class="small muted">From <input type="date" id="dhFrom" style="width:auto"></label>
+        <label class="small muted">To <input type="date" id="dhTo" style="width:auto"></label>
+        <button class="btn sm" id="dhThis">This month</button>
+        <button class="btn sm" id="dhLast">Last month</button>
+      </div>
+    </div>
+    <div id="dhBody"></div>
+  </section>
+
+  <section class="panel" id="panel-monthend" hidden>
+    <div class="spread" style="margin-bottom:12px">
+      <div>
+        <h3 style="margin:0 0 2px">Month end</h3>
+        <div class="muted small" id="meSub"></div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn sm" id="mePrev" title="Previous month">‹</button>
+        <input type="month" id="meMonth" style="width:auto">
+        <button class="btn sm" id="meNext" title="Next month">›</button>
+      </div>
+    </div>
+    <div id="meBody"></div>
   </section>
 
   <section class="panel" id="panel-requests" hidden>
@@ -4643,8 +4675,6 @@ function renderSchedule(){
                         box-shadow:inset 3px 0 0 ${c}, inset 0 0 0 1px ${hexRgba(c,.4)}"
                       data-book="${esc(o.id)}" title="${esc(jobLabel(o))}${yardHaul && prod ? ' — ' + esc(productShort(prod)) : ''} — click to open">
           ${isNewOrder(o)? '<i class="newdot" title="added since you last marked seen"></i>':''}
-          <input type="checkbox" class="del" data-del="${esc(o.id)}" ${o.status==='delivered'?'checked':''}
-                 title="Delivered" onclick="event.stopPropagation()">
           <div class="cust">${esc(jobLabel(o))}</div>
           ${yardHaul ? `<div class="ypair">
             <div class="yprod" title="Going out to Retail Yard${jobRoute(o) ? ' · ' + esc(jobRoute(o)) : ''}"><b>${prod ? esc(productShort(prod)) : 'Product not set'}</b>${num(o.yards) ? ` <span>${num(o.yards)} yd</span>` : ''}</div>
@@ -6119,6 +6149,142 @@ function closeoutItems(withToday){
   });
   return out.sort((a,b)=>b.date.localeCompare(a.date) || a.sort.localeCompare(b.sort));
 }
+/* --------------------------------------------- delivery history and month end
+ * Read-only views over what has been confirmed: orders marked delivered, debris days and
+ * recorded hauls, and outside haulers. Nothing here changes the schedule. */
+/** The truck a job ran on: the one it is pinned to, else the truck the day's plan put it on. */
+function truckOfJob(o){
+  let tid = o.pinTruck || '';
+  if(!tid){ const pl = DB.plans && DB.plans[o.schedDate];
+    if(pl) (pl.trucks||[]).forEach(pt=>(pt.trips||[]).forEach(tr=>(tr.stops||[]).forEach(st=>{ if(st.orderId === o.id) tid = pt.truckId; }))); }
+  const t = tid ? truckById(tid) : null;
+  return {id: tid, name: t ? t.name : ''};
+}
+/** Everything confirmed between two days (inclusive), sorted newest first, in the four groups the history shows. */
+function historyData(from, to){
+  const inR = d=>!!d && d >= from && d <= to;
+  const cust = [], yard = [], debris = [], outside = [];
+  const pileName = (groundPiles()[0]||{}).name || 'Ground Debris';
+  (DB.orders||[]).forEach(o=>{
+    if(o.status !== 'delivered') return;
+    const date = o.schedDate || String(o.deliveredAt||'').slice(0,10);
+    if(!inR(date)) return;
+    const k = jobKind(o), prod = productOf(o), t = truckOfJob(o), drv = (()=>{ try{ return driverOfJob(o) || ''; }catch(e){ return ''; } })();
+    const time = o.slotTime || '';
+    if(isOutside(o)){
+      outside.push({date, time: o.outside.time || '', hauler: o.outside.hauler,
+        kind: k === 'delivery' ? 'Customer delivery' : (k === 'yard-haul' ? 'Retail Yard delivery' : 'Haul back'),
+        what: k === 'delivery' ? [o.customer || '—', o.address || ''].filter(Boolean).join(' · ') : jobLabel(o),
+        load: k === 'debris' && o.back ? `${uTxt(o.yards)} ${o.back.label}` : `${num(o.yards)} yd${prod ? ' ' + prod.name : ''}`,
+        yards: num(o.yards), debris: k === 'debris'});
+      if(k === 'yard-haul') yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: o.outside.hauler + ' (outside)', driver: ''});
+      return;
+    }
+    if(k === 'delivery'){
+      cust.push({date, time, customer: o.customer || '—', product: prod ? prod.name : '', yards: num(o.yards), address: o.address || '', truck: t.name, driver: drv});
+    } else if(k === 'yard-haul'){
+      yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: t.name, driver: drv});
+      if(o.back) debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards), loads: 1, truck: t.name, driver: drv, how: 'On the way back from a product load'});
+    } else if(o.back){
+      debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards || o.yards), loads: 1, truck: t.name, driver: drv, how: 'Haul back'});
+    }
+  });
+  // debris days Kevin has entered loads for
+  const dutyEvents = new Set();
+  debrisDuty().forEach(d=>{
+    if(d.eventId) dutyEvents.add(String(d.eventId));
+    if(!d.done || !(num(d.loads) > 0) || !inR(d.date)) return;
+    const t = truckById(d.truckId), drv = (()=>{ try{ return (driverFor(d.date, d.truckId, d.start)||{}).name || ''; }catch(e){ return ''; } })();
+    debris.push({date: d.date, time: d.start || '', what: pileName, yards: num(d.yards), loads: num(d.loads), truck: t ? t.name : 'truck', driver: drv, how: 'Debris duty'});
+  });
+  // "Record a haul" entries for our own trucks that were not already a debris day
+  debrisLog().forEach(x=>{
+    if(x.kind !== 'internal' || !inR(x.date) || (x.eventId && dutyEvents.has(String(x.eventId)))) return;
+    const t = truckById(x.truckId);
+    debris.push({date: x.date, time: '', what: pileName, yards: num(x.yards), loads: num(x.loads, 1) || 1, truck: t ? t.name : 'truck', driver: '', how: 'Recorded haul'});
+  });
+  // outside haulers taking debris from Retail Yard
+  extHauls().forEach(x=>{
+    if(!x.done || !inR(x.date)) return;
+    const pl = debrisPiles().find(p=>p.id === x.pileId), lg = debrisLog().find(l=>l.eventId && l.eventId === x.eventId);
+    outside.push({date: x.date, time: x.time || '', hauler: x.hauler, kind: 'Debris haul', what: `${pl ? pl.name : pileName} from Retail Yard${x.note ? ' · ' + x.note : ''}`,
+      load: uTxt(x.yards), yards: num(x.yards), debris: true, loads: lg ? num(lg.loads, 1) || 1 : 1});
+  });
+  const srt = a=>a.sort((x,y)=>y.date.localeCompare(x.date) || String(x.time).localeCompare(String(y.time)));
+  return {cust: srt(cust), yard: srt(yard), debris: srt(debris), outside: srt(outside)};
+}
+function monthBounds(ym){ const [y, m] = ym.split('-').map(Number); const last = new Date(y, m, 0).getDate();
+  return {from: `${ym}-01`, to: `${ym}-${String(last).padStart(2,'0')}`}; }
+function histTable(head, rows, empty){
+  if(!rows.length) return `<div class="empty" style="padding:14px">${esc(empty)}</div>`;
+  return `<div style="overflow-x:auto"><table><thead><tr>${head.map(h=>`<th${/^(Volume|Loads|Hauls)/.test(h) ? ' class="num"' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+}
+function histCard(title, sub, body){
+  return `<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
+    <div class="spread" style="padding:9px 12px;background:var(--surface-2);border-bottom:1px solid var(--rule)"><b>${esc(title)}</b><span class="muted small">${esc(sub)}</span></div>${body}</div>`;
+}
+function renderHistory(){
+  const box = $('#dhBody'); if(!box) return;
+  const f = $('#dhFrom'), t = $('#dhTo');
+  if(!f.value || !t.value){ const b = monthBounds(todayISO().slice(0,7)); f.value = b.from; t.value = todayISO(); }
+  const from = f.value <= t.value ? f.value : t.value, to = f.value <= t.value ? t.value : f.value;
+  const h = historyData(from, to), sum = a=>r1(a.reduce((x,y)=>x + num(y.yards), 0));
+  const td = v=>`<td>${v ? esc(v) : '<span class="muted">—</span>'}</td>`, day = r=>`<td style="white-space:nowrap">${esc(prettyDate(r.date))}</td>`;
+  box.innerHTML =
+    histCard('Deliveries to customers', `${h.cust.length} deliver${h.cust.length === 1 ? 'y' : 'ies'} · ${sum(h.cust)} yd`,
+      histTable(['Date','Customer','Product and volume','Address','Truck','Driver'],
+        h.cust.map(r=>`<tr>${day(r)}${td(r.customer)}<td>${r.yards} yd${r.product ? ' ' + esc(r.product) : ''}</td>${td(r.address)}${td(r.truck)}${td(r.driver)}</tr>`),
+        'No customer deliveries confirmed in these dates.')) +
+    `<h3 style="margin:18px 0 8px">Hauls to and from Retail Yard</h3>` +
+    histCard('Product delivered to Retail Yard', `${h.yard.length} load${h.yard.length === 1 ? '' : 's'} · ${sum(h.yard)} yd`,
+      histTable(['Date','Product','Volume','Bin','Truck','Driver'],
+        h.yard.map(r=>`<tr>${day(r)}${td(r.product)}<td class="num">${r.yards} yd <span class="muted">(${esc(uTxt(r.yards))})</span></td>${td(r.bin)}${td(r.truck)}${td(r.driver)}</tr>`),
+        'No product loads to Retail Yard confirmed in these dates.')) +
+    histCard('Debris hauled back from Retail Yard', `${h.debris.reduce((a,r)=>a + r.loads, 0)} haul${h.debris.reduce((a,r)=>a + r.loads, 0) === 1 ? '' : 's'} · ${uTxt(sum(h.debris))}`,
+      histTable(['Date','What','Hauls','Volume','Truck','Driver','How it was recorded'],
+        h.debris.map(r=>`<tr>${day(r)}${td(r.what)}<td class="num">${r.loads}</td><td class="num">${esc(uTxt(r.yards))} <span class="muted">(${r1(r.yards)} yd)</span></td>${td(r.truck)}${td(r.driver)}${td(r.how)}</tr>`),
+        'No debris hauls recorded in these dates.')) +
+    `<h3 style="margin:18px 0 8px">Outside freight hauls</h3>` +
+    histCard('Hauled by outside companies', `${h.outside.length} haul${h.outside.length === 1 ? '' : 's'}`,
+      histTable(['Date','Hauler','Type','Job','Load'],
+        h.outside.map(r=>`<tr>${day(r)}${td(r.hauler)}<td><span class="chip kind">${esc(r.kind)}</span></td>${td(r.what)}${td(r.load)}</tr>`),
+        'No outside hauls confirmed in these dates.'));
+}
+/** Month to date, by truck: debris hauls and product taken to Retail Yard. */
+function renderMonthEnd(){
+  const box = $('#meBody'); if(!box) return;
+  const inp = $('#meMonth'); if(!inp.value) inp.value = todayISO().slice(0,7);
+  const ym = inp.value, b = monthBounds(ym), cur = ym === todayISO().slice(0,7);
+  const h = historyData(b.from, b.to);
+  const monthName = new Date(ym + '-15T12:00:00').toLocaleDateString(undefined, {month:'long', year:'numeric'});
+  $('#meSub').textContent = cur ? `${monthName}, running total through today. Counts what has been confirmed delivered or recorded.`
+                                : `${monthName}, full month. Counts what was confirmed delivered or recorded.`;
+  const group = (rows, key)=>{ const m = {}; rows.forEach(r=>{ const k = r[key] || 'not set'; const g = m[k] = m[k] || {name:k, loads:0, yards:0}; g.loads += num(r.loads, 1) || 1; g.yards += num(r.yards); });
+    return Object.values(m).sort((x,y)=>String(x.name).localeCompare(String(y.name), undefined, {numeric:true})); };
+  const table = (first, rows, units, noun)=>{
+    if(!rows.length) return `<div class="empty" style="padding:14px">Nothing ${noun} in ${esc(monthName)}${cur ? ' yet' : ''}.</div>`;
+    const tl = rows.reduce((a,r)=>a + r.loads, 0), ty = r1(rows.reduce((a,r)=>a + r.yards, 0));
+    const vol = y=>units ? `${esc(uTxt(y))} <span class="muted">(${r1(y)} yd)</span>` : `${r1(y)} yd <span class="muted">(${esc(uTxt(y))})</span>`;
+    return `<table><thead><tr><th>${first}</th><th class="num">${units ? 'Hauls' : 'Loads'}</th><th class="num">Total volume</th></tr></thead>
+      <tbody>${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td class="num">${r.loads}</td><td class="num">${vol(r.yards)}</td></tr>`).join('')}
+      <tr style="background:var(--surface-2)"><td><b>Total</b></td><td class="num"><b>${tl}</b></td><td class="num"><b>${vol(ty)}</b></td></tr></tbody></table>`;
+  };
+  const outDebris = h.outside.filter(r=>r.debris).map(r=>({truck: r.hauler + ' (outside)', loads: r.loads || 1, yards: r.yards}));
+  const debrisRows = group(h.debris.concat(outDebris), 'truck');
+  box.innerHTML =
+    histCard('Debris hauls by truck', 'Hauled back from Retail Yard', table('Truck', debrisRows, true, 'hauled')) +
+    histCard('Product taken to Retail Yard by truck', 'Confirmed deliveries', table('Truck', group(h.yard, 'truck'), false, 'delivered')) +
+    histCard('Product taken to Retail Yard by product', 'Same loads, split by product', table('Product', group(h.yard, 'product'), false, 'delivered'));
+}
+function wireHistory(){
+  const f = $('#dhFrom'), t = $('#dhTo'); if(!f || !t) return;
+  f.onchange = t.onchange = ()=>renderHistory();
+  $('#dhThis').onclick = ()=>{ f.value = monthBounds(todayISO().slice(0,7)).from; t.value = todayISO(); renderHistory(); };
+  $('#dhLast').onclick = ()=>{ const d = new Date(todayISO() + 'T12:00:00'); d.setDate(0); const b = monthBounds(isoOf(d).slice(0,7)); f.value = b.from; t.value = b.to; renderHistory(); };
+  const m = $('#meMonth'), step = n=>{ const d = new Date((m.value || todayISO().slice(0,7)) + '-15T12:00:00'); d.setMonth(d.getMonth() + n); m.value = isoOf(d).slice(0,7); renderMonthEnd(); };
+  m.onchange = ()=>renderMonthEnd(); $('#mePrev').onclick = ()=>step(-1); $('#meNext').onclick = ()=>step(1);
+}
+
 function renderConfirm(){
   const box = $('#cfBody'); if(!box) return;
   const withToday = !!($('#cfToday') && $('#cfToday').checked);
@@ -11987,6 +12153,8 @@ function showTab(name){
   $$('main .panel').forEach(p=>p.hidden = p.id !== 'panel-'+name);
   if(name==='requests') renderRequests();
   if(name==='confirm') renderConfirm();
+  if(name==='history') renderHistory();
+  if(name==='monthend') renderMonthEnd();
   if(name==='orders') renderOrders();
   if(name==='intake') renderIntake();
   if(name==='fleet') renderFleet();
@@ -12009,6 +12177,7 @@ function wire(){
   $$('nav.tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
   $('.bar-actions [data-tab="settings"]').onclick = ()=>showTab('settings');
   { const ct = $('#cfToday'); if(ct) ct.onchange = ()=>renderConfirm(); }
+  wireHistory();
   $('#barNewOrder').onclick = ()=>editOrder(null);
 
   const syncDay = ()=>{ renderSchedule(); };
