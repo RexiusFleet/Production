@@ -247,10 +247,18 @@
                  cost: b.cost_per_yard, needs_cost_check: !!b.needs_cost_check, lbs_per_yard: p.lbs_per_yard, organic_class: b.organic_class || null,
                  active: !!(p.active && b.in_mixes), notes: '', reserved: [], customerSupplied: false });
     });
+    /* Lines can share a product name; "Counted in", then the supplier, tells them apart. */
+    function stockLabel(f, m) {
+      var k = M.norm(f.name), same = fert.filter(function (x) { return x.id !== f.id && M.norm(x.name) === k; });
+      if (!same.length) return f.name;
+      var parts = f.unit ? [f.unit] : [], sup = (m.supplier || '').trim();
+      if (sup && (!f.unit || same.some(function (x) { return M.norm(x.unit) === M.norm(f.unit); }))) parts.push(sup);
+      return f.name + (parts.length ? ' | ' + parts.join(' | ') : '');
+    }
     fert.forEach(function (f) {
       var m = fm[f.id]; if (!m || !m.basis) return;
       var c = fc[f.id] || {}, mine = m.owner === 'customer';
-      out.push({ id: 'f:' + f.id, source: 'fert', name: (m.mix_name || '').trim() || f.name, stockName: f.name, basis: m.basis,
+      out.push({ id: 'f:' + f.id, source: 'fert', name: (m.mix_name || '').trim() || f.name, stockName: stockLabel(f, m), basis: m.basis,
                  package: m.basis === 'weight' ? 'lb' : m.basis === 'per_yard' ? 'yard' : m.package, yards_per_package: m.yards_per_package,
                  package_cf: m.package_cf, min_lbs: m.min_lbs, supplier: (m.supplier || '').trim(),
                  nextCost: mine || c.next_cost == null ? null : Number(c.next_cost),
@@ -762,7 +770,7 @@
       var list = S.ingredients.filter(function (i) {
         return i.active && !used[i.id] && test(i) && !(i.source === 'fert' && i.basis === 'volume' && M.isWhole(i.package)) && !(i.source === 'fert' && picks[M.groupKey(i.name)]);
       }).map(function (i) {
-        return { name: i.name, id: i.id, text: i.name + (i.stockName !== i.name ? ' (' + i.stockName + ')' : '') +
+        return { name: i.name, id: i.id, text: (i.stockName.indexOf(i.name + ' | ') === 0 ? i.stockName : i.name + (i.stockName !== i.name ? ' (' + i.stockName + ')' : '')) +
           (i.customerSupplied ? ' — customer-supplied' : '') +
           (i.reserved.length ? ' — reserved for ' + i.reserved.map(custName).filter(Boolean).join(', ') : '') };
       });

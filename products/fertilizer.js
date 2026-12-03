@@ -133,6 +133,17 @@
     var k = norm(name), hit = k ? (S.suppliers || []).find(function (x) { return norm(x.name) === k; }) : null;
     return hit ? hit.id : null;
   }
+  /* Lines may share a product name (4 Way Lime in bags and in totes, or from two suppliers).
+     What tells them apart is "Counted in", then the supplier: "Bags | Marion Ag". */
+  function tagOf(i, items) {
+    var k = norm(i.name), same = (items || S.items).filter(function (x) { return x.id !== i.id && norm(x.name) === k; });
+    if (!same.length) return '';
+    var parts = i.unit ? [i.unit] : [];
+    if (i.supplier && (!i.unit || same.some(function (x) { return norm(x.unit) === norm(i.unit); }))) parts.push(i.supplier);
+    return parts.join(' | ');
+  }
+  function fullName(i, items) { var t = tagOf(i, items); return i.name + (t ? ' | ' + t : ''); }
+  function nameHtml(i, items) { var t = tagOf(i, items); return '<b>' + esc(i.name) + '</b>' + (t ? ' <span class="ltag">' + esc(t) + '</span>' : ''); }
   function custName(id) { var c = (S.customers || []).find(function (x) { return x.id === id; }); return c ? c.name : ''; }
   function money(v, places) { return '$' + Number(v).toFixed(places || 2).replace(/(\.\d\d)0+$/, '$1'); }
   /* "Minimum for a mix": the smallest amount a mix may take of this item. */
@@ -389,7 +400,7 @@
           package: vol ? packWord(v.unit) : null, package_cf: vol ? q : null, yards_per_package: vol ? Math.round(q / 27 * 10000) / 10000 : null,
           min_lbs: basis === 'weight' && v.minQty.trim() !== '' ? q : null,
           mix_name: v.mix_name.trim(), organic_class: basis ? v.org || null : null }).eq('id', id);
-        if (r.error) throw new Error((v.name.trim() || i.name) + ': ' + (r.error.code === '23505' ? 'another item already has that name.' : R.friendly(r.error)));
+        if (r.error) throw new Error((v.name.trim() || i.name) + ': ' + (r.error.code === '23505' ? 'another line already has that name, counted in and supplier.' : R.friendly(r.error)));
         if (S.canCost) {
           var cost = paid && v.cost.trim() !== '' ? num(v.cost) : null, next = paid && v.next.trim() !== '' ? num(v.next) : null;
           var was = i.cost == null ? null : Number(i.cost), wasNext = i.next_cost == null ? null : Number(i.next_cost);
@@ -448,14 +459,14 @@
     var on = fam.reduce(function (a, x) { return x.on_hand == null ? a : a + Number(x.on_hand); }, 0), units = {}; fam.forEach(function (x) { if (x.unit) units[x.unit] = 1; });
     return '<tr class="parent"><td class="name"><b>' + esc(name) + '</b><span class="sub noprint">' + sups.length + ' supplier' + (sups.length === 1 ? '' : 's') + ' · ' + fam.length + ' items</span></td>' +
       '<td class="noprint">' + sups.map(supCell).join('') + '</td>' +
-      '<td class="noprint" colspan="4"><span class="muted" style="font-size:.8rem">One ingredient in recipes; Mix Maker fills it in whole packages from any line below.</span></td>' +
+      '<td class="noprint" colspan="4"><span class="muted" style="font-size:.8rem">' + (fam.every(function (x) { return x.basis === 'volume'; }) ? 'One ingredient in recipes; Mix Maker fills it in whole packages from any line below.' : 'One product; each line below is counted and priced on its own.') + '</span></td>' +
       '<td class="n"><span class="mono">' + (Object.keys(units).length === 1 ? esc(qty(on)) + ' <span class="muted" style="font-size:.78rem">' + esc(Object.keys(units)[0]) + '</span>' : '<span class="muted">mixed units</span>') + '</span></td><td class="ponly pbox"></td>' +
       '<td class="noprint" colspan="3"></td></tr>';
   }
   function itemRow(i, last, sub) {
     var extra = [sub ? (i.package ? 'per ' + i.package : '') + (cfOf(i) ? ' · ' + qty(cfOf(i)) + ' cu ft' : '') : (i.mix_name ? 'in recipes as ' + i.mix_name : ''), i.organic_class ? ORG[i.organic_class] : '', i.notes]
       .map(function (x) { return String(x || '').replace(/^ · /, ''); }).filter(Boolean);
-    return '<tr class="' + (i.active ? '' : 'off') + (sub ? ' subrow' : '') + '"><td class="name"><b>' + esc(i.name) + '</b>' +
+    return '<tr class="' + (i.active ? '' : 'off') + (sub ? ' subrow' : '') + '"><td class="name">' + nameHtml(i) +
       (i.active ? '' : ' <span class="tag">Inactive</span>') +
       (extra.length ? '<span class="sub noprint">' + esc(extra.join(' · ')) + '</span>' : '') + '</td>' +
       '<td class="noprint">' + supCell(i) + '</td>' +
@@ -481,12 +492,13 @@
          as one parent line, then a sub line per item: each supplier, package size and cost. */
       var seen = {};
       mine.forEach(function (i) {
-        var key = (i.mix_name || '').trim() ? norm(i.mix_name) : '';
-        var fam = key ? mine.filter(function (x) { return norm(x.mix_name || '') === key; }) : [i];
+        /* the recipe name when it has one, otherwise the product name it shares with other lines */
+        var famKey = function (x) { return norm((x.mix_name || '').trim() || x.name); }, key = famKey(i);
+        var fam = mine.filter(function (x) { return famKey(x) === key; });
         if (fam.length > 1) {
           if (seen[key]) return;
           seen[key] = 1;
-          html += parentRow(i.mix_name.trim(), fam, last) + fam.map(function (x) { return itemRow(x, last, true); }).join('');
+          html += parentRow((i.mix_name || '').trim() || i.name, fam, last) + fam.map(function (x) { return itemRow(x, last, true); }).join('');
         } else html += itemRow(i, last, false);
       });
     });
@@ -506,11 +518,11 @@
     groupsOf(list).forEach(function (g) {
       html += '<tr class="grp"><th colspan="3">' + esc(grpName(g)) + '</th></tr>';
       html += list.filter(function (i) { return (i.grp || '') === g; }).map(function (i) {
-        return '<tr><td class="name"><b>' + esc(i.name) + '</b></td>' +
+        return '<tr><td class="name">' + nameHtml(i) + '</td>' +
           '<td class="n"><span class="mono">' + esc(qty(i.on_hand)) + '</span>' +
           (i.counted_on ? '<span class="sub wide">' + esc(day(i.counted_on)) + '</span>' : '') + '</td>' +
           '<td class="n" style="white-space:nowrap"><input class="wt" inputmode="decimal" autocomplete="off" data-count="' + esc(i.id) + '" value="' +
-          esc(lines[i.id] != null ? Number(lines[i.id]) : '') + '" aria-label="Count for ' + esc(i.name) + '">' +
+          esc(lines[i.id] != null ? Number(lines[i.id]) : '') + '" aria-label="Count for ' + esc(fullName(i)) + '">' +
           '<span class="unit muted">' + esc(i.unit) + '</span></td></tr>';
       }).join('');
     });
@@ -585,7 +597,8 @@
   function fillFrom(grid) {
     var boxes = {}, filled = 0, loose = [];
     Array.prototype.forEach.call(view.querySelectorAll('input[data-count]'), function (el) {
-      var i = byId(el.dataset.count); if (i) boxes[norm(i.name)] = el;
+      var i = byId(el.dataset.count); if (!i) return;
+      boxes[norm(fullName(i))] = el; if (!tagOf(i)) boxes[norm(i.name)] = el;      /* a shared name needs its tag: "4 Way Lime | Bags" */
     });
     grid.forEach(function (row) {
       for (var c = 0; c < row.length; c++) {
@@ -610,10 +623,11 @@
     var seq = ++H.seq;
     if (!H.counts.length) histView.innerHTML = '<p class="muted">Loading…</p>';
     try {
-      var res = await Promise.all([core.rpc('fert_history', { n: 12 }), core.rpc('fert_inventory')]);
+      var res = await Promise.all([core.rpc('fert_history', { n: 12 }), core.rpc('fert_inventory'), core.from('fert_items').select('id,supplier')]);
       if (seq !== H.seq) return;
       var d = must(res[0]) || {};
       H.counts = d.counts || []; H.cells = d.cells || {}; H.items = must(res[1]) || [];
+      var hs = {}; (res[2].data || []).forEach(function (x) { hs[x.id] = x.supplier || ''; }); H.items.forEach(function (x) { x.supplier = hs[x.id] || ''; });
     } catch (err) {
       if (seq !== H.seq) return;
       var m = R.friendly(err), setup = /^SETUP:/.test(m) || (err && (err.code === '42P01' || err.code === 'PGRST205'));
@@ -660,8 +674,8 @@
       html += '<tr class="grp"><th colspan="' + cols + '"><span class="stick">' + esc(grpName(g)) + '</span></th></tr>';
       html += list.filter(function (i) { return (i.grp || '') === g; }).map(function (i) {
         var mine = H.cells[i.id] || {};
-        return '<tr class="' + (i.active ? '' : 'off') + '"><td class="name"><b>' + esc(i.name) + '</b>' +
-          (i.unit ? ' <span class="muted">' + esc(i.unit) + '</span>' : '') + '</td>' +
+        return '<tr class="' + (i.active ? '' : 'off') + '"><td class="name">' + (tagOf(i, H.items) ? nameHtml(i, H.items) : '<b>' + esc(i.name) + '</b>' +
+          (i.unit ? ' <span class="muted">' + esc(i.unit) + '</span>' : '')) + '</td>' +
           (n ? H.counts.map(function (c, k) {
             var v = mine[c.id];
             return '<td class="v' + (k === last ? ' new' : '') + (v && !v[1] ? ' carry' : '') + '"' +
@@ -831,7 +845,7 @@
                   organic_class: basis ? $('#i-org', m).value || null : null, mix_name: $('#i-mixname', m).value.trim() };
       this.disabled = true;
       var r = isNew ? await core.from('fert_items').insert(row).select('id').single() : await core.from('fert_items').update(row).eq('id', i.id).select('id').single();
-      if (r.error) { this.disabled = false; hint.textContent = r.error.code === '23505' ? 'An item with that name is already on the list.' : R.friendly(r.error); return; }
+      if (r.error) { this.disabled = false; hint.textContent = r.error.code === '23505' ? 'A line with that name, counted in and supplier is already on the list. Change one of the three.' : R.friendly(r.error); return; }
       var id = r.data.id, was = i.cost == null ? null : Number(i.cost);
       try {
         /* Cost lives in its own protected table. Typing one counts as checking it. */

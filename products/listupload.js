@@ -1,6 +1,7 @@
 /* Rexius Products — upload (and download) the whole list as a spreadsheet.
    One sheet layout does three jobs: it is the list the team edits in a spreadsheet,
    the sheet a count is written on, and the file that is uploaded here.
+     (Fertilizer lines may share a product name; Counted in and Supplier tell them apart.)
      Fertilizers:  Current name in the tool | Product name | Group | Supplier | Counted in |
                    Minimum for a mix | Minimum unit | Paid for by | Cost | Incoming cost |
                    Name in a recipe | Organic class | Active | Last count | New count
@@ -150,17 +151,35 @@
   /* ================= work out what would change ================= */
   function plan(N, got) {
     var kind = N.kind, map = got.head.map, has = function (k) { return map[k] != null; }, byName = {}, used = {}, newSups = {}, P = { rows: [], sups: [], skipped: [], counts: 0 };
-    N.rows.forEach(function (r) { byName[norm(r.name)] = r; });
+    N.rows.forEach(function (r) { (byName[norm(r.name)] = byName[norm(r.name)] || []).push(r); });
+    /* Fertilizer lines may share a product name; Counted in and Supplier then say which line a row means. */
+    function supIs(r, typed) {
+      var k = norm(typed), s = findSup(N, typed);
+      return k ? norm(r.supplier) === k || norm(r.raw.supplier) === k || (!!s && r.supIds.indexOf(s.id) !== -1) : !r.supplier;
+    }
+    function match(cur, name, unit, sup) {
+      var all = byName[norm(cur || name)] || [], list = all.filter(function (r) { return !used[r.id]; });
+      if (!all.length) return { none: true };
+      if (!list.length) return { twice: used[all[0].id] };
+      if (kind === 'bulk') return { item: list[0] };
+      var u = function (r) { return !has('unit') || norm(r.unit) === norm(unit); }, sp = function (r) { return !has('supplier') || supIs(r, sup); };
+      var both = list.filter(function (r) { return u(r) && sp(r); }), byU = list.filter(u), byS = list.filter(sp);
+      if (!cur) return both.length === 1 ? { item: both[0] } : { none: true };          /* no current name: only an exact line, otherwise it is new */
+      if (list.length === 1 && all.length === 1) return { item: list[0] };
+      return both.length === 1 ? { item: both[0] } : byU.length === 1 ? { item: byU[0] } : byS.length === 1 ? { item: byS[0] } : list.length === 1 ? { item: list[0] } : { unclear: all.length };
+    }
     var costCols = N.canCost;
     for (var g = got.head.at + 1; g < got.grid.length; g++) {
       var line = got.grid[g] || [], cell = function (k) { return has(k) ? txt(line[map[k]]) : ''; };
       var cur = cell('cur'), name = cell('name');
       if (!cur && !name) continue;
       var row = { line: g + 1, label: name || cur, changes: [], set: {}, problem: '' };
-      var it = cur ? byName[norm(cur)] : byName[norm(name)];
-      if (cur && !it) { row.problem = 'The tool has nothing called "' + cur + '". Fix the current name, or clear that cell to add this as a new item.'; P.rows.push(row); continue; }
-      row.item = it || null; row.isNew = !it;
-      if (it && used[it.id]) { row.problem = 'This item is on the sheet twice (also on row ' + used[it.id] + ').'; P.rows.push(row); continue; }
+      var hit = match(cur, name, cell('unit'), cell('supplier')), it = hit.item || null;
+      if (kind === 'fert' && (byName[norm(cur || name)] || []).length > (it && !hit.unclear ? 1 : 0)) row.label += [''].concat([cell('unit'), cell('supplier')].filter(Boolean)).join(' | ');
+      if (cur && hit.none) { row.problem = 'The tool has nothing called "' + cur + '". Fix the current name, or clear that cell to add this as a new item.'; P.rows.push(row); continue; }
+      if (hit.unclear) { row.problem = hit.unclear + ' lines are called "' + cur + '". Counted in and Supplier have to match one of them so the tool knows which line this is.'; P.rows.push(row); continue; }
+      if (hit.twice && (cur || kind === 'bulk')) { row.problem = 'This item is on the sheet twice (also on row ' + hit.twice + ').'; P.rows.push(row); continue; }
+      row.item = it; row.isNew = !it;
       if (it) used[it.id] = g + 1;
       var was = it || { name: '', grp: '', category: '', supplier: '', supIds: [], unit: '', minUnit: '', minQty: null, owner: 'rexius', cost: null, next: null, mix_name: '', org: '', active: true, lbs: null, mix: false };
       var want = {}, bad = function (m) { if (!row.problem) row.problem = m; };
@@ -226,14 +245,26 @@
         row.changes.push({ label: 'Supplier', from: show(was.supplier), to: show(names.join('; ')) + (fresh.length ? ' (new profile)' : '') });
       }
     }
-    /* two rows can't end up with one name */
-    var finals = {};
-    N.rows.forEach(function (r) { var hit = P.rows.find(function (x) { return x.item === r && !x.problem; }); finals[norm(hit && hit.set.name != null ? hit.set.name : r.name)] = r.id; });
-    P.rows.forEach(function (x) {
-      if (x.problem || x.set.name == null) return;
-      var k = norm(x.set.name);
-      if (x.isNew) { if (finals[k]) x.problem = 'The tool already has an item with this name. Put that name under "Current name in the tool" to change it instead.'; else finals[k] = 'new'; }
-      else if (finals[k] !== x.item.id) x.problem = 'Another item already has the name "' + x.set.name + '".';
+    /* two lines can't end up the same: for fertilizer that is name + counted in + supplier */
+    function keyOf(nm, unit, sup) { return kind === 'fert' ? norm(nm) + '|' + norm(unit) + '|' + norm(sup) : norm(nm); }
+    function rowKey(x) {
+      var i = x.item;
+      return keyOf(x.set.name != null ? x.set.name : i ? i.name : '', x.set.unit != null ? x.set.unit : i ? i.unit : '', x.set.supText !== undefined ? x.set.supText : i ? i.raw.supplier || '' : '');
+    }
+    var owners = {};
+    N.rows.forEach(function (r) {
+      var x = P.rows.find(function (y) { return y.item === r && !y.problem; }), k = x ? rowKey(x) : keyOf(r.name, r.unit, r.raw.supplier || '');
+      (owners[k] = owners[k] || []).push(x || null);
+    });
+    P.rows.forEach(function (x) { if (x.isNew && !x.problem) { var k = rowKey(x); (owners[k] = owners[k] || []).push(x); } });
+    Object.keys(owners).forEach(function (k) {
+      if (owners[k].length < 2) return;
+      var moved = owners[k].filter(function (x) { return x && (x.isNew || k !== keyOf(x.item.name, x.item.unit, x.item.raw.supplier || '')); })
+        .sort(function (a, b) { return (a.isNew ? 1 : 0) - (b.isNew ? 1 : 0) || a.line - b.line; });
+      if (moved.length === owners[k].length) moved.shift();      /* nobody held it before: the first row to ask gets it */
+      moved.forEach(function (x) {
+        if (x) x.problem = kind === 'fert' ? 'Another line already has this name, counted in and supplier. Change one of the three.' : 'Another product already has this name.';
+      });
     });
     var live = {};
     P.rows.forEach(function (x) { if (!x.problem && x.set.supNew) x.set.supNew.forEach(function (k) { live[k] = 1; }); });
@@ -282,6 +313,7 @@
             row.yards_per_package = vol ? r4(mq / 27) : null; row.min_lbs = basis === 'weight' && mq != null ? mq : null;
             row.organic_class = basis ? org || null : null;
           }
+          if (x.isNew && row.active == null) row.active = true;
           if (x.isNew) id = must(await core.from('fert_items').insert(row).select('id').single()).id;
           else if (Object.keys(row).length) {
             var u = await core.from('fert_items').update(row).eq('id', id);
@@ -299,6 +331,7 @@
           if (s.category != null) row.category = s.category;
           if (s.active != null) row.active = s.active;
           if (s.lbs !== undefined) { row.lbs_per_yard = s.lbs; row.weight_source = s.lbs === null ? '' : 'upload'; }
+          if (x.isNew && row.active == null) row.active = true;
           if (x.isNew) id = must(await core.from('products').insert(row).select('id').single()).id;
           else if (Object.keys(row).length) { var u2 = await core.from('products').update(row).eq('id', id); if (u2.error) throw u2.error; }
           if (N.canCost && (s.cost !== undefined || s.org !== undefined || s.mix !== undefined)) {
@@ -316,7 +349,7 @@
       }
     } catch (err) {
       var e = new Error((done ? done + ' of ' + P.good.length + ' rows were saved before this. ' : '') + 'Stopped at "' + P.good[k].label + '": ' +
-        (err.code === '23505' ? 'another item already has that name.' : err.code === '42501' ? 'you aren\'t set up to change this.' : R.friendly(err)) +
+        (err.code === '23505' ? (kind === 'fert' ? 'another line already has that name, counted in and supplier.' : 'another product already has that name.') : err.code === '42501' ? 'you aren\'t set up to change this.' : R.friendly(err)) +
         ' Upload the same file again to finish; rows already saved will show as unchanged.');
       throw e;
     }
