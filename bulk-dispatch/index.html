@@ -4737,7 +4737,7 @@ function renderSchedule(){
         const yardHaul = jobKind(o) === 'yard-haul';
         const what = [inter ? jobRoute(o) : cityOf(o), prod ? productShort(prod) : '',
           num(o.yards) ? (isBack ? uTxt(o.yards) : num(o.yards) + ' yd') : ''].filter(Boolean).join(' · ');
-        const backTxt = o.back && !isBack ? `↩ ${o.back.label} ${uTxt(o.back.yards)} back`
+        const backLine = o.back && !isBack ? `↩ ${backTxt(o.back)} back`
           : (jobKind(o) === 'yard-haul' && !o.back && dutyOn(iso, t.id) ? '↩ debris back' : '');
         let when = '', whenCls = '';
         if(o.status === 'delivered'){ when = 'delivered'; whenCls = 'muted'; }
@@ -4750,10 +4750,10 @@ function renderSchedule(){
           <div class="cust">${esc(jobLabel(o))}</div>
           ${yardHaul ? `<div class="ypair">
             <div class="yprod" title="Going out to Retail Yard${jobRoute(o) ? ' · ' + esc(jobRoute(o)) : ''}"><b>${prod ? esc(productShort(prod)) : 'Product not set'}</b>${num(o.yards) ? ` <span>${num(o.yards)} yd</span>` : ''}</div>
-            ${backTxt ? `<div class="yback" title="Coming back from Retail Yard on the same truck">${esc(backTxt)}</div>` : ''}</div>` : ''}
+            ${backLine ? `<div class="yback" title="Coming back from Retail Yard on the same truck">${esc(backLine)}</div>` : ''}</div>` : ''}
           ${o.driverId && byId(DB.drivers, o.driverId) ? `<div class="sub"><span class="drvchip" title="This driver is named on this load">Driver: ${esc(byId(DB.drivers, o.driverId).name)}</span></div>` : ''}
           ${yardHaul ? '' : `<div class="sub">${esc(what)}</div>`}
-          ${!yardHaul && backTxt ? `<div class="sub back">${esc(backTxt)}</div>` : ''}
+          ${!yardHaul && backLine ? `<div class="sub back">${esc(backLine)}</div>` : ''}
           ${reqNoteOf(o) ? `<div class="sub jnote" title="Note on the order in Retail Yard: ${esc(reqNoteOf(o))}">✎ ${esc(reqNoteOf(o))}</div>` : ''}
           ${jobKind(o) === 'delivery' && o.address ? `<div class="sub">${addrLink(o, String(o.address).split(',').slice(0,2).map(x=>x.trim()).filter(x=>x && !/^OR\b/i.test(x)).join(', '))}</div>` : ''}
           ${when || orderNoDriver(o) ? `<div class="sub when ${whenCls}">${orderNoDriver(o) ? `<button type="button" class="adddrv" data-adddrv="${esc(o.id)}" title="Nobody is assigned to this truck or this order — click to add a driver">⚠ no driver · add</button>` + (when ? ' · ' : '') : ''}${esc(when)}</div>` : ''}
@@ -4838,7 +4838,7 @@ function driverDayLanes(iso){
     const prod = productOf(o), isBack = jobKind(o) === 'debris' && o.back;
     laneOf(named || driverFor(iso, t.id, o.slotTime)).items.push({a, b, truckId:t.id, orderId:o.id, done:o.status === 'delivered',
       title:jobKind(o) === 'yard-haul' && prod ? `${productShort(prod)} → Retail Yard` : jobLabel(o), sub:[isInternal(o) ? jobRoute(o) : cityOf(o), prod ? productShort(prod) : '', num(o.yards) ? (isBack ? uTxt(o.yards) : num(o.yards) + ' yd') : ''].filter(Boolean).join(' · '),
-      extra:o.back && !isBack ? `↩ ${o.back.label} ${uTxt(o.back.yards)} back` : ''});
+      extra:o.back && !isBack ? `↩ ${backTxt(o.back)} back` : ''});
   });
   if(plan) (plan.trucks||[]).forEach(pt=>{                      // a wave truck's loads
     const t = truckById(pt.truckId); if(!t || !isWindowTruck(t)) return;
@@ -5424,7 +5424,7 @@ function renderReqQueue(){
         <td>${esc(l.truck)}${orderNoDriver(orderById(l.orderId)) ? ' <span class="chip late">⚠ no driver</span>' : ''}</td>
         <td class="qname">${esc(l.product)}${l.fill ? ' <span class="chip kind">fill</span>' : ''}${
           l.note ? `<div class="qnote" title="Note on the order in Retail Yard"><b>Note:</b> ${esc(l.note)}</div>` : ''}</td>
-        <td class="num">${l.units ? esc(uTxt(l.yards)) : l.yards + ' yd'}</td>
+        <td class="num">${l.units ? esc(backVol(l.yards)) : l.yards + ' yd'}</td>
         <td>${esc(l.bin || '—')}</td>
         <td><span class="chip ${l.chip}">${esc(l.label)}</span>${
           l.error ? ` <span class="small" style="color:var(--crit)" title="${esc(l.error)}">Retail Yard not updated</span>` : ''}</td>
@@ -5483,7 +5483,7 @@ function renderReqQueue(){
       <div class="qwrap"><table><thead><tr><th>When</th><th>Truck</th><th>What</th><th class="num">Volume back</th><th>Status</th></tr></thead>
       <tbody>${otherBack.map(l=>`<tr data-load="${esc(l.orderId)}" data-loadday="${esc(l.date||'')}" tabindex="0" title="Click to open this load">
         <td>${l.date ? esc(prettyDate(l.date)) : '<span class="muted">no date</span>'}${l.when ? ` <span class="muted">· ${esc(l.when)}</span>` : ''}</td>
-        <td>${esc(l.truck)}</td><td class="qname">${esc(l.product)}</td><td class="num">${esc(uTxt(l.yards))}</td>
+        <td>${esc(l.truck)}</td><td class="qname">${esc(l.product)}</td><td class="num">${esc(backVol(l.yards))}</td>
         <td><span class="chip ${l.chip}">${esc(l.label)}</span></td></tr>`).join('')}</tbody></table></div>` : ''}
     ${Piles.configured || otherBack.length ? '</section>' : ''}`;
   $$('#sQueue tr[data-load]').forEach(el=>{
@@ -5563,7 +5563,7 @@ function yardLoadsOpen(){
     });
   });
   // a load out that also brings something back says so
-  out.forEach(l=>{ const o = orderById(l.orderId); if(o && o.back){ l.product += ` + ↩ ${o.back.label} ${uTxt(o.back.yards)} back`; l.hasBack = true; } if(o) l.canBack = canTagBack(o); });
+  out.forEach(l=>{ const o = orderById(l.orderId); if(o && o.back){ l.product += ` + ↩ ${backTxt(o.back)} back`; l.hasBack = true; } if(o) l.canBack = canTagBack(o); });
   // trips that only bring something back from Retail Yard; they leave once the truck has done the run
   (DB.orders||[]).forEach(o=>{
     if(o.kind !== 'debris' || !o.back || o.status === 'cancelled' || o.status === 'delivered') return;
@@ -5688,11 +5688,14 @@ function backDefault(t, choice, skipOrderId){
   const there = pile && pile.onHand >= 0 ? Math.max(0, r1(pile.onHand - pileBooked(pile.id, skipOrderId))) : null;
   return {max, there, take: there === null ? max : Math.min(max, there)};
 }
+/** A haul back, in words. The volume is only known once the day is closed out, so it is left off until then. */
+function backTxt(b){ return b ? (num(b.yards, 0) > 0 ? `${b.label} ${uTxt(b.yards)}` : b.label) : ''; }
+function backVol(yd){ return num(yd, 0) > 0 ? uTxt(yd) : 'entered at close-out'; }
 function backhaulOrder(back){
   return {
     id: uid(), kind:'debris', customer:'Debris return',
     productId: byId(DB.products, 'pdebris') ? 'pdebris' : '',
-    yards: back.yards, back,
+    yards: num(back.yards, 0), back,
     forceDepot: DB.settings.retailDepot || 'reload',     // Retail Yard loads it
     destDepot: 'home',                                    // Coburg Rd receives it
     notes: `${back.label} back from Retail Yard`,
@@ -5809,7 +5812,7 @@ function openPlaceConfirm(id, truckId, time, iso, windowId, backKey, span){
       try{ runDay(iso); }catch(e){ console.warn(e); }
       Store.save(); renderRequests(); renderOrders(); renderSchedule();
       BackSync.kick();
-      const said = [outOk ? `${yd} yd (${uTxt(yd)}) of ${p.name} out` : 'out empty', back ? `${uTxt(back.yards)} of ${back.label} back` : 'back empty'].join(', ');
+      const said = [outOk ? `${yd} yd (${uTxt(yd)}) of ${p.name} out` : 'out empty', back ? `${back.label} back` : 'back empty'].join(', ');
       toast(`${t.name}, ${prettyDate(iso)}: ${said}${rest > 0.01
         ? ` — ${rest} yd still ${r.goal === 'fill' ? 'to reach the fill level' : 'to place'}. Click another slot, or Cancel.` : ''}`, 6000);
     }}
@@ -5829,28 +5832,16 @@ function backFieldsHtml(backKey){
         <select id="placeBack"><option value="">Nothing — coming back empty</option>${backChoices().map(c=>
           `<option value="${esc(c.key)}" ${c.key === backKey ? 'selected' : ''}>${esc(c.label)}${
             c.onHand !== null ? ` — ${esc(uTxt(c.onHand))} on the pile` : ''}</option>`).join('')}</select></label>
-      <label class="field" style="width:130px" id="placeBackYdWrap" hidden>Units back
-        <input id="placeBackYd" type="number" inputmode="decimal" min="0.25" step="0.25"></label>
     </div>
     <div class="small muted" id="placeBackNote" style="margin-top:6px"></div>`;
 }
 function wireBackFields(t, opt){
   opt = opt || {};
-  const bsel = $('#placeBack'), byd = $('#placeBackYd'), wrap = $('#placeBackYdWrap'), note = $('#placeBackNote');
+  const bsel = $('#placeBack'), note = $('#placeBackNote');
   if(!bsel) return;
-  let first = true;
   const sync = ()=>{
     const c = bsel.value ? backChoice(bsel.value) : null;
-    wrap.hidden = !c;
-    if(!c){ note.textContent = opt.emptyNote || ''; first = false; return; }
-    const bd = backDefault(t, c, opt.skipOrderId);
-    byd.max = yd2u(bd.there === null ? bd.max : Math.min(bd.max, bd.there));
-    byd.value = first && opt.yards > 0 ? yd2u(opt.yards) : (bd.take > 0 ? yd2u(bd.take) : '');
-    first = false;
-    note.textContent = `One unit is ${unitYd()} yd. ${t.name} brings back up to ${uTxt(bd.max)} a run` +
-      (bd.there !== null ? ` · ${uTxt(bd.there)} of ${c.label} ${yd2u(bd.there) === 1 ? 'is' : 'are'} there to take`
-        : (c.pileId ? ` · Retail Yard's level for ${c.label} is below zero, so it isn't used as a limit`
-                    : ` · ${c.label} is not a pile Retail Yard tracks, so no level is known`)) + '.';
+    note.textContent = c ? 'No volume needed now — enter what came back when you close out the day in Confirm deliveries.' : (opt.emptyNote || '');
   };
   bsel.onchange = sync; sync();
 }
@@ -5858,12 +5849,9 @@ function wireBackFields(t, opt){
 function readBackFields(t, hint, skipOrderId){
   const bsel = $('#placeBack');
   if(!bsel || !bsel.value) return {ok:true, back:null};
-  const c = backChoice(bsel.value), bd = backDefault(t, c, skipOrderId);
-  const units = num($('#placeBackYd').value, 0), byd = u2yd(units);
-  if(!(units > 0)){ hint.textContent = 'Enter the units coming back.'; return {ok:false}; }
-  if(byd > bd.max + 0.05){ hint.textContent = `${t.name} brings back ${uTxt(bd.max)} at most.`; return {ok:false}; }
-  if(bd.there !== null && byd > bd.there + 0.05){ hint.textContent = `Only ${uTxt(bd.there)} of ${c.label} ${yd2u(bd.there) === 1 ? 'is' : 'are'} there to take.`; return {ok:false}; }
-  return {ok:true, back:{key:c.key, label:c.label, pileId:c.pileId, yards:r1(Math.min(byd, bd.max))}};
+  const c = backChoice(bsel.value);
+  if(!c){ hint.textContent = 'Pick what the truck brings back.'; return {ok:false}; }
+  return {ok:true, back:{key:c.key, label:c.label, pileId:c.pileId, yards:0}};   // the volume is entered at close-out
 }
 
 /* --------------------------------------------- add a haul back to a booked delivery
@@ -5887,9 +5875,9 @@ function openTagBack(orderId, backKey){
     const hint = $('#placeHint');
     const got = readBackFields(t, hint, o.id); if(!got.ok) return;
     if(!got.back){ hint.textContent = had ? 'Pick what comes back, or use “Remove the haul back”.' : 'Pick what the truck brings back.'; return; }
-    o.back = got.back;
-    logActivity('edited', o, `${uTxt(got.back.yards)} of ${got.back.label} back from Retail Yard`);
-    finish(`${t.name}, ${prettyDate(o.schedDate)}: ${uTxt(got.back.yards)} of ${got.back.label} coming back`);
+    o.back = had && had.key === got.back.key ? {...got.back, yards: num(had.yards, 0)} : got.back;
+    logActivity('edited', o, `${got.back.label} back from Retail Yard`);
+    finish(`${t.name}, ${prettyDate(o.schedDate)}: ${got.back.label} coming back`);
   }});
   openModal(`${t.name} — ${had ? 'haul back' : 'add a haul back'}`, `
     <div class="small muted">${esc(prettyDate(o.schedDate))} · ${esc(min2hm(hm2min(o.slotTime||'08:00')))}</div>
@@ -5897,7 +5885,7 @@ function openTagBack(orderId, backKey){
     <h4 style="margin:16px 0 6px">Back to ${esc(dp.home.name)}</h4>
     ${backFieldsHtml(pre)}
     <div class="small" id="placeHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, btns);
-  wireBackFields(t, {skipOrderId:o.id, yards: had ? had.yards : 0, emptyNote:'Pick what the truck brings back.'});
+  wireBackFields(t, {emptyNote:'Pick what the truck brings back.'});
 }
 
 /* --------------------------------------------- debris duty: book it, record it */
@@ -6272,8 +6260,8 @@ function closeoutItems(withToday){
       kind: isOutside(o) ? 'Outside delivery' : (k === 'delivery' ? 'Customer delivery' : (k === 'yard-haul' ? 'Retail Yard delivery' : 'Haul back')),
       chip: k === 'delivery' ? '' : 'kind',
       what: k === 'delivery' ? (o.customer || '—') + (cityOf(o) ? ' · ' + cityOf(o) : '') : jobLabel(o),
-      load: k === 'debris' && o.back ? uTxt(o.yards) + ' ' + o.back.label : `${num(o.yards)} yd${prod ? ' ' + productShort(prod) : ''}`,
-      back: k !== 'debris' && o.back ? o.back : null});
+      load: k === 'debris' && o.back ? backTxt(o.back) : `${num(o.yards)} yd${prod ? ' ' + productShort(prod) : ''}`,
+      back: o.back || null, backOnly: k === 'debris' && !!o.back});
   });
   debrisDuty().forEach(d=>{
     if(d.done || !past(d.date)) return;
@@ -6413,7 +6401,7 @@ function openEditHaul(src, id){
 function openEditYardLoad(orderId){
   const o = orderById(orderId); if(!o || o.status !== 'delivered'){ toast('That load is no longer on file as delivered'); return; }
   const r = o.requestId ? requestById(o.requestId) : null, prod = productOf(o), out = isOutside(o);
-  const trucks = boardTrucks(), back = o.back && num(o.back.yards, 0) > 0 ? o.back : null;
+  const trucks = boardTrucks(), back = o.back || null;
   const linked = !!(r && r.feed && YardHauls.on());
   openModal('Edit delivered load — ' + (prod ? prod.name : 'product'), `
     <div class="small muted" style="margin-bottom:8px">${esc(prod ? prod.name : 'Product not set')}${r && r.bin ? ' · bin ' + esc(r.bin) : ''} · to Retail Yard${out ? ' · hauled by ' + esc(o.outside.hauler) : ''}</div>
@@ -6632,20 +6620,21 @@ function renderConfirm(){
           <td><span class="chip ${i.chip}">${esc(i.kind)}</span></td>
           <td>${esc(i.what)}</td>
           <td style="white-space:nowrap">${esc(i.load)}</td>
-          <td>${i.back ? `<label style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap" title="Untick if the truck came back empty">
-              <input type="checkbox" data-cfback checked> ${esc(uTxt(i.back.yards))} ${esc(i.back.label)}</label>` : '<span class="muted">—</span>'}</td>
+          <td>${i.back ? `<label style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap" title="How many units came back${i.backOnly ? '' : ' — 0 if the truck came back empty'}">
+              <input type="number" inputmode="decimal" min="0" step="0.25" data-cfunits value="${num(i.back.yards, 0) > 0 ? yd2u(i.back.yards) : ''}" placeholder="units" style="width:76px"> units of ${esc(i.back.label)}</label>` : '<span class="muted">—</span>'}</td>
           <td style="text-align:right;white-space:nowrap">
             <button class="btn sm primary" data-cfyes>${i.type === 'duty' ? 'Record loads' : (i.type === 'ext' || i.kind === 'Haul back' ? 'Hauled' : 'Delivered')}</button>
             <button class="btn sm" data-cfno>Didn’t happen…</button></td>
         </tr>`).join('')}</tbody></table></div></div>`;
   }).join('');
+  $$('#cfBody [data-cfunits]').forEach(i=>{ i.oninput = ()=>{ i.style.outline = ''; }; });
   $$('#cfBody tr[data-cf]').forEach(tr=>{
     const [type, id] = tr.dataset.cf.split('|');
     tr.querySelector('[data-cfyes]').onclick = ()=>{
       if(type === 'ext'){ extHaulFinish(id, 'done'); return; }
       if(type === 'duty'){ openDutyLoads(id); return; }
-      const cb = tr.querySelector('[data-cfback]');
-      confirmDelivered(orderById(id), cb ? cb.checked : true); afterCloseout();
+      const u = cfUnits(tr); if(u === false) return;
+      confirmDelivered(orderById(id), u); afterCloseout();
     };
     tr.querySelector('[data-cfno]').onclick = ()=>{
       if(type === 'duty'){
@@ -6661,18 +6650,35 @@ function renderConfirm(){
   $$('#cfBody [data-cfall]').forEach(b=>b.onclick = ()=>{
     const d = b.dataset.cfall;
     const rows = $$('#cfBody tr[data-cf^="order|"]').filter(tr=>{ const o = orderById(tr.dataset.cf.split('|')[1]); return o && o.schedDate === d; });
-    openModal(`Confirm all for ${prettyDate(d)}?`, `<p style="margin:0">Marks <b>${rows.length}</b> deliveries and hauls as done, with the hauls back as ticked.
+    openModal(`Confirm all for ${prettyDate(d)}?`, `<p style="margin:0">Marks <b>${rows.length}</b> deliveries and hauls as done, with the units you entered for each haul back.
         Outside hauls are confirmed one at a time.</p>`, [
       {label:'Cancel', cls:'ghost', onClick:closeModal},
       {label:`Confirm ${rows.length}`, cls:'primary', onClick:()=>{
-        rows.forEach(tr=>{ const cb = tr.querySelector('[data-cfback]'); confirmDelivered(orderById(tr.dataset.cf.split('|')[1]), cb ? cb.checked : true); });
+        const got = rows.map(tr=>[tr, cfUnits(tr, true)]);
+        if(got.some(g=>g[1] === false)){ closeModal(); toast('Enter the units that came back on each haul first (0 if the truck came back empty)', 6000); const bad = got.find(g=>g[1] === false)[0].querySelector('[data-cfunits]'); bad.focus(); return; }
+        got.forEach(([tr, u])=>confirmDelivered(orderById(tr.dataset.cf.split('|')[1]), u));
         closeModal(); afterCloseout(); toast(`${rows.length} confirmed for ${prettyDate(d)}`);
       }}]);
   });
 }
-function confirmDelivered(o, backCame){
+/** The units typed for a row's haul back: null when the row has none, false when it still needs a number. */
+function cfUnits(tr, quiet){
+  const inp = tr.querySelector('[data-cfunits]'); if(!inp) return null;
+  const o = orderById(tr.dataset.cf.split('|')[1]), only = o && jobKind(o) === 'debris';
+  const u = inp.value === '' ? NaN : num(inp.value, NaN);
+  const bad = !(u >= 0) || (only && !(u > 0)) || u > 400;
+  inp.style.outline = bad ? '2px solid var(--crit)' : '';
+  if(bad){ if(!quiet){ inp.focus(); toast(only ? 'Enter how many units were hauled back — or use “Didn’t happen” if the haul was not made' : 'Enter how many units came back (0 if the truck came back empty)', 6000); } return false; }
+  return u;
+}
+/** units = what came back on the trip, from close-out (null: no haul back on it, or leave it as booked). */
+function confirmDelivered(o, units){
   if(!o || o.status === 'delivered' || o.status === 'cancelled') return;
-  if(o.back && jobKind(o) !== 'debris' && !backCame){ logActivity('edited', o, `came back empty (${o.back.label} not hauled)`); delete o.back; }
+  if(o.back && units !== null && units !== undefined && units !== true){
+    if(jobKind(o) === 'debris'){ o.back.yards = u2yd(units); o.yards = o.back.yards; }
+    else if(!(units > 0)){ logActivity('edited', o, `came back empty (${o.back.label} not hauled)`); delete o.back; }
+    else o.back.yards = u2yd(units);
+  }
   o.status = 'delivered'; o.deliveredAt = new Date().toISOString(); o.confirmedAt = o.deliveredAt;
   logActivity('delivered', o, `confirmed for ${prettyDate(o.schedDate)}`);
 }
@@ -6726,7 +6732,7 @@ function openDidntHappen(orderId){
   }
   openModal(`Didn’t happen — ${jobLabel(o)}`, `
     <p style="margin:0 0 10px">Was booked ${esc(prettyDate(old))}${o.slotTime ? ' · ' + min2hm(hm2min(o.slotTime)) : ''}${t ? ' on ' + esc(t.name) : (wasOutside ? ' with ' + esc(wasOutside) + ' (outside hauler)' : '')}
-      — ${num(o.yards)} yd${productOf(o) ? ' ' + esc(productOf(o).name) : ''}${o.back && jobKind(o) !== 'debris' ? `, with ${esc(uTxt(o.back.yards))} ${esc(o.back.label)} coming back` : ''}.</p>
+      — ${num(o.yards)} yd${productOf(o) ? ' ' + esc(productOf(o).name) : ''}${o.back && jobKind(o) !== 'debris' ? `, with ${esc(backTxt(o.back))} coming back` : ''}.</p>
     <h4 style="margin:0 0 6px">${wasOutside ? 'Put it on one of our trucks' : 'Reschedule it'}</h4>${body}
     <div class="small" id="dhHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
     {label:'Close', cls:'ghost', onClick:closeModal},
@@ -6790,7 +6796,7 @@ function deleteRequestAsk(id){
   const p = reqProduct(r), name = p ? p.name : (r.product || 'this request');
   const trips = (r.hauls||[]).map(h=>orderById(h.orderId)).filter(o=>o && o.status !== 'cancelled' && o.status !== 'delivered');
   const linked = r.src === 'tracker' && r.extId && Tracker.isFeed;
-  const backs = trips.filter(o=>o.back).map(o=>`${uTxt(o.back.yards)} of ${o.back.label}`);
+  const backs = trips.filter(o=>o.back).map(o=>backTxt(o.back));
   openModal('Delete this request?', `
     <p style="margin:0"><b>${esc(name)}</b>${r.bin? ' for bin '+esc(r.bin) : ''}${r.requestedBy? ' — asked by '+esc(r.requestedBy) : ''}.</p>
     <p class="small muted" style="margin:8px 0 0">${trips.length ? `${trips.length} load${trips.length>1?'s':''} booked for it will come off the schedule. ` : ''}${
@@ -7867,7 +7873,7 @@ function openBookingDetail(orderId, iso){
         return ` <a class="maplink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${q}" title="Open this address in Google Maps">${PIN_SVG}Open in Google Maps</a>`; })()}</td></tr>
       <tr><td class="muted">Product</td><td>${esc(prod? prod.name : '—')}</td></tr>
       <tr><td class="muted">Quantity</td><td>${jobKind(o) === 'debris' && o.back ? esc(uTxt(o.yards)) + ' <span class="muted">(' + num(o.yards) + ' yd)</span>' : num(o.yards) + ' yd'}</td></tr>
-      ${o.back && jobKind(o) !== 'debris' ? `<tr><td class="muted">Coming back</td><td>${esc(uTxt(o.back.yards))} of ${esc(o.back.label)}</td></tr>` : ''}
+      ${o.back && jobKind(o) !== 'debris' ? `<tr><td class="muted">Coming back</td><td>${esc(backTxt(o.back))}</td></tr>` : ''}
       <tr><td class="muted">Phone</td><td>${esc(o.phone||'—')}</td></tr>
       <tr><td class="muted">Booked</td><td>${o.waveDate
         ? esc(WINDOWS[orderWindow(o)].label) + ' wave · ' + esc(COMMIT[orderCommit(o)].label)
