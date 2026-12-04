@@ -107,7 +107,7 @@
       listView();
     } catch (err) { S.loaded = false; failScreen(err); }
   }
-  var MORE = 'id,basis,package,yards_per_package,package_cf,min_lbs,supplier,supplier_id,lbs_per_yard,mix_name,organic_class,owner';
+  var MORE = 'id,basis,package,yards_per_package,package_cf,min_lbs,supplier,supplier_id,lbs_per_yard,mix_name,organic_class,owner,package_lbs';
   /* Cubic feet in one package: entered in cu ft; rows from before that only have yards. */
   function cfOf(i) { return i.package_cf != null ? Number(i.package_cf) : i.yards_per_package != null ? Math.round(Number(i.yards_per_package) * 2700) / 100 : null; }
   var DOSE = { weight: 'Additive, dosed by the pound', per_yard: 'Additive, applied per finished yard', volume: 'Packaged bulk material (perlite, peat)' };
@@ -204,12 +204,12 @@
              minQty: b === 'volume' ? (cfOf(i) == null ? '' : String(cfOf(i))) : b === 'weight' && i.min_lbs != null ? String(Number(i.min_lbs)) : '',
              owner: i.owner || 'rexius', who: (i.reserved || []).length ? 'some' : 'any', reserved: (i.reserved || []).slice().sort(),
              cost: i.cost == null ? '' : String(Number(i.cost)), next: i.next_cost == null ? '' : String(Number(i.next_cost)),
-             mix_name: i.mix_name || '', org: i.organic_class || '' };
+             mix_name: i.mix_name || '', org: i.organic_class || '', pkg: i.package_lbs == null ? '' : String(Number(i.package_lbs)) };
   }
   function tidy(v) {                                 /* what would be saved, for telling a real change from a retyped one */
     var mix = v.minUnit !== '', paid = v.owner !== 'customer';
     return JSON.stringify([v.name.trim(), v.supplier.trim(), v.unit.trim(), v.minUnit, v.minUnit === 'cf' || v.minUnit === 'lb' ? v.minQty.trim() : '',
-      v.owner, v.who === 'some' ? v.reserved.slice().sort() : [], paid ? v.cost.trim() : '', paid ? v.next.trim() : '', v.mix_name.trim(), mix ? v.org : '']);
+      v.owner, v.who === 'some' ? v.reserved.slice().sort() : [], paid ? v.cost.trim() : '', paid ? v.next.trim() : '', v.mix_name.trim(), mix ? v.org : '', (v.pkg || '').trim()]);
   }
   function dirtyIds() { return Object.keys(D).filter(function (id) { var i = byId(id); return i && tidy(D[id]) !== tidy(valsOf(i)); }); }
 
@@ -262,8 +262,13 @@
     }
     rows(); setupBar();
   }
+  /* A count of bags or totes as pounds, once the weight of one package is known. */
+  function lbsOnHand(i) {
+    if (i.package_lbs == null || i.on_hand == null || /^(lb|lbs|pound|pounds)$/i.test((i.unit || '').trim())) return null;
+    return Math.round(Number(i.on_hand) * Number(i.package_lbs) * 100) / 100;
+  }
   function onHandCell(i, last) {
-    return '<span class="mono">' + esc(qty(i.on_hand)) + '</span>' +
+    return '<span class="mono">' + esc(qty(i.on_hand)) + '</span>' + (lbsOnHand(i) != null ? '<span class="sub noprint mono">' + esc(qty(lbsOnHand(i))) + ' lb</span>' : '') +
       '<span class="sub noprint">' + (i.counted_on ? esc(day(i.counted_on)) + (i.counted_on < last ? ' · <span class="warntext" title="This item was not in the latest count">older</span>' : '') : 'never counted') + '</span>';
   }
 
@@ -278,7 +283,7 @@
     return '<tr data-row="' + id + '" class="' + (i.active ? '' : 'off') + (D[i.id] && tidy(D[i.id]) !== tidy(valsOf(i)) ? ' dirty' : '') + '">' +
       '<td class="name">' + box('name', 'wide', 'maxlength="160"') + '</td>' +
       '<td>' + box('supplier', '', 'maxlength="80" list="s-sups"') + '</td>' +
-      '<td>' + box('unit', 'short', 'maxlength="20" list="s-units" placeholder="bags"') + '</td>' +
+      '<td><span class="pair">' + box('unit', 'short', 'maxlength="20" list="s-units" placeholder="bags"') + box('pkg', 'num short', 'inputmode="decimal" placeholder="lb each" title="Pounds in one package"') + '</span></td>' +
       '<td><div class="pair">' + box('minQty', 'num', 'inputmode="decimal" placeholder="' + (v.minUnit === 'cf' ? 'size' : v.minUnit === 'lb' ? 'any' : '') + '"' + (v.minUnit === 'cf' || v.minUnit === 'lb' ? '' : ' disabled')) +
         pick('minUnit', { '': 'Not used in mixes', cf: 'cu ft · whole ' + packWord(v.unit), lb: 'lb · weighed out', yd: 'per finished yard' }) + '</div></td>' +
       '<td>' + pick('owner', { rexius: 'Rexius', customer: 'Customer' }) + '</td>' +
@@ -389,6 +394,7 @@
       if (!v.name.trim()) return stop(ids[k], 'name', 'Every item needs a name.');
       if (v.minUnit === 'cf' && !(q > 0 && q < 1000)) return stop(ids[k], 'minQty', who + ': enter how many cubic feet are in one ' + packWord(v.unit) + '.');
       if (v.minUnit === 'lb' && v.minQty.trim() !== '' && !(q > 0 && q <= 5000)) return stop(ids[k], 'minQty', who + ': the smallest weighed amount has to be a number of pounds, or blank for any amount.');
+      if ((v.pkg || '').trim() !== '' && !(num(v.pkg) > 0 && num(v.pkg) <= 10000)) return stop(ids[k], 'pkg', who + ': pounds in one package has to be a number, or blank.');
       if (v.owner !== 'customer' && v.cost.trim() !== '' && !(num(v.cost) >= 0)) return stop(ids[k], 'cost', who + ': the cost has to be a number.');
       if (v.owner !== 'customer' && v.next.trim() !== '' && !(num(v.next) >= 0)) return stop(ids[k], 'next', who + ': the incoming cost has to be a number.');
       if (v.who === 'some' && !v.reserved.length) return stop(ids[k], 'who', who + ': pick at least one customer, or choose "Any customer".');
@@ -402,7 +408,7 @@
         var r = await core.from('fert_items').update({
           name: v.name.trim(), supplier: v.supplier.trim(), supplier_id: supplierIdFor(v.supplier), unit: v.unit.trim(), owner: v.owner, basis: basis,
           package: vol ? packWord(v.unit) : null, package_cf: vol ? q : null, yards_per_package: vol ? Math.round(q / 27 * 10000) / 10000 : null,
-          min_lbs: basis === 'weight' && v.minQty.trim() !== '' ? q : null,
+          min_lbs: basis === 'weight' && v.minQty.trim() !== '' ? q : null, package_lbs: (v.pkg || '').trim() === '' ? null : num(v.pkg),
           mix_name: v.mix_name.trim(), organic_class: basis ? v.org || null : null }).eq('id', id);
         if (r.error) throw new Error((v.name.trim() || i.name) + ': ' + (r.error.code === '23505' ? 'another line already has that name, counted in and supplier.' : R.friendly(r.error)));
         if (S.canCost) {
@@ -474,7 +480,7 @@
       (i.active ? '' : ' <span class="tag">Inactive</span>') +
       (extra.length ? '<span class="sub noprint">' + esc(extra.join(' · ')) + '</span>' : '') + '</td>' +
       '<td class="noprint">' + supCell(i) + '</td>' +
-      '<td class="noprint">' + (i.unit ? esc(i.unit) : '<span class="muted">—</span>') + '</td>' +
+      '<td class="noprint">' + (i.unit ? esc(i.unit) : '<span class="muted">—</span>') + (i.package_lbs != null ? '<span class="sub">' + esc(qty(i.package_lbs)) + ' lb each</span>' : '') + '</td>' +
       '<td class="noprint">' + minCell(i) + '</td>' +
       '<td class="noprint">' + (i.owner === 'customer' ? '<span class="tag">Customer</span>' : 'Rexius') + '</td>' +
       '<td class="noprint">' + forCell(i) + '</td>' +
@@ -752,6 +758,7 @@
         '<datalist id="i-grps">' + opts(groupsOf(S.items.concat({ grp: LAST })).filter(Boolean)) + '</datalist></label>' +
         '<label class="field"><span>Counted in <small>(optional)</small></span><input id="i-unit" maxlength="20" list="i-units" placeholder="bags, totes, lbs…" value="' + esc(i.unit) + '">' +
         '<datalist id="i-units">' + opts(UNITS) + '</datalist></label>' +
+        '<label class="field"><span>Pounds in one package <small>(optional)</small></span><input id="i-pkg" inputmode="decimal" placeholder="50" value="' + esc(i.package_lbs == null ? '' : Number(i.package_lbs)) + '"></label>' +
         '<label class="field full"><span>Supplier <small>(optional) — a mix can ask for one supplier\'s product, or take any. A name from the Suppliers tab links the item to that profile.</small></span>' +
         '<input id="i-sup" maxlength="80" list="i-sups" value="' + esc(i.supplier || '') + '"><datalist id="i-sups">' +
         opts(Array.from(new Set((S.suppliers || []).map(function (x) { return x.name; }).concat(S.items.map(function (x) { return (x.supplier || '').trim(); })).filter(Boolean))).sort()) + '</datalist></label>' +
@@ -842,7 +849,9 @@
       if (lbs !== null && !(lbs > 0)) { hint.textContent = 'Weight has to be a number of pounds.'; return; }
       var held = $('#i-for', m).value === 'some' ? Array.from(chosen) : [];
       if ($('#i-for', m).value === 'some' && !held.length) { hint.textContent = 'Tick at least one customer, or choose "Any customer".'; return; }
-      var row = { name: name, grp: $('#i-grp', m).value.trim(), unit: $('#i-unit', m).value.trim(),
+      var pkgT = $('#i-pkg', m).value.trim(), pkg = pkgT === '' ? null : num(pkgT);
+      if (pkg !== null && !(pkg > 0 && pkg <= 10000)) { hint.textContent = 'Pounds in one package has to be a number, or blank.'; return; }
+      var row = { name: name, grp: $('#i-grp', m).value.trim(), unit: $('#i-unit', m).value.trim(), package_lbs: pkg,
                   notes: $('#i-notes', m).value.trim(), active: $('#i-active', m).checked, owner: own, basis: basis,
                   package: vol ? $('#i-pack', m).value : null, yards_per_package: yp, package_cf: vol ? cf : null,
                   supplier: $('#i-sup', m).value.trim(), supplier_id: supplierIdFor($('#i-sup', m).value), lbs_per_yard: lbs,

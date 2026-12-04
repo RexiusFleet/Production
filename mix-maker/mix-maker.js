@@ -265,7 +265,7 @@
                  nextCost: mine || c.next_cost == null ? null : Number(c.next_cost),
                  cost: mine ? 0 : c.cost, needs_cost_check: !mine && !!c.needs_cost_check, lbs_per_yard: m.lbs_per_yard,
                  organic_class: m.organic_class || null, active: !!f.active, notes: mine ? 'Customer-supplied' : '',
-                 reserved: rs[f.id] || [], customerSupplied: mine, onHand: f.on_hand, unit: f.unit || '' });
+                 reserved: rs[f.id] || [], customerSupplied: mine, onHand: f.on_hand, unit: f.unit || '', packageLbs: m.package_lbs == null ? null : Number(m.package_lbs) });
     });
     return out.sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
@@ -281,7 +281,7 @@
       db.from('orders').select('*').order('number', { ascending: false }),
       core.from('bulk_inventory').select('*'),
       core.rpc('fert_inventory'),
-      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner'),
+      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs'),
       core.from('fert_costs').select('*'),
       core.from('fert_reserved').select('*')
     ]);
@@ -883,7 +883,8 @@
   /* What the last count found. Bulk materials by the yard are not counted. */
   function onHandText(i) {
     if (i.source !== 'fert') return '<span class="muted" title="Loose bulk materials are not counted">—</span>';
-    return i.onHand == null ? '<span class="muted">not counted</span>' : '<span class="mono">' + esc(qty(i.onHand)) + '</span>' + (i.unit ? ' <span class="muted">' + esc(i.unit) + '</span>' : '');
+    return i.onHand == null ? '<span class="muted">not counted</span>' : '<span class="mono">' + esc(qty(i.onHand)) + '</span>' + (i.unit ? ' <span class="muted">' + esc(i.unit) + '</span>' : '') +
+      (i.packageLbs && !/^(lb|lbs|pound|pounds)$/i.test(i.unit.trim()) ? '<span class="sub mono">' + esc(qty(Math.round(i.onHand * i.packageLbs * 100) / 100)) + ' lb</span>' : '');
   }
   /* The cost of one unit, as used for this mix: the on-hand cost until someone types over it. */
   function costBox(l, x) {

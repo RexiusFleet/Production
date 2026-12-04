@@ -4,7 +4,7 @@
      (Fertilizer lines may share a product name; Counted in and Supplier tell them apart.)
      Fertilizers:  Current name in the tool | Product name | Group | Supplier | Counted in |
                    Minimum for a mix | Minimum unit | Paid for by | Cost | Incoming cost |
-                   Name in a recipe | Organic class | Active | Last count | New count
+                   Name in a recipe | Organic class | Active | Last count | New count | Package size
      Bulk:         Current name in the tool | Product name | Category | Supplier | Cost per yard |
                    Counted in | Minimum for a mix | Minimum unit | Lbs per yard | Organic class | In Mix Maker | Active
    Rules: a row is matched by "Current name in the tool" (or, when that is blank, by
@@ -23,7 +23,7 @@
   var COLS = {
     fert: [['cur', 'Current name in the tool'], ['name', 'Product name'], ['grp', 'Group'], ['supplier', 'Supplier'], ['unit', 'Counted in'],
            ['minQty', 'Minimum for a mix'], ['minUnit', 'Minimum unit'], ['owner', 'Paid for by'], ['cost', 'Cost'], ['next', 'Incoming cost'],
-           ['mix_name', 'Name in a recipe'], ['org', 'Organic class'], ['active', 'Active'], ['last', 'Last count'], ['count', 'New count']],
+           ['mix_name', 'Name in a recipe'], ['org', 'Organic class'], ['active', 'Active'], ['last', 'Last count'], ['count', 'New count'], ['pkg', 'Package size']],
     bulk: [['cur', 'Current name in the tool'], ['name', 'Product name'], ['category', 'Category'], ['supplier', 'Supplier'], ['unit', 'Counted in'],
            ['minQty', 'Minimum for a mix'], ['minUnit', 'Minimum unit'], ['cost', 'Cost per yard'],
            ['lbs', 'Lbs per yard'], ['org', 'Organic class'], ['mix', 'In Mix Maker'], ['active', 'Active']]
@@ -80,7 +80,7 @@
       N.rows = must(res[0]).map(function (i) {
         var b = i.basis || '', c = cost[i.id] || {}, cf = i.package_cf != null ? Number(i.package_cf) : i.yards_per_package != null ? Math.round(Number(i.yards_per_package) * 2700) / 100 : null;
         return { id: i.id, raw: i, name: i.name, grp: i.grp || '', supplier: supName(N, i.supplier_id) || i.supplier || '', supIds: i.supplier_id ? [i.supplier_id] : [],
-                 unit: i.unit || '', minUnit: b === 'volume' ? 'cf' : b === 'weight' ? 'lb' : b === 'per_yard' ? 'yd' : '',
+                 unit: i.unit || '', pkg: i.package_lbs == null ? null : Number(i.package_lbs), minUnit: b === 'volume' ? 'cf' : b === 'weight' ? 'lb' : b === 'per_yard' ? 'yd' : '',
                  minQty: b === 'volume' ? cf : b === 'weight' && i.min_lbs != null ? Number(i.min_lbs) : null,
                  owner: i.owner || 'rexius', cost: c.cost == null ? null : Number(c.cost), next: c.next_cost == null ? null : Number(c.next_cost),
                  mix_name: i.mix_name || '', org: i.organic_class || '', active: i.active !== false,
@@ -207,6 +207,14 @@
         if (has('grp')) put('grp', 'Group', cell('grp'));
         if (has('unit')) put('unit', 'Counted in', cell('unit'));
         if (has('mix_name')) put('mix_name', 'Name in a recipe', cell('mix_name'));
+        if (has('pkg')) {                               /* "50 lb bags", "2000 lb totes": pounds in one package. A volume ("4 cu ft bags") is Minimum for a mix, not this. */
+          var pt = cell('pkg'), volume = /cu\.? ?ft|cubic|\byds?\b|yard/i.test(pt) && !/\blbs?\b|pound/i.test(pt);
+          if (!volume) {
+            var pv = pt === '' ? null : Math.round(num(pt) * 100) / 100;
+            if (pv !== null && !(pv > 0 && pv <= 10000)) bad('Package size has to start with a number of pounds, like "50 lb bags".');
+            else if (pv !== (was.pkg == null ? null : was.pkg)) { want.pkg = pv; row.changes.push({ label: 'Pounds in one package', from: was.pkg == null ? '—' : was.pkg + ' lb', to: pv === null ? '—' : pv + ' lb' }); }
+          }
+        }
         if (has('owner')) { var ow = norm(cell('owner')); if (ow && !/^(rexius|customer)/.test(ow)) bad('Paid for by has to be Rexius or Customer.'); else if (ow) { var nw = /^customer/.test(ow) ? 'customer' : 'rexius'; if (nw !== was.owner) { want.owner = nw; row.changes.push({ label: 'Paid for by', from: was.owner === 'customer' ? 'Customer' : 'Rexius', to: nw === 'customer' ? 'Customer' : 'Rexius' }); } } }
         if (has('minUnit')) {
           var u = unitOf(cell('minUnit')), qt = has('minQty') ? cell('minQty') : (was.minQty == null ? '' : String(was.minQty)), q = qt === '' ? null : num(qt);
@@ -320,6 +328,7 @@
           if (s.mix_name != null) row.mix_name = s.mix_name;
           if (s.owner != null) row.owner = s.owner;
           if (s.active != null) row.active = s.active;
+          if (s.pkg !== undefined) row.package_lbs = s.pkg;
           if (ids) { row.supplier_id = ids[0] || null; row.supplier = s.supText; }
           var mu = s.minUnit !== undefined ? s.minUnit : was ? was.minUnit : '', mq = s.minUnit !== undefined ? s.minQty : was ? was.minQty : null;
           var org = s.org !== undefined ? s.org : was ? was.org : '', unit = s.unit != null ? s.unit : was ? was.unit : '';
@@ -445,7 +454,7 @@
       var rows = [cols.map(function (c) { return c[1]; })].concat(N.rows.map(function (r) {
         return cols.map(function (c) {
           var k = c[0];
-          return k === 'cur' || k === 'name' ? r.name : k === 'count' ? '' : k === 'minUnit' ? (kind === 'bulk' && r.minUnit === 'yd' ? 'yd' : UNIT[r.minUnit] || '') : k === 'org' ? (ORG[r.org] || '')
+          return k === 'cur' || k === 'name' ? r.name : k === 'count' ? '' : k === 'pkg' ? (r.pkg == null ? '' : r.pkg + ' lb') : k === 'minUnit' ? (kind === 'bulk' && r.minUnit === 'yd' ? 'yd' : UNIT[r.minUnit] || '') : k === 'org' ? (ORG[r.org] || '')
             : k === 'owner' ? (r.owner === 'customer' ? 'Customer' : 'Rexius') : k === 'active' || k === 'mix' ? (r[k] ? 'Yes' : 'No') : r[k] == null ? '' : r[k];
         });
       }));
