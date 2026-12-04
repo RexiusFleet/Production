@@ -4617,7 +4617,8 @@ function gridBounds(){
 }
 
 function renderSchedule(){
-  try{ if(autoSpanSweep()) Store.save(); }catch(e){ console.warn('auto span', e); }   // bookings from before spans were automatic
+  try{ if(autoSpanSweep()) Store.save(); }catch(e){ console.warn('auto span', e); }
+  try{ if(autoBackSweep()) Store.save(); }catch(e){ console.warn('auto haul back', e); }   // bookings from before spans were automatic
   const iso = UI.date;
   $('#schedDate').value = iso;
   syncViewButtons();
@@ -5650,7 +5651,7 @@ function pileSince(pl, ph){
   (DB.orders||[]).forEach(o=>{
     if(o.status !== 'delivered' || !o.back || o.back.pileId !== pl.id) return;
     const date = o.schedDate || String(o.deliveredAt||'').slice(0,10);
-    if(!after(date, o.slotTime)) return;
+    if(!after(date, o.slotTime) || !(num(o.back.yards || (jobKind(o) === 'debris' ? o.yards : 0), 0) > 0)) return;
     const t = isOutside(o) ? null : truckById(o.pinTruck);
     hauled.push({date, time:o.slotTime || '', truck: isOutside(o) ? o.outside.hauler + ' (outside)' : ((t && t.name) || 'truck'), yards:num(o.back.yards || (jobKind(o) === 'debris' ? o.yards : 0)), loads:1,
       how: jobKind(o) === 'debris' ? 'Haul back' : 'Back from a product load'});
@@ -5687,6 +5688,20 @@ function backDefault(t, choice, skipOrderId){
   const pile = choice && choice.pileId ? debrisPiles().find(p=>p.id === choice.pileId) : null;
   const there = pile && pile.onHand >= 0 ? Math.max(0, r1(pile.onHand - pileBooked(pile.id, skipOrderId))) : null;
   return {max, there, take: there === null ? max : Math.min(max, there)};
+}
+/** A truck on a debris day brings Ground Debris back on every product run it makes to Retail Yard, so those
+ *  loads get the haul back without Kevin adding it. The volume is counted in the debris day's loads at close-out.
+ *  Taken off again if the debris day is removed; left alone once Kevin removes or changes it by hand. */
+function autoBackSweep(){
+  const g = groundPiles()[0]; if(!g) return false;
+  const today = todayISO(); let changed = false;
+  (DB.orders||[]).forEach(o=>{
+    if(!canTagBack(o) || o.schedDate < today) return;
+    const duty = dutyOn(o.schedDate, o.pinTruck);
+    if(duty && !o.back && !o.noAutoBack){ o.back = {key:'pile:' + g.id, label:g.name, pileId:g.id, yards:0, viaDuty:true}; changed = true; }
+    else if(!duty && o.back && o.back.viaDuty && !(num(o.back.yards, 0) > 0)){ delete o.back; changed = true; }
+  });
+  return changed;
 }
 /** A haul back, in words. The volume is only known once the day is closed out, so it is left off until then. */
 function backTxt(b){ return b ? (num(b.yards, 0) > 0 ? `${b.label} ${uTxt(b.yards)}` : b.label) : ''; }
@@ -5869,7 +5884,7 @@ function openTagBack(orderId, backKey){
     Store.save(); renderRequests(); renderOrders(); renderSchedule(); BackSync.kick(); toast(msg, 5000);
   };
   if(had) btns.push({label:'Remove the haul back', onClick:()=>{
-    delete o.back; logActivity('edited', o, `haul back removed (${had.label})`); finish(`${t.name} comes back empty`);
+    delete o.back; o.noAutoBack = true; logActivity('edited', o, `haul back removed (${had.label})`); finish(`${t.name} comes back empty`);
   }});
   btns.push({label: had ? 'Save' : 'Add it', cls:'primary', onClick:()=>{
     const hint = $('#placeHint');
@@ -6313,7 +6328,7 @@ function historyData(from, to){
       cust.push({date, time, customer: o.customer || '—', product: prod ? prod.name : '', yards: num(o.yards), address: o.address || '', truck: t.name, driver: drv});
     } else if(k === 'yard-haul'){
       yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: t.name, driver: drv, edit: 'yard|' + o.id});
-      if(o.back) debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards), loads: 1, truck: t.name, driver: drv, how: 'On the way back from a product load'});
+      if(o.back && num(o.back.yards, 0) > 0) debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards), loads: 1, truck: t.name, driver: drv, how: 'On the way back from a product load'});
     } else if(o.back){
       debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards || o.yards), loads: 1, truck: t.name, driver: drv, how: 'Haul back'});
     }
@@ -6620,7 +6635,8 @@ function renderConfirm(){
           <td><span class="chip ${i.chip}">${esc(i.kind)}</span></td>
           <td>${esc(i.what)}</td>
           <td style="white-space:nowrap">${esc(i.load)}</td>
-          <td>${i.back ? `<label style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap" title="How many units came back${i.backOnly ? '' : ' — 0 if the truck came back empty'}">
+          <td>${i.back && i.back.viaDuty && !(num(i.back.yards, 0) > 0) ? `${esc(i.back.label)} <span class="muted small">· counted in the debris day’s loads</span>`
+            : i.back ? `<label style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap" title="How many units came back${i.backOnly ? '' : ' — 0 if the truck came back empty'}">
               <input type="number" inputmode="decimal" min="0" step="0.25" data-cfunits value="${num(i.back.yards, 0) > 0 ? yd2u(i.back.yards) : ''}" placeholder="units" style="width:76px"> units of ${esc(i.back.label)}</label>` : '<span class="muted">—</span>'}</td>
           <td style="text-align:right;white-space:nowrap">
             <button class="btn sm primary" data-cfyes>${i.type === 'duty' ? 'Record loads' : (i.type === 'ext' || i.kind === 'Haul back' ? 'Hauled' : 'Delivered')}</button>
