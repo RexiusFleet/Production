@@ -9,6 +9,7 @@
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core');
   var view = $('#fert'), histView = $('#ferthist'), bulkView = $('#bulk'), supView = $('#suppliers'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
+  var costView = $('#cost'), admin = false;   /* Cost & Pricing is for hub admins only */
   var team = null;   /* the inventory team (admins + picked people) sees Bulk Inventory and Fertilizers */
   var H = { counts: [], cells: {}, items: [], q: '', grp: '', showOff: false, seq: 0 };
   var S = { loaded: false, me: {}, can: false, items: [], q: '', grp: '', showOff: false, counting: false };
@@ -65,23 +66,26 @@
   /* ================= tabs ================= */
   function showTab() {
     var h = location.hash;
-    var which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : h === '#bulk' ? 'bulk' : h === '#suppliers' ? 'sup' : 'cat';
-    if (which !== 'cat' && which !== 'sup' && !team) { which = 'cat'; if (h) history.replaceState(null, '', '#products'); }
+    var which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : h === '#bulk' ? 'bulk' : h === '#cost' ? 'cost' : h === '#suppliers' ? 'sup' : 'cat';
+    if (which === 'cost' ? !admin : (which !== 'cat' && which !== 'sup' && !team)) { which = 'cat'; if (h) history.replaceState(null, '', '#products'); }
     var cur = which === 'cat' ? '#products' : which === 'hist' ? '#fertilizer' : h;
-    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist'; bulkView.hidden = which !== 'bulk'; supView.hidden = which !== 'sup';
+    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist'; bulkView.hidden = which !== 'bulk'; supView.hidden = which !== 'sup'; if (costView) costView.hidden = which !== 'cost';
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
       if (a.hasAttribute('data-team')) a.hidden = !team;
+      if (a.hasAttribute('data-admin')) a.hidden = !admin;
       if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
     if (which === 'fert' && !S.loaded) start();
     if (which === 'hist') historyTab();             /* re-read each visit so a count just saved shows up */
     if (which === 'bulk' && window.RexiusBulk) window.RexiusBulk.show();
+    if (which === 'cost' && window.RexiusCost) window.RexiusCost.show();
     if (which === 'sup' && window.RexiusSuppliers) window.RexiusSuppliers.show();
   }
   R.session().then(async function (s) {
     if (!s) return;                                  /* products.js sends them to the hub to sign in */
     try { var r = await core.rpc('can_count_fert'); team = !r.error && r.data === true; } catch (e) { team = false; }
+    try { var ad = await core.rpc('is_admin'); admin = !ad.error && ad.data === true; } catch (e) { admin = false; }
     tabs.hidden = false;
     window.addEventListener('hashchange', showTab);
     showTab();

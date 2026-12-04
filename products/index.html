@@ -113,7 +113,7 @@ a.btn{text-decoration:none;color:inherit}
 .field input[type=checkbox]{width:17px;height:17px;flex:none}
 .checks .chk{color:var(--ink);font-size:.9rem}
 select.cell{padding:5px 7px;background:var(--bg);border:1px solid var(--line);border-radius:4px;max-width:150px}
-#fert,#bulk,#ferthist,#suppliers{padding-block:20px 56px}
+#fert,#bulk,#cost,#ferthist,#suppliers{padding-block:20px 56px}
 /* supplier tags: one steady hue per supplier (--h set inline), Rexius in brand green */
 .stag{display:inline-block;font-family:var(--f-mono);font-size:.66rem;letter-spacing:.06em;text-transform:uppercase;border-radius:3px;padding:2px 6px;white-space:nowrap;text-decoration:none;
   color:hsl(var(--h) 45% 26%);background:hsl(var(--h) 55% 91%);border:1px solid hsl(var(--h) 40% 72%);margin:1px 4px 1px 0}
@@ -220,11 +220,13 @@ table.sheet8 td{vertical-align:top}
 <nav class="wrap tabs" id="tabs" aria-label="Sections" hidden>
   <a href="#products">Available Products</a>
   <a href="#bulk" data-team hidden>Bulk Inventory</a>
+  <a href="#cost" data-admin hidden>Cost &amp; Pricing</a>
   <a href="#fertilizer" data-team hidden>Fertilizers</a>
   <a href="#suppliers">Suppliers</a>
 </nav>
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div class="wrap" id="bulk" role="region" aria-label="Bulk inventory" hidden></div>
+<div class="wrap" id="cost" role="region" aria-label="Cost and pricing" hidden></div>
 <div class="wrap" id="fert" role="region" aria-label="Fertilizers" hidden></div>
 <div class="wrap" id="ferthist" role="region" aria-label="Fertilizer history" hidden></div>
 <div class="wrap" id="suppliers" role="region" aria-label="Suppliers" hidden></div>
@@ -233,7 +235,8 @@ table.sheet8 td{vertical-align:top}
 <script src="suptag.js?v=1"></script>
 <script src="products.js?v=9"></script>
 <script src="bulk.js?v=5"></script>
-<script src="fertilizer.js?v=9"></script>
+<script src="cost.js?v=1"></script>
+<script src="fertilizer.js?v=10"></script>
 <script src="suppliers.js?v=2"></script>
 <script src="listupload.js?v=3"></script>
 </body>
