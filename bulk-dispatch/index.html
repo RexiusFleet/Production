@@ -5440,37 +5440,25 @@ function renderReqQueue(){
         <button class="btn sm ghost" id="qPileRetry" style="margin-left:auto">Try again</button></div>` : ''}
     ${piles.map(pl=>{
       const booked = pileBooked(pl.id), left = r1(pl.onHand - booked);
-      const over = pl.alert > 0 && left > pl.alert;
+      const over = pl.alert > 0 && pl.onHand > pl.alert;
       const pct = pl.capacity > 0 ? Math.max(0, Math.min(100, pl.onHand / pl.capacity * 100)) : 0;
       const mark = pl.capacity > 0 && pl.alert > 0 ? Math.min(100, pl.alert / pl.capacity * 100) : null;
       const on = UI.placeBack === 'pile:' + pl.id;
       const log = pileLog(pl);
-      // where the scheduled hauls will leave the pile
-      const afterYd = Math.max(0, Math.min(pl.onHand, log.end)), going = r1(pl.onHand - afterYd);
-      const aPct = pl.capacity > 0 ? Math.max(0, Math.min(100, afterYd / pl.capacity * 100)) : 0;
-      const afterOver = pl.alert > 0 && afterYd > pl.alert;
       const ph = Piles._photo[pl.id], since = ph ? pileSince(pl, ph) : null;
       return (ph ? `<div class="pilephoto"><img src="${esc(ph.url)}" alt="${esc(pl.name)} pile" data-pilephoto="${esc(pl.id)}" loading="lazy" title="Click to enlarge">
           <span class="small muted">Photo from Retail Yard${ph.by ? ' · ' + esc(ph.by) : ''}${ph.at ? ' · ' + esc(new Date(ph.at).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})) : ''}</span>
           ${since ? `<button type="button" class="pilesince" data-pilephoto="${esc(pl.id)}" title="See each haul next to the photo">
             <b>Since this photo</b>
-            <span><i class="psdot gone"></i>Hauled away <b>${esc(uTxt(since.h.yards))}</b>${since.h.loads ? ` · ${since.h.loads} load${since.h.loads === 1 ? '' : 's'}` : ''}</span>
-            <span><i class="psdot due"></i>Scheduled <b>${esc(uTxt(since.s.yards))}</b>${since.s.loads ? ` · ${since.s.loads} haul${since.s.loads === 1 ? '' : 's'}` : ''}</span></button>` : ''}</div>` : '') +
+            <span><i class="psdot gone"></i>Hauled away <b>${esc(uTxt(since.h.yards))}</b>${since.h.loads ? ` · ${since.h.loads} load${since.h.loads === 1 ? '' : 's'}` : ''}</span></button>` : ''}</div>` : '') +
         `<div class="qhead qhead2"><b>${esc(pl.name)} at Retail Yard</b>
           <span class="muted small">live from Retail Yard${DB.debrisPulledAt ? ' · as of ' + esc(new Date(DB.debrisPulledAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})) : ''}</span></div>
         <div class="pilebox${over ? ' over' : ''}">
-          <div class="pilebar" title="${esc(uTxt(pl.onHand))} of ${esc(yd2u(pl.capacity))}">${going > 0
-            ? `<s class="go" style="left:${aPct}%;width:${Math.max(0, pct - aPct)}%" title="${esc(uTxt(going))} scheduled to be hauled away"></s><i class="${afterOver ? 'hot' : 'ok'}" style="width:${aPct}%" title="${esc(uTxt(afterYd))} left after the scheduled hauls"></i><em style="left:${aPct}%"></em>`
-            : `<i style="width:${pct}%"></i>`}${
+          <div class="pilebar" title="${esc(uTxt(pl.onHand))} of ${esc(yd2u(pl.capacity))}"><i style="width:${pct}%"></i>${
             mark !== null ? `<u style="left:${mark}%" title="Alert level ${esc(uTxt(pl.alert))}"></u>` : ''}</div>
           <div class="piletext"><b>${esc(uTxt(pl.onHand))}</b> on the pile${pl.capacity ? ` <span class="muted">of ${esc(yd2u(pl.capacity))}</span>` : ''}${
-            pl.alert ? ` <span class="muted">· alert level ${esc(uTxt(pl.alert))}</span>` : ''}${
-            booked ? ` · <b>${uTxt(booked)}</b> booked to come back` : ''} <span class="muted">· 1 unit = ${unitYd()} yd</span></div>
-          ${going > 0 ? `<div class="pilekey"><span><i class="k ${afterOver ? 'hot' : 'ok'}"></i>After scheduled hauls: <b>${esc(uTxt(afterYd))}</b>${
-              pl.alert ? (afterOver ? ' <span class="warnline">· still over the alert level</span>' : (pl.onHand > pl.alert ? ' · back under the alert level' : '')) : ''}</span>
-            <span><i class="k go"></i>Scheduled to leave: <b>${esc(uTxt(going))}</b></span>${mark !== null ? '<span><i class="k al"></i>Alert level</span>' : ''}</div>` : ''}
-          ${over ? `<div class="pilenote"><span class="chip late">Needs hauling</span> The pile is over its alert level${
-              booked ? ' even after what is booked' : ''} — schedule a haul to bring it back to ${esc(depotPoints().home.name)}.</div>` : ''}
+            pl.alert ? ` <span class="muted">· alert level ${esc(uTxt(pl.alert))}</span>` : ''} <span class="muted">· 1 unit = ${unitYd()} yd</span></div>
+          ${over ? `<div class="pilenote"><span class="chip late">Needs hauling</span> The pile is over its alert level — schedule a haul to bring it back to ${esc(depotPoints().home.name)}.</div>` : ''}
           ${DB.backError ? `<div class="small" style="color:var(--crit)">Retail Yard not updated — ${esc(DB.backError)}</div>` : ''}
           <div><button class="btn sm primary" data-rechaul="${esc(pl.id)}" title="Take what was hauled off the pile">Record a haul</button></div>
         </div>
@@ -5511,8 +5499,7 @@ function renderReqQueue(){
     openModal(name + ' pile', `<div class="psmodal"><div><img src="${esc(ph.url)}" alt="${esc(name)} pile">
       <div class="small muted" style="margin-top:8px">Photo from Retail Yard${ph.by ? ' · ' + esc(ph.by) : ''}${ph.at ? ' · ' + esc(new Date(ph.at).toLocaleString([], {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})) : ''}</div></div>
       ${since ? `<div class="pslist">${pileSinceTable('Hauled away since this photo', since.hauled, since.h, 'Nothing has been hauled off since this photo.')}
-        ${pileSinceTable('Scheduled, not hauled yet', since.sched, since.s, 'Nothing is scheduled to come off this pile.')}
-        <div class="psnet">The pile in the photo should be down by <b>${esc(uTxt(since.h.yards))}</b> now${since.s.yards ? `, and by <b>${esc(uTxt(r1(since.h.yards + since.s.yards)))}</b> once the scheduled hauls are done` : ''}. <span class="muted">Anything dumped on the pile since the photo is not counted here.</span></div></div>` : ''}</div>`,
+        <div class="psnet">The pile in the photo should be down by <b>${esc(uTxt(since.h.yards))}</b> now. <span class="muted">Anything dumped on the pile since the photo is not counted here.</span></div></div>` : ''}</div>`,
       [{label:'Close', cls:'primary', onClick:closeModal}]); };
     if(im.tagName === 'IMG') im.onerror = ()=>{ delete Piles._photo[im.dataset.pilephoto]; im.closest('.pilephoto').remove(); }; });
   const retry = $('#qPileRetry'); if(retry) retry.onclick = ()=>{ DB.pilesError = null; renderReqQueue(); Piles.refresh(); };
