@@ -643,6 +643,11 @@ svg.pin{flex:none}
 .pilekey .k.ok{background:var(--brand)}.pilekey .k.hot{background:var(--crit)}
 .pilekey .k.go{background:repeating-linear-gradient(135deg,#d9b784 0 4px,#ecd7b3 4px 8px)}
 .pilekey .k.al{width:2px;background:var(--ink);margin-left:4px;margin-right:10px}
+.pilebar em.phmark{position:absolute;top:-5px;bottom:-5px;width:0;border-left:2px solid #b4761c;margin-left:-1px}
+.pilebar em.phmark span{position:absolute;bottom:100%;left:-2px;margin-bottom:2px;white-space:nowrap;font-style:normal;font-size:10.5px;font-weight:700;line-height:1;padding:3px 5px;border-radius:3px;background:#b4761c;color:#fff}
+.pilebar em.phmark.left span{left:auto;right:-2px}
+.pilebox:has(.phmark) .pilebar{margin-top:20px}
+.phtxt{color:#8a5a1c}
 .pilebar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
 .pilenote{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .reqqueue tr.placing td{background:var(--brand-bg, rgba(45,106,67,.10));box-shadow:inset 0 2px 0 var(--brand), inset 0 -2px 0 var(--brand)}
@@ -5446,6 +5451,10 @@ function renderReqQueue(){
       const on = UI.placeBack === 'pile:' + pl.id;
       const log = pileLog(pl);
       const ph = Piles._photo[pl.id], since = ph ? pileSince(pl, ph) : null;
+      // where the pile stood when Retail Yard's photo was uploaded
+      const phLevel = ph && ph.level != null && pl.capacity > 0 ? Math.max(0, ph.level) : null;
+      const phPct = phLevel === null ? null : Math.min(100, phLevel / pl.capacity * 100);
+      const phDay = ph && ph.at ? new Date(ph.at).toLocaleDateString([], {month:'short', day:'numeric'}) : '';
       return (ph ? `<div class="pilephoto"><img src="${esc(ph.url)}" alt="${esc(pl.name)} pile" data-pilephoto="${esc(pl.id)}" loading="lazy" title="Click to enlarge">
           <span class="small muted">Photo from Retail Yard${ph.by ? ' · ' + esc(ph.by) : ''}${ph.at ? ' · ' + esc(new Date(ph.at).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})) : ''}</span>
           ${since ? `<button type="button" class="pilesince" data-pilephoto="${esc(pl.id)}" title="See each haul next to the photo">
@@ -5455,9 +5464,11 @@ function renderReqQueue(){
           <span class="muted small">live from Retail Yard${DB.debrisPulledAt ? ' · as of ' + esc(new Date(DB.debrisPulledAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})) : ''}</span></div>
         <div class="pilebox${over ? ' over' : ''}">
           <div class="pilebar" title="${esc(uTxt(pl.onHand))} of ${esc(yd2u(pl.capacity))}"><i style="width:${pct}%"></i>${
+            phPct !== null ? `<em class="phmark${phPct > 88 ? ' left' : ''}" style="left:${phPct}%" title="${esc(uTxt(phLevel))} on the pile when the photo was uploaded${phDay ? ' (' + esc(phDay) + ')' : ''}"><span>📷 ${esc(uTxt(phLevel))}</span></em>` : ''}${
             mark !== null ? `<u style="left:${mark}%" title="Alert level ${esc(uTxt(pl.alert))}"></u>` : ''}</div>
           <div class="piletext"><b>${esc(uTxt(pl.onHand))}</b> on the pile${pl.capacity ? ` <span class="muted">of ${esc(yd2u(pl.capacity))}</span>` : ''}${
-            pl.alert ? ` <span class="muted">· alert level ${esc(uTxt(pl.alert))}</span>` : ''} <span class="muted">· 1 unit = ${unitYd()} yd</span></div>
+            pl.alert ? ` <span class="muted">· alert level ${esc(uTxt(pl.alert))}</span>` : ''}${
+            phLevel !== null ? ` · <span class="phtxt">at the photo${phDay ? ' (' + esc(phDay) + ')' : ''}: <b>${esc(uTxt(phLevel))}</b></span>` : ''} <span class="muted">· 1 unit = ${unitYd()} yd</span></div>
           ${over ? `<div class="pilenote"><span class="chip late">Needs hauling</span> The pile is over its alert level — schedule a haul to bring it back to ${esc(depotPoints().home.name)}.</div>` : ''}
           ${DB.backError ? `<div class="small" style="color:var(--crit)">Retail Yard not updated — ${esc(DB.backError)}</div>` : ''}
           <div><button class="btn sm primary" data-rechaul="${esc(pl.id)}" title="Take what was hauled off the pile">Record a haul</button></div>
@@ -6396,14 +6407,18 @@ function openEditYardLoad(orderId){
     <div class="small muted" style="margin-bottom:8px">${esc(prod ? prod.name : 'Product not set')}${r && r.bin ? ' · bin ' + esc(r.bin) : ''} · to Retail Yard${out ? ' · hauled by ' + esc(o.outside.hauler) : ''}</div>
     <div class="two">
       <label class="field">Volume delivered (yd)<input type="number" inputmode="decimal" id="eyYards" min="0.5" step="0.5" value="${esc(num(o.yards))}"></label>
-      <label class="field">Date<input type="date" id="eyDate" value="${esc(o.schedDate || '')}" max="${todayISO()}"></label>
+      <label class="field">or in units<input type="number" inputmode="decimal" id="eyUnits" min="0.05" step="0.25" value="${esc(yd2u(o.yards))}"></label>
     </div>
     <div class="two" style="margin-top:8px">
+      <label class="field">Date<input type="date" id="eyDate" value="${esc(o.schedDate || '')}" max="${todayISO()}"></label>
       ${out ? '' : `<label class="field">Truck<select id="eyTruck">${trucks.map(t=>`<option value="${esc(t.id)}" ${t.id === o.pinTruck ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>`}
-      ${back ? `<label class="field">${esc(back.label || 'Debris')} brought back (units)<input type="number" inputmode="decimal" id="eyBack" min="0" step="0.25" value="${esc(yd2u(back.yards))}"></label>` : ''}
     </div>
-    <div class="small muted" style="margin-top:6px">${linked ? 'The bin at Retail Yard is corrected to match.' : 'This load is not linked to a Retail Yard request, so only the record here changes.'}${
-      back ? ` One unit is ${unitYd()} yd; enter 0 if no debris came back.` : ''} The product itself can’t be changed here — if the wrong product was delivered, mark this load not delivered and book the right one.</div>
+    ${back ? `<div class="two" style="margin-top:8px">
+      <label class="field">${esc(back.label || 'Debris')} brought back (units)<input type="number" inputmode="decimal" id="eyBack" min="0" step="0.25" value="${esc(yd2u(back.yards))}"></label>
+      <label class="field">or in yards<input type="number" inputmode="decimal" id="eyBackYd" min="0" step="0.5" value="${esc(r1(num(back.yards)))}"></label>
+    </div>` : ''}
+    <div class="small muted" style="margin-top:6px">Type the volume in yards or units — the other one follows (1 unit = ${unitYd()} yd). ${linked ? 'The bin at Retail Yard is corrected to match.' : 'This load is not linked to a Retail Yard request, so only the record here changes.'}${
+      back ? ' Enter 0 if no debris came back.' : ''} The product itself can’t be changed here — if the wrong product was delivered, mark this load not delivered and book the right one.</div>
     <div class="small" id="eyHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
     {label:'Mark as not delivered', cls:'ghost', onClick: m=>{
       const hint = $('#eyHint'), btn = [...m.querySelectorAll('footer .btn')].find(b=>/not delivered/i.test(b.textContent));
@@ -6415,9 +6430,9 @@ function openEditYardLoad(orderId){
     }},
     {label:'Cancel', cls:'ghost', onClick:closeModal},
     {label:'Save', cls:'primary', onClick: ()=>{
-      const hint = $('#eyHint'), yards = r1(num($('#eyYards').value, 0)), date = $('#eyDate').value;
+      const hint = $('#eyHint'), yards = Math.round(num($('#eyYards').value, 0) * 100) / 100, date = $('#eyDate').value;
       const tid = out ? o.pinTruck : $('#eyTruck').value, t = out ? null : truckById(tid);
-      const bYd = back ? r1(u2yd(num($('#eyBack').value, 0))) : 0;
+      const bYd = back ? Math.round(num($('#eyBackYd').value, 0) * 100) / 100 : 0;
       if(!(yards > 0)){ hint.textContent = 'Enter the volume delivered.'; return; }
       if(yards > 200){ hint.textContent = 'That is more than one truck carries — check the volume.'; return; }
       if(!date || date > todayISO()){ hint.textContent = 'Pick the day it was delivered — today or earlier.'; return; }
@@ -6432,9 +6447,14 @@ function openEditYardLoad(orderId){
       o.yards = yards; o.schedDate = date; if(!out) o.pinTruck = tid;
       if(back) o.back.yards = bYd;
       logActivity('edited', o, 'delivered load corrected — was ' + was);
-      yardLoadSaved(o, `Load corrected: ${yards} yd${t ? ' on ' + t.name : ''}, ${prettyDate(date)}`);
+      yardLoadSaved(o, `Load corrected: ${yards} yd (${uTxt(yards)})${t ? ' on ' + t.name : ''}, ${prettyDate(date)}`);
     }}
   ]);
+  // yards and units are the same number two ways: typing in one fills the other
+  const pair = (ydEl, uEl)=>{ if(!ydEl || !uEl) return;
+    ydEl.oninput = ()=>{ uEl.value = ydEl.value === '' ? '' : yd2u(num(ydEl.value, 0)); };
+    uEl.oninput = ()=>{ ydEl.value = uEl.value === '' ? '' : u2yd(num(uEl.value, 0)); }; };
+  pair($('#eyYards'), $('#eyUnits')); pair($('#eyBackYd'), $('#eyBack'));
 }
 function yardLoadSaved(o, msg){
   syncRequestsFromOrders(); Store.save(); closeModal();
@@ -11598,7 +11618,7 @@ const Piles = {
     const base = Tracker._base();
     for(const pl of groundPiles()){
       const cur = this._photo[pl.id];
-      const res = await fetch(`${base}/rest/v1/pile_photos?select=path,taken_at,uploaded_at,uploaded_by_name&bin_id=eq.${encodeURIComponent(pl.id)}&order=uploaded_at.desc&limit=1`, {headers:Tracker._headers()});
+      const res = await fetch(`${base}/rest/v1/pile_photos?select=path,taken_at,uploaded_at,uploaded_by_name,on_hand_yd&bin_id=eq.${encodeURIComponent(pl.id)}&order=uploaded_at.desc&limit=1`, {headers:Tracker._headers()});
       if(!res.ok) continue;
       const row = (await res.json())[0];
       if(!row){ delete this._photo[pl.id]; continue; }
@@ -11607,7 +11627,7 @@ const Piles = {
         {method:'POST', headers:{apikey:sbKey(), Authorization:'Bearer ' + (Auth.token || sbKey()), 'Content-Type':'application/json'}, body:JSON.stringify({expiresIn:3600})});
       if(!sg.ok) continue;
       const j = await sg.json(), rel = j.signedURL || j.signedUrl; if(!rel) continue;
-      this._photo[pl.id] = {path:row.path, url: base + '/storage/v1' + (rel.startsWith('/') ? rel : '/' + rel), at: row.taken_at || row.uploaded_at, by: row.uploaded_by_name || '', exp: Date.now() + 3600000};
+      this._photo[pl.id] = {path:row.path, url: base + '/storage/v1' + (rel.startsWith('/') ? rel : '/' + rel), at: row.taken_at || row.uploaded_at, by: row.uploaded_by_name || '', level: row.on_hand_yd == null ? null : num(row.on_hand_yd, 0), exp: Date.now() + 3600000};
     }
   },
   /** Read the piles, send any pending hauls back, and redraw the queue. Never throws. */
