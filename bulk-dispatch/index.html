@@ -648,6 +648,8 @@ svg.pin{flex:none}
 .pilebar em.phmark.left span{left:auto;right:-2px}
 .pilebox:has(.phmark) .pilebar{margin-top:20px}
 .phtxt{color:#8a5a1c}
+.pilebar b.capmark{position:absolute;right:-1px;top:-5px;bottom:-5px;width:0;border-left:2px solid var(--ink)}
+.pilebar b.capmark span{position:absolute;left:8px;top:50%;transform:translateY(-50%);white-space:nowrap;font-size:11px;font-weight:700;color:var(--ink)}
 .pilebar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
 .pilenote{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .reqqueue tr.placing td{background:var(--brand-bg, rgba(45,106,67,.10));box-shadow:inset 0 2px 0 var(--brand), inset 0 -2px 0 var(--brand)}
@@ -5465,7 +5467,8 @@ function renderReqQueue(){
         <div class="pilebox${over ? ' over' : ''}">
           <div class="pilebar" title="${esc(uTxt(pl.onHand))} of ${esc(yd2u(pl.capacity))}"><i style="width:${pct}%"></i>${
             phPct !== null ? `<em class="phmark${phPct > 88 ? ' left' : ''}" style="left:${phPct}%" title="${esc(uTxt(phLevel))} on the pile when the photo was uploaded${phDay ? ' (' + esc(phDay) + ')' : ''}"><span>📷 ${esc(uTxt(phLevel))}</span></em>` : ''}${
-            mark !== null ? `<u style="left:${mark}%" title="Alert level ${esc(uTxt(pl.alert))}"></u>` : ''}</div>
+            mark !== null ? `<u style="left:${mark}%" title="Alert level ${esc(uTxt(pl.alert))}"></u>` : ''}${
+            pl.capacity > 0 ? `<b class="capmark" title="The bar ends at the pile's capacity, ${esc(uTxt(pl.capacity))}"><span>${esc(uTxt(pl.capacity))}</span></b>` : ''}</div>
           <div class="piletext"><b>${esc(uTxt(pl.onHand))}</b> on the pile${pl.capacity ? ` <span class="muted">of ${esc(yd2u(pl.capacity))}</span>` : ''}${
             pl.alert ? ` <span class="muted">· alert level ${esc(uTxt(pl.alert))}</span>` : ''}${
             phLevel !== null ? ` · <span class="phtxt">at the photo${phDay ? ' (' + esc(phDay) + ')' : ''}: <b>${esc(uTxt(phLevel))}</b></span>` : ''} <span class="muted">· 1 unit = ${unitYd()} yd</span></div>
