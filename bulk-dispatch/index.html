@@ -631,9 +631,18 @@ svg.pin{flex:none}
 .reqqueue .qhead2{border-top:1px solid var(--rule)}
 .pilebox{display:grid;gap:7px;padding:10px 11px;font-size:12.5px}
 .pilebox.over{background:var(--crit-bg)}
-.pilebar{position:relative;height:10px;border-radius:5px;background:var(--surface-2);border:1px solid var(--rule);max-width:520px}
+.pilebar{position:relative;height:14px;border-radius:5px;background:var(--surface-2);border:1px solid var(--rule);max-width:520px}
 .pilebar i{position:absolute;inset:0 auto 0 0;border-radius:5px 0 0 5px;background:var(--brand)}
 .pilebox.over .pilebar i{background:var(--crit)}
+.pilebar i.ok,.pilebox.over .pilebar i.ok{background:var(--brand)}
+.pilebar i.hot{background:var(--crit)}
+.pilebar s.go{position:absolute;top:0;bottom:0;border-radius:0 5px 5px 0;background:repeating-linear-gradient(135deg,#d9b784 0 5px,#ecd7b3 5px 10px)}
+.pilebar em{position:absolute;top:-4px;bottom:-4px;width:0;border-left:2px dashed var(--bar);margin-left:-1px}
+.pilekey{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:12px;align-items:center}
+.pilekey .k{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.pilekey .k.ok{background:var(--brand)}.pilekey .k.hot{background:var(--crit)}
+.pilekey .k.go{background:repeating-linear-gradient(135deg,#d9b784 0 4px,#ecd7b3 4px 8px)}
+.pilekey .k.al{width:2px;background:var(--ink);margin-left:4px;margin-right:10px}
 .pilebar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
 .pilenote{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .reqqueue tr.placing td{background:var(--brand-bg, rgba(45,106,67,.10));box-shadow:inset 0 2px 0 var(--brand), inset 0 -2px 0 var(--brand)}
@@ -5436,6 +5445,10 @@ function renderReqQueue(){
       const mark = pl.capacity > 0 && pl.alert > 0 ? Math.min(100, pl.alert / pl.capacity * 100) : null;
       const on = UI.placeBack === 'pile:' + pl.id;
       const log = pileLog(pl);
+      // where the scheduled hauls will leave the pile
+      const afterYd = Math.max(0, Math.min(pl.onHand, log.end)), going = r1(pl.onHand - afterYd);
+      const aPct = pl.capacity > 0 ? Math.max(0, Math.min(100, afterYd / pl.capacity * 100)) : 0;
+      const afterOver = pl.alert > 0 && afterYd > pl.alert;
       const ph = Piles._photo[pl.id], since = ph ? pileSince(pl, ph) : null;
       return (ph ? `<div class="pilephoto"><img src="${esc(ph.url)}" alt="${esc(pl.name)} pile" data-pilephoto="${esc(pl.id)}" loading="lazy" title="Click to enlarge">
           <span class="small muted">Photo from Retail Yard${ph.by ? ' · ' + esc(ph.by) : ''}${ph.at ? ' · ' + esc(new Date(ph.at).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})) : ''}</span>
@@ -5446,11 +5459,16 @@ function renderReqQueue(){
         `<div class="qhead qhead2"><b>${esc(pl.name)} at Retail Yard</b>
           <span class="muted small">live from Retail Yard${DB.debrisPulledAt ? ' · as of ' + esc(new Date(DB.debrisPulledAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})) : ''}</span></div>
         <div class="pilebox${over ? ' over' : ''}">
-          <div class="pilebar" title="${esc(uTxt(pl.onHand))} of ${esc(yd2u(pl.capacity))}"><i style="width:${pct}%"></i>${
+          <div class="pilebar" title="${esc(uTxt(pl.onHand))} of ${esc(yd2u(pl.capacity))}">${going > 0
+            ? `<s class="go" style="left:${aPct}%;width:${Math.max(0, pct - aPct)}%" title="${esc(uTxt(going))} scheduled to be hauled away"></s><i class="${afterOver ? 'hot' : 'ok'}" style="width:${aPct}%" title="${esc(uTxt(afterYd))} left after the scheduled hauls"></i><em style="left:${aPct}%"></em>`
+            : `<i style="width:${pct}%"></i>`}${
             mark !== null ? `<u style="left:${mark}%" title="Alert level ${esc(uTxt(pl.alert))}"></u>` : ''}</div>
           <div class="piletext"><b>${esc(uTxt(pl.onHand))}</b> on the pile${pl.capacity ? ` <span class="muted">of ${esc(yd2u(pl.capacity))}</span>` : ''}${
             pl.alert ? ` <span class="muted">· alert level ${esc(uTxt(pl.alert))}</span>` : ''}${
             booked ? ` · <b>${uTxt(booked)}</b> booked to come back` : ''} <span class="muted">· 1 unit = ${unitYd()} yd</span></div>
+          ${going > 0 ? `<div class="pilekey"><span><i class="k ${afterOver ? 'hot' : 'ok'}"></i>After scheduled hauls: <b>${esc(uTxt(afterYd))}</b>${
+              pl.alert ? (afterOver ? ' <span class="warnline">· still over the alert level</span>' : (pl.onHand > pl.alert ? ' · back under the alert level' : '')) : ''}</span>
+            <span><i class="k go"></i>Scheduled to leave: <b>${esc(uTxt(going))}</b></span>${mark !== null ? '<span><i class="k al"></i>Alert level</span>' : ''}</div>` : ''}
           ${over ? `<div class="pilenote"><span class="chip late">Needs hauling</span> The pile is over its alert level${
               booked ? ' even after what is booked' : ''} — schedule a haul to bring it back to ${esc(depotPoints().home.name)}.</div>` : ''}
           ${DB.backError ? `<div class="small" style="color:var(--crit)">Retail Yard not updated — ${esc(DB.backError)}</div>` : ''}
