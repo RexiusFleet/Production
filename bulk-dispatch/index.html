@@ -6308,13 +6308,13 @@ function historyData(from, to){
         what: k === 'delivery' ? [o.customer || '—', o.address || ''].filter(Boolean).join(' · ') : jobLabel(o),
         load: k === 'debris' && o.back ? `${uTxt(o.yards)} ${o.back.label}` : `${num(o.yards)} yd${prod ? ' ' + prod.name : ''}`,
         yards: num(o.yards), debris: k === 'debris', cat: o.back ? o.back.label : ''});
-      if(k === 'yard-haul') yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: o.outside.hauler + ' (outside)', driver: ''});
+      if(k === 'yard-haul') yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: o.outside.hauler + ' (outside)', driver: '', edit: 'yard|' + o.id});
       return;
     }
     if(k === 'delivery'){
       cust.push({date, time, customer: o.customer || '—', product: prod ? prod.name : '', yards: num(o.yards), address: o.address || '', truck: t.name, driver: drv});
     } else if(k === 'yard-haul'){
-      yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: t.name, driver: drv});
+      yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: t.name, driver: drv, edit: 'yard|' + o.id});
       if(o.back) debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards), loads: 1, truck: t.name, driver: drv, how: 'On the way back from a product load'});
     } else if(o.back){
       debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards || o.yards), loads: 1, truck: t.name, driver: drv, how: 'Haul back'});
@@ -6398,6 +6398,63 @@ function openEditHaul(src, id){
     }}
   ]);
 }
+/** Correct a product load to Retail Yard after it was confirmed delivered. Changing the order is enough:
+ *  the Retail Yard sync backs the old load out of the bin and writes the corrected one. */
+function openEditYardLoad(orderId){
+  const o = orderById(orderId); if(!o || o.status !== 'delivered'){ toast('That load is no longer on file as delivered'); return; }
+  const r = o.requestId ? requestById(o.requestId) : null, prod = productOf(o), out = isOutside(o);
+  const trucks = boardTrucks(), back = o.back && num(o.back.yards, 0) > 0 ? o.back : null;
+  const linked = !!(r && r.feed && YardHauls.on());
+  openModal('Edit delivered load — ' + (prod ? prod.name : 'product'), `
+    <div class="small muted" style="margin-bottom:8px">${esc(prod ? prod.name : 'Product not set')}${r && r.bin ? ' · bin ' + esc(r.bin) : ''} · to Retail Yard${out ? ' · hauled by ' + esc(o.outside.hauler) : ''}</div>
+    <div class="two">
+      <label class="field">Volume delivered (yd)<input type="number" inputmode="decimal" id="eyYards" min="0.5" step="0.5" value="${esc(num(o.yards))}"></label>
+      <label class="field">Date<input type="date" id="eyDate" value="${esc(o.schedDate || '')}" max="${todayISO()}"></label>
+    </div>
+    <div class="two" style="margin-top:8px">
+      ${out ? '' : `<label class="field">Truck<select id="eyTruck">${trucks.map(t=>`<option value="${esc(t.id)}" ${t.id === o.pinTruck ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>`}
+      ${back ? `<label class="field">${esc(back.label || 'Debris')} brought back (units)<input type="number" inputmode="decimal" id="eyBack" min="0" step="0.25" value="${esc(yd2u(back.yards))}"></label>` : ''}
+    </div>
+    <div class="small muted" style="margin-top:6px">${linked ? 'The bin at Retail Yard is corrected to match.' : 'This load is not linked to a Retail Yard request, so only the record here changes.'}${
+      back ? ` One unit is ${unitYd()} yd; enter 0 if no debris came back.` : ''} The product itself can’t be changed here — if the wrong product was delivered, mark this load not delivered and book the right one.</div>
+    <div class="small" id="eyHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
+    {label:'Mark as not delivered', cls:'ghost', onClick: m=>{
+      const hint = $('#eyHint'), btn = [...m.querySelectorAll('footer .btn')].find(b=>/not delivered/i.test(b.textContent));
+      if(btn.dataset.sure !== '1'){ btn.dataset.sure = '1'; btn.textContent = 'Not delivered — are you sure?';
+        hint.textContent = 'This takes the load back out of the bin at Retail Yard and puts it back on the calendar as scheduled, where you can move or cancel it.'; return; }
+      o.status = 'scheduled'; o.deliveredAt = null;
+      logActivity('edited', o, 'delivered mark taken back');
+      yardLoadSaved(o, 'Load marked not delivered');
+    }},
+    {label:'Cancel', cls:'ghost', onClick:closeModal},
+    {label:'Save', cls:'primary', onClick: ()=>{
+      const hint = $('#eyHint'), yards = r1(num($('#eyYards').value, 0)), date = $('#eyDate').value;
+      const tid = out ? o.pinTruck : $('#eyTruck').value, t = out ? null : truckById(tid);
+      const bYd = back ? r1(u2yd(num($('#eyBack').value, 0))) : 0;
+      if(!(yards > 0)){ hint.textContent = 'Enter the volume delivered.'; return; }
+      if(yards > 200){ hint.textContent = 'That is more than one truck carries — check the volume.'; return; }
+      if(!date || date > todayISO()){ hint.textContent = 'Pick the day it was delivered — today or earlier.'; return; }
+      if(!out && !t){ hint.textContent = 'Choose the truck.'; return; }
+      if(back && (bYd < 0 || bYd > 200)){ hint.textContent = 'Check the debris volume.'; return; }
+      if(!out && (date !== o.schedDate || tid !== o.pinTruck) && o.slotTime){
+        if(!isWindowTruck(t) && !truckSlotTimes(t).includes(o.slotTime)){ hint.textContent = `${t.name} has no ${min2hm(hm2min(o.slotTime))} slot — pick another truck.`; return; }
+        const clash = (DB.orders||[]).find(x=>x !== o && x.status !== 'cancelled' && x.schedDate === date && x.pinTruck === tid && x.slotTime === o.slotTime);
+        if(clash){ hint.textContent = `${t.name} already has a load in the ${min2hm(hm2min(o.slotTime))} slot on ${prettyDate(date)}. Pick another truck or day.`; return; }
+      }
+      const was = `${num(o.yards)} yd · ${prettyDate(o.schedDate)} · ${(truckById(o.pinTruck)||{}).name || ''}`;
+      o.yards = yards; o.schedDate = date; if(!out) o.pinTruck = tid;
+      if(back) o.back.yards = bYd;
+      logActivity('edited', o, 'delivered load corrected — was ' + was);
+      yardLoadSaved(o, `Load corrected: ${yards} yd${t ? ' on ' + t.name : ''}, ${prettyDate(date)}`);
+    }}
+  ]);
+}
+function yardLoadSaved(o, msg){
+  syncRequestsFromOrders(); Store.save(); closeModal();
+  try{ if(YardHauls.on()) YardHauls.kick(); BackSync.kick(); }catch(e){}
+  renderSchedule(); try{ renderConfirm(); }catch(e){} try{ renderHistory(); }catch(e){} try{ renderMonthEnd(); }catch(e){}
+  toast(msg + (o.requestId && YardHauls.on() ? ' — updating Retail Yard' : ''), 5000);
+}
 /** next = the corrected haul, or null to remove it. */
 async function saveEditHaul(h, pl, next, m){
   const hint = $('#ehHint'), btns = [...m.querySelectorAll('footer .btn')]; btns.forEach(b=>b.disabled = true);
@@ -6468,8 +6525,8 @@ function renderHistory(){
         none || 'No customer deliveries confirmed in these dates.')) +
     `<h3 style="margin:18px 0 8px">Hauls to and from Retail Yard</h3>` +
     histCard('Product delivered to Retail Yard', `${h.yard.length} load${h.yard.length === 1 ? '' : 's'} · ${sum(h.yard)} yd`,
-      histTable(['Date','Product','Volume','Bin','Truck','Driver'],
-        h.yard.map(r=>`<tr>${day(r)}${td(r.product)}<td class="num">${r.yards} yd <span class="muted">(${esc(uTxt(r.yards))})</span></td>${td(r.bin)}${td(r.truck)}${td(r.driver)}</tr>`),
+      histTable(['Date','Product','Volume','Bin','Truck','Driver',''],
+        h.yard.map(r=>`<tr>${day(r)}${td(r.product)}<td class="num">${r.yards} yd <span class="muted">(${esc(uTxt(r.yards))})</span></td>${td(r.bin)}${td(r.truck)}${td(r.driver)}<td style="text-align:right">${r.edit ? `<button class="btn sm" data-hauledit="${esc(r.edit)}">Edit</button>` : ''}</td></tr>`),
         none || 'No product loads to Retail Yard confirmed in these dates.')) +
     histCard('Debris hauled back from Retail Yard', `${h.debris.reduce((a,r)=>a + r.loads, 0)} haul${h.debris.reduce((a,r)=>a + r.loads, 0) === 1 ? '' : 's'} · ${uTxt(sum(h.debris))}`,
       histTable(['Date','What','Hauls','Volume','Truck','Driver','How it was recorded',''],
@@ -6480,7 +6537,7 @@ function renderHistory(){
       histTable(['Date','Hauler','Type','Job','Load',''],
         h.outside.map(r=>`<tr>${day(r)}${td(r.hauler)}<td><span class="chip kind">${esc(r.kind)}</span></td>${td(r.what)}${td(r.load)}<td style="text-align:right">${r.edit ? `<button class="btn sm" data-hauledit="${esc(r.edit)}">Edit</button>` : ''}</td></tr>`),
         none || 'No outside hauls confirmed in these dates.'));
-  $$('#dhBody [data-hauledit]').forEach(b=>{ b.onclick = ()=>{ const [src, id] = b.dataset.hauledit.split('|'); openEditHaul(src, id); }; });
+  $$('#dhBody [data-hauledit]').forEach(b=>{ b.onclick = ()=>{ const [src, id] = b.dataset.hauledit.split('|'); src === 'yard' ? openEditYardLoad(id) : openEditHaul(src, id); }; });
 }
 /** Month to date, by truck: debris hauls and product taken to Retail Yard. */
 function renderMonthEnd(){
