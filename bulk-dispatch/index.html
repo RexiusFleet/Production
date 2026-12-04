@@ -5746,11 +5746,16 @@ function openPlaceConfirm(id, truckId, time, iso, windowId, backKey, span){
 
     <h4 style="margin:14px 0 6px">Out to Retail Yard</h4>
     ${r ? (outOk ? `
-      <label class="field" style="max-width:220px">Yards of ${esc(p.name)}
-        <input id="placeYd" type="number" inputmode="decimal" min="0.5" step="0.5" max="${ceiling}" value="${d.take}"></label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label class="field" style="width:220px">Yards of ${esc(p.name)}
+          <input id="placeYd" type="number" inputmode="decimal" min="0.5" step="0.5" max="${ceiling}" value="${d.take}"></label>
+        <label class="field" style="width:130px">or in units
+          <input id="placeUnits" type="number" inputmode="decimal" min="0.05" step="0.25" value="${yd2u(d.take)}"></label>
+      </div>
       <div class="small" style="margin-top:6px;display:grid;gap:3px">
-        <span>${esc(t.name)} carries up to <b>${d.max} yd</b> of this <span class="muted">(${esc(lim)})</span>.</span>
-        ${d.st.known ? `<span>Bin ${esc(r.bin||'')} has room for <b>${d.room} yd</b>
+        <span class="muted">Type yards or units — the other one follows (1 unit = ${unitYd()} yd).</span>
+        <span>${esc(t.name)} carries up to <b>${d.max} yd</b> <span class="muted">(${esc(uTxt(d.max))})</span> of this <span class="muted">(${esc(lim)})</span>.</span>
+        ${d.st.known ? `<span>Bin ${esc(r.bin||'')} has room for <b>${d.room} yd</b> <span class="muted">(${esc(uTxt(d.room))})</span>
             <span class="muted">(${d.st.current}${d.st.inbound? ' + '+d.st.inbound+' on the way' : ''} of ${d.st.capacity})</span>.</span>`
           : `<span class="muted">The bin's level isn't known, so the truck's full load is used.</span>`}
         ${d.why === 'bin' ? `<span style="color:#8a6100">The bin can't take a full load, so this one is cut to ${d.take} yd.</span>` : ''}
@@ -5804,13 +5809,17 @@ function openPlaceConfirm(id, truckId, time, iso, windowId, backKey, span){
       try{ runDay(iso); }catch(e){ console.warn(e); }
       Store.save(); renderRequests(); renderOrders(); renderSchedule();
       BackSync.kick();
-      const said = [outOk ? `${yd} yd of ${p.name} out` : 'out empty', back ? `${uTxt(back.yards)} of ${back.label} back` : 'back empty'].join(', ');
+      const said = [outOk ? `${yd} yd (${uTxt(yd)}) of ${p.name} out` : 'out empty', back ? `${uTxt(back.yards)} of ${back.label} back` : 'back empty'].join(', ');
       toast(`${t.name}, ${prettyDate(iso)}: ${said}${rest > 0.01
         ? ` — ${rest} yd still ${r.goal === 'fill' ? 'to reach the fill level' : 'to place'}. Click another slot, or Cancel.` : ''}`, 6000);
     }}
   ]);
   wireBackFields(t, {emptyNote: r ? '' : 'Pick what the truck brings back.'});
-  const inp = $('#placeYd'); if(inp) inp.select();
+  const inp = $('#placeYd'), unitsInp = $('#placeUnits'); if(inp) inp.select();
+  if(inp && unitsInp){
+    inp.oninput = ()=>{ unitsInp.value = inp.value === '' ? '' : yd2u(num(inp.value, 0)); };
+    unitsInp.oninput = ()=>{ inp.value = unitsInp.value === '' ? '' : u2yd(num(unitsInp.value, 0)); };
+  }
 }
 
 /* --------------------------------------------- what comes back: shared fields */
