@@ -569,6 +569,18 @@ svg.pin{flex:none}
 .qsec .qtitle .btn{margin-left:auto}
 .qsec.back .qplace{background:#8a5a1c}
 .pilephoto{float:right;margin:10px 12px 6px 14px;display:flex;flex-direction:column;gap:4px;align-items:flex-end;max-width:240px}
+.pilesince{all:unset;box-sizing:border-box;width:230px;cursor:pointer;display:grid;gap:2px;padding:7px 9px;border-radius:4px;background:var(--surface-2);box-shadow:inset 3px 0 0 var(--brand), inset 0 0 0 1px var(--rule);font-size:12px;text-align:left}
+.pilesince:hover,.pilesince:focus-visible{box-shadow:inset 3px 0 0 var(--brand), inset 0 0 0 2px var(--brand)}
+.pilesince>b{font-size:10px;text-transform:uppercase;letter-spacing:var(--cap);color:var(--ink-muted)}
+.psdot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}.psdot.gone{background:var(--brand)}.psdot.due{background:#b4761c}
+.psmodal{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start}
+.psmodal img{max-width:100%;max-height:64vh;display:block;border-radius:4px}
+@media (max-width:820px){.psmodal{grid-template-columns:1fr}}
+.psh{display:flex;justify-content:space-between;gap:8px;align-items:baseline;border-bottom:2px solid var(--brand);padding-bottom:3px;margin-top:4px}
+.psh span{font-size:12px;font-weight:700;color:var(--brand)}
+.pstab{margin-bottom:12px;font-size:12.5px}.psrow{display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--grid)}
+.psrow small{display:block;color:var(--ink-muted);font-size:11.5px}.psrow>b{white-space:nowrap}
+.psnet{font-size:12.5px;background:var(--surface-2);border-radius:4px;padding:8px 10px}
 .pilephoto img{width:230px;height:150px;object-fit:cover;border-radius:4px;border:1px solid var(--rule);cursor:zoom-in;background:var(--surface-2)}
 .qsec.back::after{content:"";display:block;clear:both}
 .dutybar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px}
@@ -5424,9 +5436,13 @@ function renderReqQueue(){
       const mark = pl.capacity > 0 && pl.alert > 0 ? Math.min(100, pl.alert / pl.capacity * 100) : null;
       const on = UI.placeBack === 'pile:' + pl.id;
       const log = pileLog(pl);
-      const ph = Piles._photo[pl.id];
+      const ph = Piles._photo[pl.id], since = ph ? pileSince(pl, ph) : null;
       return (ph ? `<div class="pilephoto"><img src="${esc(ph.url)}" alt="${esc(pl.name)} pile" data-pilephoto="${esc(pl.id)}" loading="lazy" title="Click to enlarge">
-          <span class="small muted">Photo from Retail Yard${ph.by ? ' · ' + esc(ph.by) : ''}${ph.at ? ' · ' + esc(new Date(ph.at).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})) : ''}</span></div>` : '') +
+          <span class="small muted">Photo from Retail Yard${ph.by ? ' · ' + esc(ph.by) : ''}${ph.at ? ' · ' + esc(new Date(ph.at).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})) : ''}</span>
+          ${since ? `<button type="button" class="pilesince" data-pilephoto="${esc(pl.id)}" title="See each haul next to the photo">
+            <b>Since this photo</b>
+            <span><i class="psdot gone"></i>Hauled away <b>${esc(uTxt(since.h.yards))}</b>${since.h.loads ? ` · ${since.h.loads} load${since.h.loads === 1 ? '' : 's'}` : ''}</span>
+            <span><i class="psdot due"></i>Scheduled <b>${esc(uTxt(since.s.yards))}</b>${since.s.loads ? ` · ${since.s.loads} haul${since.s.loads === 1 ? '' : 's'}` : ''}</span></button>` : ''}</div>` : '') +
         `<div class="qhead qhead2"><b>${esc(pl.name)} at Retail Yard</b>
           <span class="muted small">live from Retail Yard${DB.debrisPulledAt ? ' · as of ' + esc(new Date(DB.debrisPulledAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})) : ''}</span></div>
         <div class="pilebox${over ? ' over' : ''}">
@@ -5472,11 +5488,15 @@ function renderReqQueue(){
     el.onclick = e=>{ if(e.target.closest('button')) return; flip(); };
     el.onkeydown = e=>{ if(e.target.closest('button')) return; if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); flip(); } };
   });
-  $$('#sQueue [data-pilephoto]').forEach(im=>{ im.onclick = ()=>{ const ph = Piles._photo[im.dataset.pilephoto]; if(!ph) return;
-    openModal('Ground Debris pile', `<img src="${esc(ph.url)}" alt="Ground Debris pile" style="max-width:100%;max-height:70vh;display:block;margin:0 auto;border-radius:4px">
-      <div class="small muted" style="margin-top:8px">Photo from Retail Yard${ph.by ? ' · ' + esc(ph.by) : ''}${ph.at ? ' · ' + esc(new Date(ph.at).toLocaleString([], {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})) : ''}</div>`,
+  $$('#sQueue [data-pilephoto]').forEach(im=>{ im.onclick = ()=>{ const id = im.dataset.pilephoto, ph = Piles._photo[id]; if(!ph) return;
+    const pl = debrisPiles().find(p=>p.id === id), since = pl ? pileSince(pl, ph) : null, name = (pl && pl.name) || 'Ground Debris';
+    openModal(name + ' pile', `<div class="psmodal"><div><img src="${esc(ph.url)}" alt="${esc(name)} pile">
+      <div class="small muted" style="margin-top:8px">Photo from Retail Yard${ph.by ? ' · ' + esc(ph.by) : ''}${ph.at ? ' · ' + esc(new Date(ph.at).toLocaleString([], {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})) : ''}</div></div>
+      ${since ? `<div class="pslist">${pileSinceTable('Hauled away since this photo', since.hauled, since.h, 'Nothing has been hauled off since this photo.')}
+        ${pileSinceTable('Scheduled, not hauled yet', since.sched, since.s, 'Nothing is scheduled to come off this pile.')}
+        <div class="psnet">The pile in the photo should be down by <b>${esc(uTxt(since.h.yards))}</b> now${since.s.yards ? `, and by <b>${esc(uTxt(r1(since.h.yards + since.s.yards)))}</b> once the scheduled hauls are done` : ''}. <span class="muted">Anything dumped on the pile since the photo is not counted here.</span></div></div>` : ''}</div>`,
       [{label:'Close', cls:'primary', onClick:closeModal}]); };
-    im.onerror = ()=>{ delete Piles._photo[im.dataset.pilephoto]; im.closest('.pilephoto').remove(); }; });
+    if(im.tagName === 'IMG') im.onerror = ()=>{ delete Piles._photo[im.dataset.pilephoto]; im.closest('.pilephoto').remove(); }; });
   const retry = $('#qPileRetry'); if(retry) retry.onclick = ()=>{ DB.pilesError = null; renderReqQueue(); Piles.refresh(); };
   $$('#sQueue [data-tagback]').forEach(el=>{ el.onclick = e=>{ e.stopPropagation(); openTagBack(el.dataset.tagback); }; });
   $$('#sQueue [data-pileback]').forEach(el=>{
@@ -5598,6 +5618,49 @@ function pileLog(pl){
   let level = pl.onHand - other;
   rows.forEach(x=>{ level -= x.yards; x.after = r1(level); });
   return {rows, other, end: rows.length ? rows[rows.length-1].after : r1(pl.onHand - other)};
+}
+/** What has left a pile, and what is booked to leave it, since Retail Yard's newest photo of it was taken.
+ *  Compared by day; on the photo's own day a haul counts only if its time is after the photo (or has no time). */
+function pileSince(pl, ph){
+  const at = ph && ph.at ? new Date(ph.at) : null;
+  if(!at || isNaN(at)) return null;
+  const pDay = isoOf(at), pMin = at.getHours() * 60 + at.getMinutes();
+  const after = (date, time)=>{ if(!date || date < pDay) return false; if(date > pDay) return true;
+    return !/^\d\d?:\d\d/.test(time || '') || hm2min(time) >= pMin; };
+  const hauled = [], dutyEvents = new Set();
+  (DB.orders||[]).forEach(o=>{
+    if(o.status !== 'delivered' || !o.back || o.back.pileId !== pl.id) return;
+    const date = o.schedDate || String(o.deliveredAt||'').slice(0,10);
+    if(!after(date, o.slotTime)) return;
+    const t = isOutside(o) ? null : truckById(o.pinTruck);
+    hauled.push({date, time:o.slotTime || '', truck: isOutside(o) ? o.outside.hauler + ' (outside)' : ((t && t.name) || 'truck'), yards:num(o.back.yards || (jobKind(o) === 'debris' ? o.yards : 0)), loads:1,
+      how: jobKind(o) === 'debris' ? 'Haul back' : 'Back from a product load'});
+  });
+  debrisDuty().forEach(d=>{
+    if(d.eventId) dutyEvents.add(String(d.eventId));
+    if(pl.role !== 'ground' || !d.done || !(num(d.loads) > 0) || !after(d.date, d.start)) return;
+    const t = truckById(d.truckId);
+    hauled.push({date:d.date, time:d.start || '', truck:(t && t.name) || 'truck', yards:num(d.yards), loads:num(d.loads), how:'Debris duty'});
+  });
+  debrisLog().forEach(x=>{
+    if((x.eventId && dutyEvents.has(String(x.eventId))) || !after(x.date, '')) return;
+    if(x.pileId ? x.pileId !== pl.id : pl.role !== 'ground') return;
+    const t = x.truckId ? truckById(x.truckId) : null;
+    hauled.push({date:x.date, time:'', truck: x.kind === 'external' ? (x.company || 'Outside hauler') + ' (outside)' : ((t && t.name) || 'truck'),
+      yards:num(x.yards), loads:num(x.loads, 1) || 1, how:'Recorded haul'});
+  });
+  hauled.sort((a,b)=>(a.date + ' ' + (a.time || '00:00')).localeCompare(b.date + ' ' + (b.time || '00:00')));
+  const sched = pileLog(pl).rows.map(x=>({date:x.date, time:x.time, truck:x.truck + (x.ext ? ' (outside)' : ''), yards:x.yards, loads:1,
+    how: x.withLoad ? 'Back from a ' + x.withLoad + ' load' : (x.ext ? 'Outside hauler' : 'Haul back')}));
+  const tot = a=>({yards:r1(a.reduce((n,x)=>n + x.yards, 0)), loads:a.reduce((n,x)=>n + x.loads, 0)});
+  return {hauled, sched, h:tot(hauled), s:tot(sched)};
+}
+function pileSinceTable(title, rows, t, none){
+  const day = x=>(x.date ? prettyDate(x.date) : 'no date') + (x.time ? ' · ' + min2hm(hm2min(x.time)) : '');
+  return `<div class="psh"><b>${esc(title)}</b><span>${rows.length ? `${esc(uTxt(t.yards))} · ${t.loads} load${t.loads === 1 ? '' : 's'}` : ''}</span></div>` +
+    (rows.length ? `<div class="pstab">${rows.map(x=>`<div class="psrow"><div><b>${esc(x.truck)}</b> <span class="muted">· ${esc(day(x))}</span>
+        <small>${esc(x.how)}${x.loads > 1 ? ` · ${x.loads} loads` : ''}</small></div><b>${esc(uTxt(x.yards))}</b></div>`).join('')}</div>`
+      : `<div class="small muted" style="padding:4px 0 8px">${esc(none)}</div>`);
 }
 /** Most a truck brings back in one run of this, and what is actually there to take. */
 function backDefault(t, choice, skipOrderId){
