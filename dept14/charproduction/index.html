@@ -181,6 +181,7 @@ function orderLineName(l){const it=itemById(l.item_id);if(!it)return 'Product';
 const fmtQ=n=>String(Math.round((+n||0)*100)/100);
 const fmtDay=d=>{try{return new Date(d+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})}catch(e){return d}};
 /* open orders that call for something this kind of job makes */
+const orderWho=o=>o.name?`${o.customer} · ${o.name}`:o.customer;
 function ordersFor(job){const k=OUT_KIND[job];if(!k)return [];
   return (SHEET.orders||[]).map(o=>({...o,lines:(o.lines||[]).filter(l=>(itemById(l.item_id)||{}).kind===k)})).filter(o=>o.lines.length)}
 const LAST_CREW=store.get('sheet.lastCrew',[]);
@@ -256,10 +257,10 @@ function render(){
     const sp=F.orderIds.length?orderSplit(payload(true).lines):null;
     const qtyPanel=o=>`<div class="ordqty">${o.lines.map(l=>{const k=oqKey(o.id,l),r=sp.m[k];
       return `<label class="oqrow"><span><b>${esc(orderLineName(l))}</b><small>${r.need>0?`still needs ${fmtQ(r.need)}`:'already covered'}</small></span>
-        <input type="number" inputmode="decimal" min="0" step="any" data-oq="${esc(k)}" value="${esc(F.orderQty[k]??'')}" placeholder="${fmtQ(r.give)}" aria-label="${esc(orderLineName(l))} for ${esc(o.customer)}"></label>`}).join('')}</div>`;
+        <input type="number" inputmode="decimal" min="0" step="any" data-oq="${esc(k)}" value="${esc(F.orderQty[k]??'')}" placeholder="${fmtQ(r.give)}" aria-label="${esc(orderLineName(l))} for ${esc(orderWho(o))}"></label>`}).join('')}</div>`;
     if(open.length)h+=`<div class="sect">Orders</div>`+q('order','Is this for open orders?',`<div class="ordpick" role="group">
         <button type="button" class="ordbtn" data-ordpick="" aria-pressed="${!F.orderIds.length}"><b>No order</b><span>It goes into inventory</span></button>
-        ${open.map(o=>{const n=F.orderIds.indexOf(o.id);return `<button type="button" class="ordbtn" data-ordpick="${esc(o.id)}" aria-pressed="${n>=0}"><b>${n>=0&&F.orderIds.length>1?`<i class="ordn">${n+1}</i>`:''}${esc(o.customer)} · ${esc(fmtDay(o.date))}</b>
+        ${open.map(o=>{const n=F.orderIds.indexOf(o.id);return `<button type="button" class="ordbtn" data-ordpick="${esc(o.id)}" aria-pressed="${n>=0}"><b>${n>=0&&F.orderIds.length>1?`<i class="ordn">${n+1}</i>`:''}${esc(o.customer)}${o.name?` · ${esc(o.name)}`:''} · ${esc(fmtDay(o.date))}</b>
           <span>${o.lines.map(l=>`${esc(orderLineName(l))}: ${fmtQ(l.assigned)} / ${fmtQ(l.qty)}`).join(' · ')}</span></button>${n>=0?qtyPanel(o):''}`}).join('')}</div>
         ${sp?`<div class="ordleft" id="ordLeft">${esc(leftText(sp))}</div>`:''}`,
       'Tap every order this run is for, then type how many go to each. Leave a box blank and that order takes what it still needs (the grey number). Anything left over goes into inventory.');
@@ -344,7 +345,7 @@ function validate(){
     else if(F.custom.some(c=>n(c.qty)>0&&!(n(c.len)>0)))e.socks='Enter the length for each custom size.'}
   if(F.orderIds.length&&F.job){const sp=orderSplit(payload(true).lines);
     for(const r of Object.values(sp.m)){const t=r.typed===''||r.typed==null?null:+r.typed;if(t==null||!(t>0))continue;
-      const nm=orderLineName(r.line),who=`${r.order.customer} · ${fmtDay(r.order.date)}`;
+      const nm=orderLineName(r.line),who=`${orderWho(r.order)} · ${fmtDay(r.order.date)}`;
       if(!r.made){e.order=`You didn't enter any ${nm} made on this sheet. Clear that box for ${who}.`;break}
       if(t>r.need){e.order=`${who} only needs ${fmtQ(r.need)} more ${nm}.`;break}}
     if(!e.order){const over=sp.left.find(x=>x.asked>+x.line.qty);if(over)e.order=`You gave orders ${fmtQ(over.asked)} ${orderLineName(over.line)} but only made ${fmtQ(over.line.qty)}.`}}
@@ -409,7 +410,7 @@ async function submit(){
   store.set('sheet.lastCrew',F.crew);
   PHOTOS={runId,left:(F.job==='sock'||F.job==='bag')?F.photos.slice():[]};
   { const sp=orderSplit(p.lines),by=sp.picked.map(o=>({o,got:o.lines.map(x=>sp.m[oqKey(o.id,x)]).filter(r=>r.give>0)})).filter(x=>x.got.length);
-    DONE_NOTE=by.length?'Counted against '+by.map(x=>`${x.o.customer} · ${fmtDay(x.o.date)}: ${x.got.map(r=>`${fmtQ(r.give)} ${orderLineName(r.line)}`).join(', ')}`).join('; ')+(sp.left.length?'. '+leftText(sp):'')
+    DONE_NOTE=by.length?'Counted against '+by.map(x=>`${orderWho(x.o)} · ${fmtDay(x.o.date)}: ${x.got.map(r=>`${fmtQ(r.give)} ${orderLineName(r.line)}`).join(', ')}`).join('; ')+(sp.left.length?'. '+leftText(sp):'')
       :(F.orderIds.length?'Nothing on this sheet is on the orders you picked, so it went into inventory':'Went into inventory'); }
   if(PHOTOS.left.length){btn.textContent='Sending photos…';await uploadPhotos()}
   sending=false;

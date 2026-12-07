@@ -1087,10 +1087,11 @@ const TABLES={
     sales:{label:'Sales log',simple:true,pre:()=>orderStatusHTML(UI.line),rows:()=>DB.orders.filter(o=>o.line===UI.line),addable:true,addLabel:'Add +',onAdd:()=>openOrderForm(null,UI.line),
       groups:{'':'None',customer:'Customer',done:'Completed',month:'Month'},
       /* biochar sales only need the date, products and notes */
-      get cols(){return UI.line==='biochar'?this.allCols.filter(c=>!['so','po','ready','carrier','shipDate','freight'].includes(c.k)):this.allCols},
+      get cols(){return UI.line==='biochar'?this.allCols.filter(c=>!['so','po','ready','carrier','shipDate','freight'].includes(c.k)):this.allCols.filter(c=>c.k!=='name')},
       allCols:[
         {k:'date',l:'Order date',get:r=>r.date,fmt:v=>fmtDate(v)},
         {k:'customer',l:'Customer',get:r=>r.customer},
+        {k:'name',l:'Order name',get:r=>r.name||''},
         {k:'so',l:'Sales order #',get:r=>r.so||''},
         {k:'po',l:'PO',get:r=>r.po||''},
         {k:'products',l:'Products',get:r=>orderSummary(r)},
@@ -1429,9 +1430,9 @@ function bioActiveOrders(){
   const rows=open.flatMap(o=>o.lines.map(l=>({o,l,t:secOfKey(l.key),p:saleProduct('biochar',l.key)})))
     .sort((a,b)=>T.indexOf(a.t)-T.indexOf(b.t)||a.o.date.localeCompare(b.o.date));
   return `<section class="ao"><div class="ao-h"><h3>Active orders</h3><span class="muted">${open.length}</span></div>
-    ${rows.length?`<table class="grid ao-t"><thead><tr><th class="ao-type">Type</th><th>Product</th><th class="r">Qty</th><th class="r">Assigned</th><th>Unit</th><th>Customer</th><th>Order date</th><th>Notes</th></tr></thead><tbody>
+    ${rows.length?`<table class="grid ao-t"><thead><tr><th class="ao-type">Type</th><th>Product</th><th class="r">Qty</th><th class="r">Assigned</th><th>Unit</th><th>Customer</th><th>Order name</th><th>Order date</th><th>Notes</th></tr></thead><tbody>
     ${rows.map(({o,l,t,p})=>{const sec=INV_SECTIONS.find(x=>x.key===t);return `<tr class="ao-line acc-${sec.acc}" data-order="${esc(o.id)}">
-      <td class="ao-type"><span class="ao-mark" aria-hidden="true"></span>${sec.title}</td><td>${esc(p.name)}</td><td class="r num">${fmtN(l.qty,1)}</td><td class="r num ${(+l.assigned||0)>=+l.qty-1e-9?'asg-ok':''}">${+l.assigned>0?fmtN(l.assigned,1):'<span class="muted">—</span>'}</td><td>${esc(p.unit)}</td><td>${esc(o.customer||'')}</td><td>${fmtDate(o.date)}</td><td>${esc(o.notes||'')}</td></tr>`}).join('')}
+      <td class="ao-type"><span class="ao-mark" aria-hidden="true"></span>${sec.title}</td><td>${esc(p.name)}</td><td class="r num">${fmtN(l.qty,1)}</td><td class="r num ${(+l.assigned||0)>=+l.qty-1e-9?'asg-ok':''}">${+l.assigned>0?fmtN(l.assigned,1):'<span class="muted">—</span>'}</td><td>${esc(p.unit)}</td><td>${esc(o.customer||'')}</td><td>${esc(o.name||'')}</td><td>${fmtDate(o.date)}</td><td>${esc(o.notes||'')}</td></tr>`}).join('')}
     </tbody></table>`:'<span class="muted">No open orders.</span>'}</section>`;
 }
 /* Active orchid orders: spreadsheet rows ranked 1, 2, 3... Drag a row to change the order. */
@@ -1850,7 +1851,7 @@ function orderStatusHTML(line){
     <table class="grid ao-t ost-t"><thead><tr><th>Customer</th><th>Order date</th><th>Product</th><th class="r">Progress</th><th></th><th class="r">Still needed</th><th class="r">Free in inventory</th><th></th></tr></thead><tbody>
     ${open.map(o=>o.lines.map((l,i)=>{const g=lineProgress(o,l),free=Math.max(0,r2((H[l.key]||0)-(A[l.key]||0)));
       return `<tr class="ost-row ${i?'':'first'}" data-order="${esc(o.id)}">
-        ${i?'':`<td rowspan="${o.lines.length}" class="ost-c"><b>${esc(o.customer||'')}</b>${o.so?`<div class="muted num">${esc(o.so)}</div>`:''}</td><td rowspan="${o.lines.length}" class="ost-c">${fmtDate(o.date)}</td>`}
+        ${i?'':`<td rowspan="${o.lines.length}" class="ost-c"><b>${esc(o.customer||'')}</b>${o.name?`<div>${esc(o.name)}</div>`:''}${o.so?`<div class="muted num">${esc(o.so)}</div>`:''}</td><td rowspan="${o.lines.length}" class="ost-c">${fmtDate(o.date)}</td>`}
         <td>${esc(g.name)}</td>
         <td class="r num ${g.full?'asg-ok':''}">${fmtN(g.a,2)} / ${fmtN(g.q,2)} <small>${esc(g.unit)}</small></td>
         <td class="ost-bar"><span class="bar"><i style="width:${g.pct}%" class="${g.full?'full':''}"></i></span></td>
@@ -1865,7 +1866,7 @@ const assignText=o=>{const ls=o.lines.filter(l=>+l.assigned>0);return ls.length?
 const orderSummary=o=>o.lines.map(l=>{const p=saleProduct(o.line,l.key);return `${fmtN(l.qty,2)} ${p.unit} ${p.name}`}).join(', ');
 function openOrderForm(rec,line){
   const isNew=!rec,L=line||rec.line;
-  const d=isNew?{line:L,date:iso(TODAY),customer:'',so:'',notes:'',done:false,lines:[{key:'',qty:'',load:''}]}
+  const d=isNew?{line:L,date:iso(TODAY),customer:'',name:'',so:'',notes:'',done:false,lines:[{key:'',qty:'',load:''}]}
                :{...rec,lines:rec.lines.map(l=>({...l}))};
   const prods=saleProducts(L),customers=[...new Set(DB.orders.filter(o=>o.line===L).map(o=>o.customer))].sort();
   const H=stockOf(L),A=assignedBy(L,isNew?null:rec.id);
@@ -1878,10 +1879,11 @@ function openOrderForm(rec,line){
       ${d.done?'':`<td class="ord-asg"><span class="in-sfx"><input type="number" data-f="assigned" min="0" step="0.5" value="${+l.assigned>0?l.assigned:''}" placeholder="0" aria-label="Assigned from stock" inputmode="decimal" ${l.key?'':'disabled'}><i>${u}</i></span>
         <span class="ord-free ${l.key&&fr<=0?'none':''}">${l.key?`${fmtN(fr,2)} ${u} free`:''}${l.key&&fr>0&&+l.qty>0?` <button type="button" class="ord-all" data-asgline="${i}">All</button>`:''}</span></td>`}
       <td>${d.lines.length>1?`<button type="button" class="btn icon ghost" data-rmline="${i}" aria-label="Remove line">✕</button>`:''}</td></tr>`};
-  modal(isNew?'Sales input':L==='biochar'?`Order · ${fmtDate(d.date)}`:`Order · ${d.customer||''}`,`
+  modal(isNew?'Sales input':L==='biochar'?`Order · ${d.name||fmtDate(d.date)}`:`Order · ${d.customer||''}`,`
     ${isNew?`<div class="seg in-type" role="group" aria-label="Line">${[['biochar','Biochar'],['orchid','Orchid bark']].map(([k,l])=>`<button type="button" data-oline="${k}" aria-pressed="${L===k}">${l}</button>`).join('')}</div>`:''}
     <div class="in-form">
       <label class="field full"><span>Customer</span><input type="text" name="customer" value="${esc(d.customer)}" maxlength="80"></label>
+      ${L==='biochar'?`<label class="field full"><span>Order name</span><input type="text" name="oname" value="${esc(d.name||'')}" maxlength="80" autocomplete="off" placeholder="Job or end customer. Shows next to the customer on the production sheet"></label>`:''}
       <label class="field"><span>Order date</span><input type="date" name="date" value="${d.date}"></label>
       ${L==='orchid'?`<label class="field"><span>Sales order #</span><input type="text" name="so" value="${esc(d.so||'')}" autocomplete="off"></label>
       <label class="field"><span>PO</span><input type="text" name="po" value="${esc(d.po||'')}" autocomplete="off"></label>`:''}
@@ -1900,7 +1902,7 @@ function openOrderForm(rec,line){
   const m=$('#modalRoot'),tb=$('#ordLines');
   m.querySelectorAll('[data-oline]').forEach(b=>b.onclick=()=>{if(b.dataset.oline!==L)openOrderForm(null,b.dataset.oline)});
   const val=n=>m.querySelector(`[name=${n}]`);
-  const grab=()=>{d.date=val('date').value;if(val('customer'))d.customer=val('customer').value;if(val('so'))d.so=val('so').value;if(val('po'))d.po=val('po').value;if(val('ready'))d.ready=val('ready').checked;d.notes=val('notes').value;d.done=val('done')?val('done').checked:d.done;
+  const grab=()=>{d.date=val('date').value;if(val('customer'))d.customer=val('customer').value;if(val('oname'))d.name=val('oname').value;if(val('so'))d.so=val('so').value;if(val('po'))d.po=val('po').value;if(val('ready'))d.ready=val('ready').checked;d.notes=val('notes').value;d.done=val('done')?val('done').checked:d.done;
     tb.querySelectorAll('tr[data-i]').forEach(tr=>{const l=d.lines[+tr.dataset.i];tr.querySelectorAll('[data-f]').forEach(el=>{l[el.dataset.f]=el.value})})};
   const redraw=()=>{tb.innerHTML=d.lines.map(lineRow).join('')};
   tb.addEventListener('change',e=>{if(['key','qty','assigned'].includes(e.target.dataset.f)){grab();if(e.target.dataset.f==='key')delete d.lines[+e.target.closest('tr').dataset.i].assigned;clampAsg();redraw()}});
@@ -1927,7 +1929,7 @@ function openOrderForm(rec,line){
     clampAsg();
     const wasDone=!isNew&&rec.done;
     const keep=isNew?{}:{priority:rec.priority??null,readyOn:rec.readyOn||null,carrier:rec.carrier||'',shipDate:rec.shipDate||null,freight:rec.freight??null};
-    const out={...keep,id:isNew?crypto.randomUUID():rec.id,line:L,date:d.date,customer:String(d.customer).trim(),so:String(d.so||'').trim(),po:String(d.po||'').trim(),ready:!!d.ready,notes:d.notes.trim(),done:d.done,
+    const out={...keep,id:isNew?crypto.randomUUID():rec.id,line:L,date:d.date,customer:String(d.customer).trim(),name:L==='biochar'?String(d.name||'').trim().replace(/\s+/g,' '):'',so:String(d.so||'').trim(),po:String(d.po||'').trim(),ready:!!d.ready,notes:d.notes.trim(),done:d.done,
       doneOn:d.done?(wasDone?(rec.doneOn||iso(TODAY)):iso(TODAY)):null,lines:lines.map(l=>({key:l.key,qty:+l.qty,...(L==='orchid'&&l.load?{load:l.load}:{}),...(!d.done&&+l.assigned>0?{assigned:Math.min(+l.assigned,+l.qty)}:{})}))};
     if(isNew)DB.orders.push(out);else{Object.keys(rec).forEach(k=>delete rec[k]);Object.assign(rec,out)}
     if(newCust)addCust(newCust);
@@ -2762,7 +2764,7 @@ function calHTML(k){
       ${cr.note?`<span class="cal-note">${esc(cr.note)}</span>`:''}
       ${k==='bio'&&Live.photoRuns&&rs.some(r=>Live.photoRuns.has(r.id))?'<span class="cal-ph">Photos</span>':''}
       ${rs.length?calDay(k,rs).map(([c,t])=>`<span class="cal-l ${c?'c-'+c:''}">${esc(t)}</span>`).join('')+(crewOf(rs).length?`<span class="cal-crew">${esc(crewOf(rs).join(', '))}</span>`:''):''}
-      ${os.map(o=>`<span class="cal-o ${o.done?'done':''}">${esc(o.line==='biochar'?(o.notes||'Order'):(o.customer||'Order'))}</span>`).join('')}
+      ${os.map(o=>`<span class="cal-o ${o.done?'done':''}">${esc(o.line==='biochar'?(o.name||o.notes||'Order'):(o.customer||'Order'))}</span>`).join('')}
     </button>`}
   const mt=new Date(y,m-1,15).toLocaleDateString('en-US',{month:'long',year:'numeric'});
   return `<section class="cal" data-cal="${k}">
@@ -2912,7 +2914,7 @@ function openCalDay(k,ds){
   modal(title,`${grates}
     ${rs.length?`<table class="grid cal-t"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rs.map(r=>`<tr data-calrec="${esc(r.id)}">${row(r).map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'<div class="muted">No entries.</div>'}
     ${k==='bio'&&Live.photoRuns&&rs.some(r=>Live.photoRuns.has(r.id))?'<div id="dayPhotos"><div class="sect">Photos</div><div class="muted">Loading…</div></div>':''}
-    ${os.length?`<div class="sect">Orders</div><table class="grid cal-t"><tbody>${os.map(o=>`<tr data-calord="${esc(o.id)}"><td>${esc(o.line==='biochar'?(o.notes||'Order'):o.customer)}</td><td>${esc(orderSummary(o))}</td><td>${o.done?'Completed':'Open'}</td></tr>`).join('')}</tbody></table>`:''}
+    ${os.length?`<div class="sect">Orders</div><table class="grid cal-t"><tbody>${os.map(o=>`<tr data-calord="${esc(o.id)}"><td>${esc(o.line==='biochar'?(o.name||o.notes||'Order'):o.customer)}</td><td>${esc(orderSummary(o))}</td><td>${o.done?'Completed':'Open'}</td></tr>`).join('')}</tbody></table>`:''}
     ${dayBox}`,
     `<button class="btn" data-close>Close</button><button class="btn primary" id="calAdd">Add +</button>`);
   const m=$('#modalRoot');
@@ -3191,7 +3193,7 @@ function vhRowName(k,r){
   if(k==='orc')return `Dryer run · ${d} · ${r.product||''}`;
   if(k==='oin')return `${IN_TYPES[r.type]||'Input'} · ${d} · ${r.material||''}`;
   if(k==='purch')return `${r.material||''} · ${d}${r.po?' · PO '+r.po:''}`;
-  if(k==='orders')return `${r.customer||'Order'} · ${d}${r.so?' · '+r.so:''}`;
+  if(k==='orders')return `${r.customer||'Order'}${r.name?' · '+r.name:''} · ${d}${r.so?' · '+r.so:''}`;
   if(k==='adj')return `${(r.item||'').replace(/^O:/,'')} · ${d}`;
   if(k==='cal')return `${{bio:'Production',dryer:'Dryer',pick:'Picker',bag:'Bagging',orc:'Production notes ·',sales:'Sales notes ·'}[r.kind]||''} calendar · ${r.day?fmtDate(r.day):''}${r.off?' · off':''}`;
   return r.name||r.id||'';
@@ -3369,7 +3371,8 @@ Live.load=async function(){
   if(!orders.length)Live.hasPrio=!(await sb.from('orders').select('priority').limit(1)).error;
   Live.hasAtomic=!(await sb.rpc('replace_order_lines',{p_order:'00000000-0000-0000-0000-000000000000',p_lines:[]})).error;
   Live.hasShip=orders.length?'ready' in orders[0]:!(await sb.from('orders').select('ready').limit(1)).error;
-  DB.orders=orders.map(o=>({id:o.id,line:o.line,date:o.order_date,customer:o.customer,so:o.sales_order_no||'',notes:o.notes||'',done:o.completed,doneOn:o.completed_on||null,priority:o.priority??null,
+  Live.hasName=orders.length?'order_name' in orders[0]:!(await sb.from('orders').select('order_name').limit(1)).error;
+  DB.orders=orders.map(o=>({id:o.id,line:o.line,date:o.order_date,customer:o.customer,name:o.order_name||'',so:o.sales_order_no||'',notes:o.notes||'',done:o.completed,doneOn:o.completed_on||null,priority:o.priority??null,
     po:o.po||'',ready:!!o.ready,readyOn:o.ready_on||null,carrier:o.carrier||'',shipDate:o.ship_date||null,freight:o.freight_cost!=null?+o.freight_cost:null,
     lines:(o.order_lines||[]).map(l=>({key:l.bin_id?'O:'+bn(l.bin_id):countKeyOf(Live.item(l.item_id),l.custom_size_ft,l.custom_name),qty:+l.qty,...(l.load_type?{load:l.load_type}:{}),...(+l.assigned_qty>0?{assigned:Math.min(+l.assigned_qty,+l.qty)}:{})}))}));
   Live.hasAssign=orders.some(o=>(o.order_lines||[]).length)?orders.some(o=>(o.order_lines||[]).some(l=>'assigned_qty' in l)):!(await sb.from('order_lines').select('assigned_qty').limit(1)).error;
@@ -3430,7 +3433,7 @@ const ROW={
     ...(Live.hasGrates&&r.pct?{grate_profile:r.grate||1,small_pct:r.pct.small,medium_pct:r.pct.medium,lost_pct:r.pct.lost}:{}),...(Live.hasApplied?{orders_applied:r.applied===true}:{})}),
   bag:r=>({id:r.id,production_date:r.date,from_bin_id:Live.binId(r.material),yards_used:+r.yards,pallets:+r.pallets,hours:+r.hours||0,notes:r.notes||null,...(Live.hasApplied?{orders_applied:r.applied===true}:{})}),
   orders:r=>({id:r.id,line:r.line,order_date:r.date,customer:r.customer,sales_order_no:r.so||null,notes:r.notes||null,completed:!!r.done,completed_on:r.done?(r.doneOn||iso(TODAY)):null,...(Live.hasPrio?{priority:r.done?null:(r.priority??null)}:{}),
-    ...(Live.hasShip?{po:r.po||null,ready:!!r.ready}:{})}),
+    ...(Live.hasShip?{po:r.po||null,ready:!!r.ready}:{}),...(Live.hasName?{order_name:r.line==='biochar'&&r.name?r.name:null}:{})}),
   purch:r=>{const raw=Object.entries(PURCH_RAW).find(([,n])=>n===r.material);
     return raw?{id:r.id,purchase_date:r.date,line:'biochar',item_id:itemOfKey(raw[0]).item_id,bin_id:null,amount:+r.amount,po:r.po||null,notes:r.notes||null}
               :{id:r.id,purchase_date:r.date,line:'orchid',item_id:null,bin_id:Live.binId(r.material),amount:+r.amount,po:r.po||null,notes:r.notes||null}},
