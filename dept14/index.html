@@ -329,6 +329,7 @@ table.eom-t{width:100%;border-collapse:collapse;table-layout:fixed}
 .ost{margin-bottom:16px}
 .ost-t td{vertical-align:middle}
 .ost-t td.ost-c{vertical-align:top}
+.ord-csock{display:flex;gap:6px;margin-top:6px;align-items:center}.ord-csock .in-sfx{flex:0 0 96px}.ord-csock input[type=text]{flex:1;min-width:0}
 .ost-t tr.first td{border-top:2px solid var(--line-strong)}
 .ost-bar{width:160px}
 .ost-bar .bar{display:block;height:8px;border-radius:99px;background:var(--sunken,#e9e9e4);overflow:hidden}
@@ -779,6 +780,15 @@ function combo(input,getList,onAdd){
 SETTINGS.catalog=Object.assign({blends:CORE_BLENDS.slice(),bagTypes:['Basic','Washed','Peat'],sockSizes:CORE_SOCKS.slice(),materials:['Pallets','Blank white totes'],hidden:{}},SETTINGS.catalog||{});
 const BLENDS=SETTINGS.catalog.blends,SOCK_SIZES=SETTINGS.catalog.sockSizes,BAG_TYPES=SETTINGS.catalog.bagTypes; // bags have their own list (a subset of the blends that get bagged)
 const CORE_BAGS=['Basic','Washed','Peat'];
+/* Socks come in blends too. SO1:<size> is a Basic sock, SO1:<size>:<blend> another standard blend (its own product),
+   SO1:custom:<size>[:<blend>] a custom length or a one-off blend. */
+const SOCK_BLENDS=['Zapt'];
+const sockParts=key=>{const p=String(key).split(':');return p[1]==='custom'?{custom:true,size:p[2],blend:p.slice(3).join(':')}:{custom:false,size:p[1],blend:p.slice(2).join(':')}};
+const lineKey=l=>l.item==='SO1:custom'?`SO1:custom:${l.size}${l.blend?':'+l.blend:''}`:l.item;
+const sockKeys=()=>[...SOCK_SIZES.map(s=>'SO1:'+s),...SOCK_BLENDS.flatMap(b=>SOCK_SIZES.map(s=>`SO1:${s}:${b}`))];
+const cleanBlend=v=>{const b=String(v||'').replace(/:/g,'-').replace(/\s+/g,' ').trim();return /^basic$/i.test(b)?'':b};
+/* products counted in pounds (zeolite): their own items, bought in and sold by the pound */
+const lbItems=()=>{let l=[];try{l=Live.items.filter(i=>i.kind==='other'&&i.unit==='lb'&&i.active).map(i=>i.name)}catch(e){}return l.length?l:['Zeolite']};
 const crewFor=(line,keep=[])=>[...new Set([...SETTINGS.crew.filter(c=>c.name&&c[line]).map(c=>c.name),...keep])];
 
 /* ---------- demo data generator (deterministic) ---------- */
@@ -832,22 +842,22 @@ let DB={bio:[],orc:[],oin:[],orders:[],purch:[],adj:[],counts:{}};
 const saveDB=()=>store.set('db',DB);
 
 /* ---------- item helpers ---------- */
-function itemLabel(code,size){
+function itemLabel(code,size,blend){
   const [k,...rest]=code.split(':'),v=rest.join(':');
   if(code==='CB2:tote')return 'Raw CB2 (toted)';
   if(k==='CB2')return 'Raw CB2';
   if(k==='CC1')return v+' (CC1)';
-  if(k==='SO1')return v==='custom'?`${size||'?'} ft sock (custom)`:`${v} ft sock`;
+  if(k==='SO1'){const sp=sockParts(code),b=sp.blend||blend||'';return sp.custom?`${sp.size||size||'?'} ft ${b?b+' ':''}sock (custom)`:`${sp.size} ft ${b?b+' ':''}sock`}
   if(k==='BAG')return `1.5cf ${v} bag`;
   if(k==='MAT')return v;
   return code;
 }
-const unitOf=code=>code.startsWith('CB2')||code.startsWith('CC1')?'yd':'ea';
+const unitOf=code=>code.startsWith('CB2')||code.startsWith('CC1')?'yd':code.startsWith('MAT:')&&lbItems().includes(code.slice(4))?'lb':'ea';
 const itemCode=code=>({CB2:'14-14-CB2',CC1:'14-14-CC1',SO1:'14-14-SO1',BAG:'07-86-15W'})[code.split(':')[0]]||'';
 /* biochar labor: sheet hours are per person, so labor = hours x people on the sheet (at least 1). Output doesn't change. */
 const labH=r=>(+r.hours||0)*Math.max(1,(r.crew||[]).length);
 const linesSum=(run,dir,pred)=>run.lines.filter(l=>l.dir===dir&&pred(l)).reduce((a,l)=>a+l.qty,0);
-const summary=(run,dir)=>run.lines.filter(l=>l.dir===dir).map(l=>`${fmtN(l.qty,1)} ${unitOf(l.item)==='yd'?'yd ':''}${itemLabel(l.item,l.size)}`).join(', ');
+const summary=(run,dir)=>run.lines.filter(l=>l.dir===dir).map(l=>`${fmtN(l.qty,1)} ${unitOf(l.item)==='yd'?'yd ':''}${itemLabel(l.item,l.size,l.blend)}`).join(', ');
 const active=rs=>rs.filter(r=>r.status==='active');
 
 /* ---------- periods ---------- */
@@ -866,7 +876,7 @@ const inRange=(rs,[a,b])=>rs.filter(r=>r.date>=a&&r.date<=b);
 /* ---------- inventory ledger ---------- */
 function onHand(){
   const mv=[];
-  active(DB.bio).forEach(r=>r.lines.forEach(l=>{const k=l.item==='SO1:custom'?`SO1:custom:${l.size}`:l.item;mv.push([k,r.date,l.dir==='out'?l.qty:-l.qty])}));
+  active(DB.bio).forEach(r=>r.lines.forEach(l=>{const k=lineKey(l);mv.push([k,r.date,l.dir==='out'?l.qty:-l.qty])}));
   DB.adj.forEach(a=>mv.push([a.item,a.date,a.qty]));
   (DB.purch||[]).forEach(p=>{const m=purchMat(p.material);if(m.line==='biochar')mv.push([m.key,p.date,+p.amount||0])});
   /* completed sales take product out on the day they were completed */
@@ -878,7 +888,7 @@ function onHand(){
 }
 
 /* ---------- metric catalog (cards) ---------- */
-const sockQty=(r,size)=>linesSum(r,'out',l=>l.item.startsWith('SO1')&&(size==null||l.item==='SO1:'+size));
+const sockQty=(r,size)=>linesSum(r,'out',l=>l.item.startsWith('SO1')&&(size==null||+l.item.split(':')[1]===+size));
 const METRICS={
   biochar:{
     runs:{label:'Runs submitted',unit:'',calc:rs=>rs.length},
@@ -1254,7 +1264,7 @@ function openRecord(id){
 
 /* ---------- biochar run editor: manager can change every field ---------- */
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):'';
-const itemKeys=()=>['CB2','MAT:Blank white totes','MAT:Stormwater logo totes',...BLENDS.map(b=>'CC1:'+b),...SOCK_SIZES.map(s=>'SO1:'+s),'SO1:custom',...BAG_TYPES.map(b=>'BAG:'+b)];
+const itemKeys=()=>['CB2','MAT:Blank white totes','MAT:Stormwater logo totes',...BLENDS.map(b=>'CC1:'+b),...sockKeys(),'SO1:custom',...BAG_TYPES.map(b=>'BAG:'+b)];
 const TEMPLATE={wash:[{dir:'in',item:'CB2',qty:''},{dir:'out',item:'CC1:Basic',qty:''}],
   sock:[{dir:'in',item:'CC1:Basic',qty:''},{dir:'out',item:'SO1:3',qty:''}],
   bag:[{dir:'in',item:'CC1:Basic',qty:''},{dir:'out',item:'BAG:Basic',qty:''}]};
@@ -1265,7 +1275,7 @@ function lineRow(l,i){
     <td><select data-f="dir"><option value="in" ${l.dir==='in'?'selected':''}>Used</option><option value="out" ${l.dir==='out'?'selected':''}>Made</option></select></td>
     <td><select data-f="item">${[...itemKeys().slice(0,2+BLENDS.length),'CC1:__custom',...itemKeys().slice(2+BLENDS.length),'BAG:__custom'].map(k=>`<option value="${esc(k)}" ${k===selVal?'selected':''}>${esc(k==='SO1:custom'?'Custom sock':k==='CC1:__custom'?'Custom blend…':k==='BAG:__custom'?'Custom bag…':itemLabel(k))}</option>`).join('')}</select></td>
     <td><input type="number" data-f="qty" min="0" step="0.5" value="${l.qty??''}" aria-label="Quantity"></td>
-    <td>${l.item==='SO1:custom'?`<input type="number" data-f="size" min="0" step="0.5" value="${l.size??''}" placeholder="ft" aria-label="Custom length in feet">`:cust?`<input type="text" data-f="cname" value="${esc(l.item.split(':').slice(1).join(':'))}" placeholder="Blend name" aria-label="Custom blend name">`:''}</td>
+    <td>${l.item==='SO1:custom'?`<input type="number" data-f="size" min="0" step="0.5" value="${l.size??''}" placeholder="ft" aria-label="Custom length in feet"><input type="text" data-f="blend" value="${esc(l.blend||'')}" placeholder="Blend (blank = Basic)" maxlength="40" aria-label="Custom sock blend">`:cust?`<input type="text" data-f="cname" value="${esc(l.item.split(':').slice(1).join(':'))}" placeholder="Blend name" aria-label="Custom blend name">`:''}</td>
     <td class="muted">${unitOf(l.item)}</td>
     <td><button type="button" class="btn icon ghost" data-rm="${i}" aria-label="Remove line">✕</button></td></tr>`;
 }
@@ -1320,7 +1330,7 @@ function openRunEditor(run){
   lb.addEventListener('input',e=>{const tr=e.target.closest('tr[data-i]');if(!tr)return;const l=lines[+tr.dataset.i],f=e.target.dataset.f;
     if(f==='cname'){l.item=l.item.split(':')[0]+':'+e.target.value;$('#formErr').textContent='';return}
     l[f]=(f==='qty'||f==='size')?(e.target.value===''?'':+e.target.value):e.target.value;
-    if(f==='item'){if(l.item.endsWith(':__custom'))l.item=l.item.split(':')[0]+':';if(l.item!=='SO1:custom')delete l.size;drawLines()}
+    if(f==='item'){if(l.item.endsWith(':__custom'))l.item=l.item.split(':')[0]+':';if(l.item!=='SO1:custom'){delete l.size;delete l.blend}drawLines()}
     $('#formErr').textContent=''});
   lb.addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(b){lines.splice(+b.dataset.rm,1);drawLines()}});
   $('#addLine').onclick=()=>{const last=lines[lines.length-1];lines.push({dir:'out',item:last?last.item:'CC1:Basic',qty:''});drawLines()};
@@ -1343,7 +1353,7 @@ function openRunEditor(run){
     if(v('status')==='void'&&!v('voidReason'))return err('Add a reason for voiding this run.');
     const out={...d,date:v('date'),job:v('job'),hours,crew,status:v('status'),voidReason:v('status')==='void'?v('voidReason'):'',
       boxes:+v('boxes')||0,pallets:+v('pallets')||0,orders:v('orders').split(',').map(s=>s.trim()).filter(Boolean),notes:v('notes'),
-      lines:clean.map(l=>{const o={dir:l.dir,item:l.item,qty:+l.qty};if(l.item==='SO1:custom')o.size=+l.size;return o})};
+      lines:clean.map(l=>{const o={dir:l.dir,item:l.item,qty:+l.qty};if(l.item==='SO1:custom'){o.size=+l.size;const b=cleanBlend(l.blend);if(b)o.blend=b}return o})};
     if(isNew){out.id=crypto.randomUUID();out.source='dashboard';DB.bio.push(out)}
     else{out.editedAt=new Date().toISOString();Object.assign(run,out)}
     UI.flash=out.id||run.id;saveDB();closeModal();render();UI.flash=null;toast(isNew?'Run added':'Changes saved');
@@ -1352,9 +1362,9 @@ function openRunEditor(run){
 
 /* ---------- inventory item history ---------- */
 function openItemHistory(r){
-  const key=r.item,custom=key.startsWith('SO1:custom'),base=custom?'SO1:custom':key,size=custom?+key.split(':')[2]:null;
+  const key=r.item,custom=key.startsWith('SO1:custom');
   const mv=[];
-  active(DB.bio).forEach(run=>run.lines.forEach(l=>{if(l.item===base&&(!custom||l.size===size))mv.push({date:run.date,what:`${cap(run.job)} run`,qty:l.dir==='out'?l.qty:-l.qty})}));
+  active(DB.bio).forEach(run=>run.lines.forEach(l=>{if(lineKey(l)===key)mv.push({date:run.date,what:`${cap(run.job)} run`,qty:l.dir==='out'?l.qty:-l.qty})}));
   DB.adj.forEach(a=>{if(a.item===key)mv.push({date:a.date,what:cap(a.reason)+(a.notes?' · '+esc(a.notes):''),qty:a.qty})});
   mv.sort((a,b)=>b.date.localeCompare(a.date));
   modal(`${r.name}`,`<div style="display:flex;gap:24px;align-items:baseline"><div><div class="muted" style="font-size:.8rem">On hand</div><div style="font:700 2rem/1 var(--f-display)">${fmtN(r.qty,1)} <small class="muted" style="font-size:.9rem">${r.unit}</small></div></div><div class="muted num">${r.code}</div></div>
@@ -1376,18 +1386,21 @@ const INV_SECTIONS=[
   {key:'washed',title:'Washed',code:'14-14-CC1',acc:'wash',unit:'yd',prefix:'CC1:',list:()=>BLENDS,core:CORE_BLENDS,add:'Blend name',addTitle:'Add a blend'},
   {key:'bags',title:'Bags',code:'07-86-15W',acc:'bag',unit:'ea',prefix:'BAG:',list:()=>BAG_TYPES,core:CORE_BAGS,add:'Bag type',addTitle:'Add a bag type'},
   {key:'socks',title:'Socks',code:'14-14-SO1',acc:'sock',unit:'ea',prefix:'SO1:',list:()=>SOCK_SIZES,core:CORE_SOCKS,add:'Size (ft)',addTitle:'Add a sock size',numeric:true},
+  {key:'media',title:'Filter media',code:'',acc:'raw',get fixed(){return lbItems().map(n=>['MAT:'+n,n,'lb'])}},
 ];
 const HIDDEN=()=>SETTINGS.catalog.hidden;
-function lastUse(k){let d='';active(DB.bio).forEach(r=>r.lines.forEach(l=>{const key=l.item==='SO1:custom'?`SO1:custom:${l.size}`:l.item;if(key===k&&r.date>d)d=r.date}));return d}
+function lastUse(k){let d='';active(DB.bio).forEach(r=>r.lines.forEach(l=>{const key=lineKey(l);if(key===k&&r.date>d)d=r.date}));return d}
 function secItems(sec,h){
   if(sec.fixed)return sec.fixed.map(([key,name,unit])=>({key,name,unit,deletable:false,custom:false}));
-  const std=sec.list().map(v=>({key:sec.prefix+v,name:sec.key==='socks'?`${v} ft`:String(v),unit:sec.unit,deletable:!sec.core.includes(v),custom:false,val:v}));
+  const std=sec.key==='socks'?[...sec.list().map(v=>({key:'SO1:'+v,name:`${v} ft Basic`,unit:sec.unit,deletable:!sec.core.includes(v),custom:false,val:v})),
+      ...SOCK_BLENDS.flatMap(b=>sec.list().map(v=>({key:`SO1:${v}:${b}`,name:`${v} ft ${b}`,unit:sec.unit,deletable:false,custom:false})))]
+    :sec.list().map(v=>({key:sec.prefix+v,name:String(v),unit:sec.unit,deletable:!sec.core.includes(v),custom:false,val:v}));
   const stdKeys=new Set(std.map(x=>x.key));
-  const isExtra=k=>sec.key==='socks'?k.startsWith('SO1:custom:'):k.startsWith(sec.prefix)&&!stdKeys.has(k);
+  const isExtra=k=>sec.key==='socks'?k.startsWith('SO1:')&&!stdKeys.has(k):k.startsWith(sec.prefix)&&!stdKeys.has(k);
   const extra=Object.keys(h).filter(k=>isExtra(k)&&(Math.abs(h[k])>1e-9||DB.counts[k]))
     .filter(k=>!HIDDEN()[k]||lastUse(k)>HIDDEN()[k])
     .sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))
-    .map(k=>({key:k,name:sec.key==='socks'?`${k.split(':')[2]} ft (custom)`:k.slice(sec.prefix.length),unit:sec.unit,deletable:true,custom:true}));
+    .map(k=>{const sp=sockParts(k);return {key:k,name:sec.key==='socks'?`${sp.size} ft${sp.blend?' '+sp.blend:''} (custom)`:k.slice(sec.prefix.length),unit:sec.unit,deletable:true,custom:true}});
   return [...std,...extra];
 }
 /* Custom totes from the wash sheet: the crew picked Custom and wrote the size in Notes. They stay out of
@@ -1426,7 +1439,7 @@ function openCustomTote(runId,i){
 /* Active biochar orders: one spreadsheet row per product line, top to bottom by type (color mark on the left), then date. */
 function bioActiveOrders(){
   const open=(DB.orders||[]).filter(o=>o.line==='biochar'&&!o.done);
-  const T=['washed','bags','socks','raw'];
+  const T=['washed','bags','socks','media','raw'];
   const rows=open.flatMap(o=>o.lines.map(l=>({o,l,t:secOfKey(l.key),p:saleProduct('biochar',l.key)})))
     .sort((a,b)=>T.indexOf(a.t)-T.indexOf(b.t)||a.o.date.localeCompare(b.o.date));
   return `<section class="ao"><div class="ao-h"><h3>Active orders</h3><span class="muted">${open.length}</span></div>
@@ -1482,7 +1495,7 @@ function renderInventory(){
         <span class="t-meta">${[asg[x.key]>0?`${fmtN(asg[x.key],1)} ${x.unit} assigned to orders`:'',x.custom?'Custom from sheets':''].filter(Boolean).join(' · ')||' '}</span></button>`}).join('')||'<span class="muted">Nothing here yet.</span>'}</div>
     </section>`};
   const by=k=>INV_SECTIONS.find(x=>x.key===k);
-  $('#gridWrap').innerHTML=customTotes()+bioActiveOrders()+`<div class="inv">${['raw','washed','bags','socks'].map(k=>one(by(k))).join('')}</div>`;
+  $('#gridWrap').innerHTML=customTotes()+bioActiveOrders()+`<div class="inv">${['raw','washed','bags','socks','media'].map(k=>one(by(k))).join('')}</div>`;
 }
 $('#gridWrap').addEventListener('click',e=>{
   if(!(UI.line==='biochar'&&UI.table.biochar==='inventory'))return;
@@ -1583,7 +1596,7 @@ function onHandOrc(){
 ORC_SECTIONS.forEach(s=>s.hand=onHandOrc);
 /* open (not completed) order quantities by inventory key, for either line */
 /* biochar sale line → its inventory section (for colors) */
-const secOfKey=k=>k.startsWith('CC1:')?'washed':k.startsWith('BAG:')?'bags':k.startsWith('SO1:')?'socks':'raw';
+const secOfKey=k=>k.startsWith('CC1:')?'washed':k.startsWith('BAG:')?'bags':k.startsWith('SO1:')?'socks':k.startsWith('MAT:')?'media':'raw';
 /* open orchid orders in priority order (ranked ones first, then by date) */
 const rankedOrchid=()=>(DB.orders||[]).filter(o=>o.line==='orchid'&&!o.done)
   .sort((a,b)=>(a.priority??1e9)-(b.priority??1e9)||a.date.localeCompare(b.date));
@@ -1711,6 +1724,7 @@ const IN_TYPES={buy:'Purchased material',pick:'Picker production',bag:'Bagging p
 function purchMats(){return [
   {name:'Raw biochar · bulk bin',line:'biochar',unit:'yd',key:'CB2'},
   {name:'Raw biochar · toted',line:'biochar',unit:'totes',key:'CB2:tote'},
+  ...lbItems().map(n=>({name:n,line:'biochar',unit:'lb',key:'MAT:'+n})),
   ...[...ORC_PURCHASED,...extraBins().filter(b=>b.kind==='green').map(b=>b.name)].map(n=>({name:n,line:'orchid',unit:'yd',key:'O:'+n})),
 ]}
 const purchMat=name=>purchMats().find(m=>m.name===name)||{name,line:'orchid',unit:'yd',key:'O:'+name};
@@ -1782,9 +1796,9 @@ function openInputForm(rec,type,line){
 function saleProducts(line){
   if(line==='orchid')return [...binMap().filter(c=>!c.divider).map(c=>({key:'O:'+c.name,name:c.name,unit:'yd'})),...bagMap().map(([k,,u])=>({key:'O:'+k,name:k,unit:u}))];
   const h=onHand();
-  return ['washed','socks','bags','raw'].flatMap(k=>{const sec=INV_SECTIONS.find(x=>x.key===k);
+  return ['washed','socks','bags','media','raw'].flatMap(k=>{const sec=INV_SECTIONS.find(x=>x.key===k);
     return secItems(sec,h).map(x=>({key:x.key,unit:x.unit==='ea'?(k==='socks'?'socks':'bags'):x.unit,
-      name:k==='washed'?`${x.name} (washed char)`:k==='bags'?`${x.name} bags`:k==='socks'?`${x.name} socks`:`Raw char · ${x.name.toLowerCase()}`}))});
+      name:k==='washed'?`${x.name} (washed char)`:k==='bags'?`${x.name} bags`:k==='socks'?`${x.name} socks`:k==='media'?x.name:`Raw char · ${x.name.toLowerCase()}`}))});
 }
 const saleProduct=(line,key)=>saleProducts(line).find(p=>p.key===key)||(line==='orchid'?{key,name:key.replace(/^O:/,''),unit:orcUnit(key.slice(2))}:bioProduct(key));
 /* a biochar product's name and unit from its key, even when it isn't on hand right now */
@@ -1792,8 +1806,8 @@ function bioProduct(key){const [k,...rest]=key.split(':'),v=rest.join(':');
   if(k==='CB2')return {key,name:v==='tote'?'Raw char · toted':'Raw char · bulk bin',unit:v==='tote'?'totes':'yd'};
   if(k==='CC1')return {key,name:`${v} (washed char)`,unit:'yd'};
   if(k==='BAG')return {key,name:`${v} bags`,unit:'bags'};
-  if(k==='SO1')return {key,name:v.startsWith('custom')?`${v.split(':')[1]||'?'} ft (custom) socks`:`${v} ft socks`,unit:'socks'};
-  return {key,name:k==='MAT'?v:key,unit:'ea'}}
+  if(k==='SO1'){const sp=sockParts(key);return {key,name:sp.custom?`${sp.size||'?'} ft${sp.blend?' '+sp.blend:''} (custom) socks`:`${sp.size} ft ${sp.blend||'Basic'} socks`,unit:'socks'}}
+  return {key,name:k==='MAT'?v:key,unit:k==='MAT'&&lbItems().includes(v)?'lb':'ea'}}
 /* ---- Stock assigned to open orders. Assigning sets stock aside for one order: it stays on hand (nothing
    leaves inventory until the order is completed) but no other order can be given it. ---- */
 const stockOf=line=>line==='orchid'?onHandOrc():onHand();
@@ -1873,7 +1887,8 @@ function openOrderForm(rec,line){
   /* free for this order = on hand, less what other open orders hold, less what earlier lines of this order take */
   const freeFor=i=>{const l=d.lines[i];if(!l||!l.key)return 0;const mine=d.lines.slice(0,i).filter(x=>x.key===l.key).reduce((a,x)=>a+(+x.assigned||0),0);return Math.max(0,r2((H[l.key]||0)-(A[l.key]||0)-mine))};
   const lineRow=(l,i)=>{const u=l.key?saleProduct(L,l.key).unit:'',fr=freeFor(i);return `<tr data-i="${i}">
-      <td><select data-f="key" aria-label="Product"><option value="">Pick a product</option>${prods.map(p=>`<option value="${esc(p.key)}" ${p.key===l.key?'selected':''}>${esc(p.name)}</option>`).join('')}${l.key&&!prods.some(p=>p.key===l.key)?`<option value="${esc(l.key)}" selected>${esc(saleProduct(L,l.key).name)}</option>`:''}</select></td>
+      <td><select data-f="key" aria-label="Product"><option value="">Pick a product</option>${prods.map(p=>`<option value="${esc(p.key)}" ${p.key===l.key?'selected':''}>${esc(p.name)}</option>`).join('')}${l.key&&l.key!=='SO1:__custom'&&!prods.some(p=>p.key===l.key)?`<option value="${esc(l.key)}" selected>${esc(saleProduct(L,l.key).name)}</option>`:''}${L==='biochar'?`<option value="SO1:__custom" ${l.key==='SO1:__custom'?'selected':''}>Custom sock (other length or blend)…</option>`:''}</select>
+        ${l.key==='SO1:__custom'?`<span class="ord-csock"><span class="in-sfx"><input type="number" data-f="csize" min="0" step="0.5" value="${l.csize??''}" placeholder="Length" aria-label="Sock length in feet" inputmode="decimal"><i>ft</i></span><input type="text" data-f="cblend" value="${esc(l.cblend||'')}" maxlength="40" placeholder="Blend, e.g. 50/50 (blank = Basic)" aria-label="Sock blend" autocomplete="off"></span>`:''}</td>
       <td><span class="in-sfx"><input type="number" data-f="qty" min="0" step="0.5" value="${l.qty??''}" aria-label="Quantity" inputmode="decimal"><i>${u}</i></span></td>
       ${L==='orchid'?`<td class="ord-load"><select data-f="load" aria-label="Load type"><option value="">—</option>${['BULK','BAGS','TOTES'].map(x=>`<option ${x===l.load?'selected':''}>${x}</option>`).join('')}</select></td>`:''}
       ${d.done?'':`<td class="ord-asg"><span class="in-sfx"><input type="number" data-f="assigned" min="0" step="0.5" value="${+l.assigned>0?l.assigned:''}" placeholder="0" aria-label="Assigned from stock" inputmode="decimal" ${l.key?'':'disabled'}><i>${u}</i></span>
@@ -1924,6 +1939,10 @@ function openOrderForm(rec,line){
     let newCust=null;{const n=String(d.customer).trim(),hit=custList(L).find(c=>c.toLowerCase()===n.toLowerCase());if(hit)d.customer=hit;else newCust=n}
     const lines=d.lines.filter(l=>l.key||+l.qty);
     if(!lines.length)return err('Add at least one product.');
+    /* a custom sock becomes the standard product when its length and blend match one */
+    for(const l of lines){if(l.key!=='SO1:__custom')continue;const z=+l.csize,b=cleanBlend(l.cblend);
+      if(!(z>0))return err('Enter the length for each custom sock.');
+      l.key=SOCK_SIZES.includes(z)&&!b?'SO1:'+z:SOCK_SIZES.includes(z)&&SOCK_BLENDS.includes(b)?`SO1:${z}:${b}`:`SO1:custom:${z}${b?':'+b:''}`;delete l.assigned}
     if(lines.some(l=>!l.key))return err('Pick a product for each line.');
     if(lines.some(l=>!(+l.qty>0)))return err('Enter a quantity for each line.');
     clampAsg();
@@ -1989,7 +2008,7 @@ function monthEndData(month){
   const rs=active(DB.bio).filter(r=>r.date.startsWith(month));
   return PRODUCT_GROUPS.map(g=>{
     const jr=rs.filter(r=>r.job===g.job);const hrs=jr.reduce((a,r)=>a+labH(r),0);const eq=hrs*SETTINGS.ratio[g.job];
-    const by={};jr.forEach(r=>r.lines.filter(l=>l.dir==='out'&&g.match(l)).forEach(l=>{const n=itemLabel(l.item,l.size);by[n]=(by[n]||0)+l.qty}));
+    const by={};jr.forEach(r=>r.lines.filter(l=>l.dir==='out'&&g.match(l)).forEach(l=>{const n=itemLabel(l.item,l.size,l.blend);by[n]=(by[n]||0)+l.qty}));
     const order=itemOrder();const pos=n=>{const i=order.indexOf(n);return i<0?999:i};
     const items=Object.entries(by).sort((a,b)=>pos(a[0])-pos(b[0])||a[0].localeCompare(b[0],undefined,{numeric:true}));
     return {...g,runs:jr.length,hours:hrs,equip:eq,labor:hrs-eq,items,total:items.reduce((a,x)=>a+x[1],0)};
@@ -2083,7 +2102,7 @@ async function copyTable(title,head,rows,btn){
 }
 /* Billing: every biochar sale entered in the month (by order date), per customer, per product and size. */
 function renderBilling(box,month){
-  const T=['washed','bags','socks','raw'],TN={washed:'Washed char',bags:'Bags',socks:'Socks',raw:'Raw char'};
+  const T=['washed','bags','socks','media','raw'],TN={washed:'Washed char',bags:'Bags',socks:'Socks',media:'Filter media',raw:'Raw char'};
   const os=(DB.orders||[]).filter(o=>o.line==='biochar'&&o.date.startsWith(month));
   const by={};os.forEach(o=>{const c=o.customer||'Stormwater Biochar';by[c]=by[c]||{};o.lines.forEach(l=>{by[c][l.key]=(by[c][l.key]||0)+(+l.qty||0)})});
   const custs=Object.keys(by).sort();
@@ -2108,12 +2127,12 @@ function renderBilling(box,month){
 const BD_UNIT={wash:'yd',sock:'socks',bag:'bags'};
 function bdLabel(l,dir,job){
   const [k,v]=l.item.split(':');
-  if(k==='SO1')return v==='custom'?`${fmtN(l.size,2)} ft (custom)`:`${v} ft`;
+  if(k==='SO1'){const sp=sockParts(l.item);return v==='custom'?`${fmtN(l.size,2)} ft${l.blend?' '+l.blend:''} (custom)`:`${v} ft${sp.blend?' '+sp.blend:''}`}
   if(k==='CB2')return v==='tote'?'Raw char · toted':'Raw char · bulk bin';
   if(k==='MAT')return v;
   return v;
 }
-function bdUnit(l){const [k,v]=l.item.split(':');if(k==='CB2')return v==='tote'?'totes':'yd';if(k==='MAT')return 'totes';if(k==='CC1')return 'yd';if(k==='SO1')return 'socks';if(k==='BAG')return 'bags';return ''}
+function bdUnit(l){const [k,v]=l.item.split(':');if(k==='CB2')return v==='tote'?'totes':'yd';if(k==='MAT')return lbItems().includes(v)?'lb':'totes';if(k==='CC1')return 'yd';if(k==='SO1')return 'socks';if(k==='BAG')return 'bags';return ''}
 function bdGroup(rs,dir,job){
   const m=new Map();
   rs.forEach(r=>r.lines.filter(l=>l.dir===dir&&+l.qty>0).forEach(l=>{const lab=bdLabel(l,dir,job),u=bdUnit(l),k=lab+'|'+u;const o=m.get(k)||{label:lab,unit:u,qty:0,runs:new Set()};o.qty+=+l.qty;o.runs.add(r.id);m.set(k,o)}));
@@ -2307,7 +2326,7 @@ const RB_SRC={
       {k:'job',l:'Job',type:'dim',get:r=>cap(r.job)},
       {k:'dir',l:'Used or made',type:'dim',get:r=>r.dir==='in'?'Used':'Made'},
       {k:'code',l:'Item code',type:'dim',get:r=>itemCode(r.item)||'Material'},
-      {k:'product',l:'Product',type:'dim',get:r=>itemLabel(r.item,r.size)},
+      {k:'product',l:'Product',type:'dim',get:r=>itemLabel(r.item,r.size,r.blend)},
       {k:'crew',l:'Crew',type:'dim',multi:true,get:r=>r.crew},
       {k:'qty',l:'Quantity',type:'num',unit:'',get:r=>r.qty},
     ]},
@@ -2552,7 +2571,7 @@ function rbWire(c,R){
 const TREND_BIO={
   washed:{label:'Washed char made',unit:'yd',job:'wash',split:'blend',val:(r,key)=>linesSum(r,'out',l=>l.item.startsWith('CC1')&&(!key||l.item.split(':')[1]===key))},
   raw:{label:'Raw char washed',unit:'yd',job:'wash',val:r=>linesSum(r,'in',l=>l.item==='CB2')},
-  socks:{label:'Socks made',unit:'',job:'sock',split:'size',val:(r,key)=>linesSum(r,'out',l=>l.item.startsWith('SO1')&&(!key||(key==='custom'?l.item==='SO1:custom':l.item==='SO1:'+key)))},
+  socks:{label:'Socks made',unit:'',job:'sock',split:'size',val:(r,key)=>linesSum(r,'out',l=>l.item.startsWith('SO1')&&(!key||(key==='custom'?l.item==='SO1:custom':l.item.split(':')[1]===String(key))))},
   bags:{label:'Bags made',unit:'',job:'bag',split:'blend',val:(r,key)=>linesSum(r,'out',l=>l.item.startsWith('BAG')&&(!key||l.item.split(':')[1]===key))},
   hours:{label:'Total labor hours',unit:'h',split:'job',val:(r,key)=>(!key||r.job===key)?labH(r):0},
   labor:{label:'Labor hours',unit:'h',split:'job',val:(r,key)=>(!key||r.job===key)?labH(r)*(1-SETTINGS.ratio[r.job]):0},
@@ -2660,7 +2679,7 @@ function seriesSlot(kind,k){const keys=splitKeys(kind);const i=keys.indexOf(k);r
 /* ---- Export: pick a dataset and date range, download CSV ---- */
 const EXPORTS_BIO={
   lines:{label:'Production lines (one row per product used or made)',head:['Date','Job','Crew','Hours','Used/Made','Item code','Product','Qty','Unit','Custom length (ft)','Status'],
-    rows:rs=>rs.flatMap(r=>r.lines.map(l=>[r.date,r.job,r.crew.join('; '),r.hours,l.dir==='in'?'Used':'Made',itemCode(l.item),itemLabel(l.item,l.size),l.qty,unitOf(l.item),l.size||'',r.status]))},
+    rows:rs=>rs.flatMap(r=>r.lines.map(l=>[r.date,r.job,r.crew.join('; '),r.hours,l.dir==='in'?'Used':'Made',itemCode(l.item),itemLabel(l.item,l.size,l.blend),l.qty,unitOf(l.item),l.size||'',r.status]))},
   runs:{label:'Production sheets (one row per submission)',head:['Date','Job','Crew','Hours','Used','Made','Boxes','Pallets','Orders','Notes','Status'],
     rows:rs=>rs.map(r=>[r.date,r.job,r.crew.join('; '),r.hours,summary(r,'in'),summary(r,'out'),r.boxes||'',r.pallets||'',r.orders.join('; '),r.notes,r.status])},
   months:{label:'Month-end totals (one row per month)',head:['Month','Wash labor h','Wash labor h w/ equip','14-14-CB2 in','Blank white totes in','14-14-CC1 out','Bag labor h','Bag labor h w/ equip','14-14-CC1 in (bags)','07-86-15W made','Sock labor h','Sock labor h w/ equip','14-14-SO1 made','Stormwater logo totes in'],
@@ -2975,7 +2994,7 @@ function openOrchidForm(rec){
 }
 
 function openAdjust(pre){
-  const keys=['CB2',...BLENDS.map(b=>'CC1:'+b),...SOCK_SIZES.map(s=>'SO1:'+s),...BAG_TYPES.map(b=>'BAG:'+b)];
+  const keys=['CB2',...BLENDS.map(b=>'CC1:'+b),...sockKeys(),...BAG_TYPES.map(b=>'BAG:'+b),...lbItems().map(n=>'MAT:'+n)];
   modal('Inventory adjustment',`<div class="fields">
     <label class="field"><span>Date</span><input type="date" name="date" value="${iso(TODAY)}"></label>
     <label class="field"><span>Product</span><select name="item">${keys.map(k=>`<option value="${k}" ${k===pre?'selected':''}>${itemLabel(k)}</option>`).join('')}</select></label>
@@ -3311,7 +3330,7 @@ const Live={items:[],bins:[],emp:[],base:null,sbase:null,running:false,again:fal
   empName:id=>(Live.emp.find(e=>e.id===id)||{}).name};
 const isUuid=s=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s||''));
 const newId=()=>crypto.randomUUID();
-const sizeOf=it=>+(String(it.name).match(/[\d.]+/)||[0])[0];
+const sizeOf=it=>it.size_ft!=null?+it.size_ft:+(String(it.name).match(/[\d.]+/)||[0])[0];
 
 /* ---- biochar item ↔ the dashboard's item keys (CB2, CB2:tote, CC1:Basic, BAG:Peat, SO1:3, SO1:custom, MAT:Blank white totes) ---- */
 function keyOfLine(it,custom_name){
@@ -3320,21 +3339,23 @@ function keyOfLine(it,custom_name){
   if(it.kind==='other')return 'MAT:'+it.name;
   if(it.kind==='blend')return 'CC1:'+(it.is_custom?custom_name:it.blend);
   if(it.kind==='bag')return 'BAG:'+(it.is_custom?custom_name:it.blend);
-  if(it.kind==='sock')return it.is_custom?'SO1:custom':'SO1:'+sizeOf(it);
+  if(it.kind==='sock')return it.is_custom?'SO1:custom':'SO1:'+sizeOf(it)+(it.blend&&it.blend!=='Basic'?':'+it.blend:'');
   return 'MAT:'+it.name;
 }
-function itemOfKey(key,size){
+function itemOfKey(key,size,blend){
   const [k,...rest]=key.split(':'),v=k==='SO1'?rest[0]:rest.join(':'),extra=k==='SO1'?rest[1]:undefined;const I=Live.items;
   const pick=(kind,blend)=>I.find(i=>i.kind===kind&&!i.is_custom&&i.blend===blend);
   const custom=kind=>I.find(i=>i.kind===kind&&i.is_custom);
   if(k==='CB2')return {item_id:(I.find(i=>i.kind==='raw'&&i.unit===(v==='tote'?'totes':'yd'))||{}).id};
   if(k==='MAT')return {item_id:(I.find(i=>i.kind==='other'&&i.name===v)||{}).id};
   if(k==='CC1'||k==='BAG'){const kind=k==='CC1'?'blend':'bag';const it=pick(kind,v);return it?{item_id:it.id}:{item_id:(custom(kind)||{}).id,custom_name:v}}
-  if(k==='SO1'){if(v==='custom')return {item_id:(custom('sock')||{}).id,custom_size_ft:+(extra||size)||null};
-    const it=I.find(i=>i.kind==='sock'&&!i.is_custom&&sizeOf(i)===+v);return it?{item_id:it.id}:{item_id:(custom('sock')||{}).id,custom_size_ft:+v}}
+  if(k==='SO1'){const sp=sockParts(key),b=sp.blend||blend||'';
+    if(sp.custom)return {item_id:(custom('sock')||{}).id,custom_size_ft:+(sp.size||size)||null,...(b?{custom_name:b}:{})};
+    const it=I.find(i=>i.kind==='sock'&&!i.is_custom&&sizeOf(i)===+v&&(b?i.blend===b:!i.blend||i.blend==='Basic'));
+    return it?{item_id:it.id}:{item_id:(custom('sock')||{}).id,custom_size_ft:+v,...(b?{custom_name:b}:{})}}
   return {item_id:null};
 }
-const countKeyOf=(it,size,name)=>{const k=keyOfLine(it,name);return k==='SO1:custom'?`SO1:custom:${+size}`:k};
+const countKeyOf=(it,size,name)=>{const k=keyOfLine(it,name);return k==='SO1:custom'?`SO1:custom:${+size}${name?':'+name:''}`:k};
 const PURCH_RAW={'CB2':'Raw biochar · bulk bin','CB2:tote':'Raw biochar · toted'};
 
 async function fetchAll(table,select='*',filter){
@@ -3355,7 +3376,7 @@ Live.load=async function(){
   const bn=id=>(Live.bin(id)||{}).name||'';
   Live.hasTotes=runs.length?'pending_totes' in runs[0]:!(await sb.from('production_runs').select('pending_totes').limit(1)).error;
   DB.bio=runs.map(r=>({id:r.id,date:r.production_date,job:r.job_type,hours:+r.hours,crew:(r.run_workers||[]).map(w=>Live.empName(w.employee_id)).filter(Boolean),
-    lines:(r.run_lines||[]).map(l=>{const it=Live.item(l.item_id);const o={dir:l.direction,item:keyOfLine(it,l.custom_name),qty:+l.qty};if(l.custom_size_ft!=null)o.size=+l.custom_size_ft;if(l.tote_count!=null){o.totes=+l.tote_count;o.toteSize=+l.tote_size_yd}if(l.order_id)o.order=l.order_id;return o}),
+    lines:(r.run_lines||[]).map(l=>{const it=Live.item(l.item_id);const o={dir:l.direction,item:keyOfLine(it,l.custom_name),qty:+l.qty};if(l.custom_size_ft!=null)o.size=+l.custom_size_ft;if(o.item==='SO1:custom'&&l.custom_name)o.blend=l.custom_name;if(l.tote_count!=null){o.totes=+l.tote_count;o.toteSize=+l.tote_size_yd}if(l.order_id)o.order=l.order_id;return o}),
     pendingTotes:(r.pending_totes||[]).map(p=>({key:keyOfLine(Live.item(p.item_id),p.custom_name),count:+p.count})),
     boxes:r.boxes??0,pallets:r.pallets??0,orders:r.order_refs||[],notes:r.notes||'',status:r.status,voidReason:r.void_reason||'',source:r.source,applied:r.orders_applied!==false}));
   Live.hasLineOrder=runs.some(r=>(r.run_lines||[]).length)?runs.some(r=>(r.run_lines||[]).some(l=>'order_id' in l)):!(await sb.from('run_lines').select('order_id').limit(1)).error;
@@ -3376,7 +3397,7 @@ Live.load=async function(){
     po:o.po||'',ready:!!o.ready,readyOn:o.ready_on||null,carrier:o.carrier||'',shipDate:o.ship_date||null,freight:o.freight_cost!=null?+o.freight_cost:null,
     lines:(o.order_lines||[]).map(l=>({key:l.bin_id?'O:'+bn(l.bin_id):countKeyOf(Live.item(l.item_id),l.custom_size_ft,l.custom_name),qty:+l.qty,...(l.load_type?{load:l.load_type}:{}),...(+l.assigned_qty>0?{assigned:Math.min(+l.assigned_qty,+l.qty)}:{})}))}));
   Live.hasAssign=orders.some(o=>(o.order_lines||[]).length)?orders.some(o=>(o.order_lines||[]).some(l=>'assigned_qty' in l)):!(await sb.from('order_lines').select('assigned_qty').limit(1)).error;
-  DB.purch=purch.map(p=>({id:p.id,date:p.purchase_date,material:p.bin_id?bn(p.bin_id):PURCH_RAW[keyOfLine(Live.item(p.item_id))]||'',amount:+p.amount,po:p.po||'',notes:p.notes||''}));
+  DB.purch=purch.map(p=>({id:p.id,date:p.purchase_date,material:p.bin_id?bn(p.bin_id):PURCH_RAW[keyOfLine(Live.item(p.item_id))]||((Live.item(p.item_id)||{}).unit==='lb'?Live.item(p.item_id).name:''),amount:+p.amount,po:p.po||'',notes:p.notes||''}));
   try{DB.cal=(await fetchAll('calendar_days')).map(c=>({id:c.id,kind:c.kind,day:c.day,note:c.note||'',off:!!c.off}));Live.hasCal=true}catch(e){DB.cal=[];Live.hasCal=false}
   DB.adj=adj.map(a=>({id:a.id,date:a.adj_date,item:a.bin_id?'O:'+bn(a.bin_id):countKeyOf(Live.item(a.item_id),a.custom_size_ft,a.custom_name),qty:+a.qty_delta,reason:a.reason,notes:a.notes||''}));
   DB.counts={};
@@ -3397,7 +3418,8 @@ Live.load=async function(){
   BLENDS.splice(0,BLENDS.length,...blends);
   const bags=items.filter(i=>i.kind==='bag'&&!i.is_custom&&i.active).sort((a,b)=>a.sort-b.sort).map(i=>i.blend);
   BAG_TYPES.splice(0,BAG_TYPES.length,...bags);
-  const socks=items.filter(i=>i.kind==='sock'&&!i.is_custom&&i.active).map(sizeOf).sort((a,b)=>a-b);
+  const socks=[...new Set(items.filter(i=>i.kind==='sock'&&!i.is_custom&&i.active&&(!i.blend||i.blend==='Basic')).map(sizeOf))].sort((a,b)=>a-b);
+  SOCK_BLENDS.splice(0,SOCK_BLENDS.length,...new Set(items.filter(i=>i.kind==='sock'&&!i.is_custom&&i.active&&i.blend&&i.blend!=='Basic').map(i=>i.blend)));
   SOCK_SIZES.splice(0,SOCK_SIZES.length,...socks);
   SETTINGS.orc.extraBins=bins.filter(b=>!b.is_core&&b.active&&['green','dried','bagged','totes'].includes(b.kind)).map(b=>({name:b.name,kind:b.kind,note:b.note||''}));
   SETTINGS.orc.binNotes=Object.fromEntries(bins.map(b=>[b.name,b.note||'']));
@@ -3434,7 +3456,7 @@ const ROW={
   bag:r=>({id:r.id,production_date:r.date,from_bin_id:Live.binId(r.material),yards_used:+r.yards,pallets:+r.pallets,hours:+r.hours||0,notes:r.notes||null,...(Live.hasApplied?{orders_applied:r.applied===true}:{})}),
   orders:r=>({id:r.id,line:r.line,order_date:r.date,customer:r.customer,sales_order_no:r.so||null,notes:r.notes||null,completed:!!r.done,completed_on:r.done?(r.doneOn||iso(TODAY)):null,...(Live.hasPrio?{priority:r.done?null:(r.priority??null)}:{}),
     ...(Live.hasShip?{po:r.po||null,ready:!!r.ready}:{}),...(Live.hasName?{order_name:r.line==='biochar'&&r.name?r.name:null}:{})}),
-  purch:r=>{const raw=Object.entries(PURCH_RAW).find(([,n])=>n===r.material);
+  purch:r=>{const raw=Object.entries(PURCH_RAW).find(([,n])=>n===r.material)||(lbItems().includes(r.material)?['MAT:'+r.material]:null);
     return raw?{id:r.id,purchase_date:r.date,line:'biochar',item_id:itemOfKey(raw[0]).item_id,bin_id:null,amount:+r.amount,po:r.po||null,notes:r.notes||null}
               :{id:r.id,purchase_date:r.date,line:'orchid',item_id:null,bin_id:Live.binId(r.material),amount:+r.amount,po:r.po||null,notes:r.notes||null}},
   adj:r=>r.item.startsWith('O:')?{id:r.id,bin_id:Live.binId(r.item.slice(2)),item_id:null,qty_delta:+r.qty,reason:r.reason,adj_date:r.date,notes:r.notes||null}
@@ -3469,7 +3491,7 @@ Live.sync=async function(){
           const changed=f=>!old||JSON.stringify(old[f]||[])!==JSON.stringify(r[f]||[]);
           if(c==='bio'&&(changed('crew')||changed('lines'))){
             const ws=(r.crew||[]).map(n=>Live.empId(n)).filter(Boolean);
-            const ls=(r.lines||[]).filter(l=>+l.qty>0).map(l=>({direction:l.dir,qty:+l.qty,...itemOfKey(l.item,l.size),...(Live.hasTotes&&l.totes?{tote_count:+l.totes,tote_size_yd:+l.toteSize}:{}),...(Live.hasLineOrder&&l.order?{order_id:l.order}:{})}));
+            const ls=(r.lines||[]).filter(l=>+l.qty>0).map(l=>({direction:l.dir,qty:+l.qty,...itemOfKey(l.item,l.size,l.blend),...(Live.hasTotes&&l.totes?{tote_count:+l.totes,tote_size_yd:+l.toteSize}:{}),...(Live.hasLineOrder&&l.order?{order_id:l.order}:{})}));
             if(Live.hasAtomic)await must(sb.rpc('replace_run_children',{p_run:id,p_workers:ws,p_lines:ls}));
             else{await must(sb.from('run_workers').delete().eq('run_id',id));if(ws.length)await must(sb.from('run_workers').insert(ws.map(e=>({run_id:id,employee_id:e}))));
               await must(sb.from('run_lines').delete().eq('run_id',id));if(ls.length)await must(sb.from('run_lines').insert(ls.map(l=>({run_id:id,...l}))))}
@@ -3543,9 +3565,9 @@ Live.syncSettings=async function(){
   for(const b of (old.bags||[]).filter(b=>!(cur.bags||[]).includes(b)))
     await must(sb.from('items').update({active:false}).eq('kind','bag').eq('blend',b).eq('is_custom',false));
   for(const z of cur.socks.filter(z=>!old.socks.includes(z)))
-    await must(sb.from('items').upsert({line:'biochar',code:'14-14-SO1',kind:'sock',name:`Sock · ${z} ft`,size_ft:z,unit:'ea',sort:maxSort+3,active:true},{onConflict:'code,name'}));
+    for(const b of ['',...SOCK_BLENDS])await must(sb.from('items').upsert({line:'biochar',code:'14-14-SO1',kind:'sock',name:`Sock · ${z} ft${b?' · '+b:''}`,blend:b||null,size_ft:z,unit:'ea',sort:maxSort+3,active:true},{onConflict:'code,name'}));
   for(const z of old.socks.filter(z=>!cur.socks.includes(z)))
-    await must(sb.from('items').update({active:false}).eq('kind','sock').eq('name',`Sock · ${z} ft`));
+    await must(sb.from('items').update({active:false}).eq('kind','sock').eq('is_custom',false).eq('size_ft',z));
   if(JSON.stringify(old.blends)!==JSON.stringify(cur.blends)||JSON.stringify(old.bags)!==JSON.stringify(cur.bags)||JSON.stringify(old.socks)!==JSON.stringify(cur.socks))Live.items=await fetchAll('items');
   /* bins the manager added */
   const oldB=new Set(old.bins.map(b=>b.name)),curB=new Set(cur.bins.map(b=>b.name));

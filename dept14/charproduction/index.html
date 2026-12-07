@@ -88,9 +88,11 @@ textarea{min-height:80px;resize:vertical}
 @media (max-width:400px){.step button{width:44px}.step input{width:56px}}
 .custom{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:10px;border:1px dashed var(--line-strong);border-radius:8px}
 .custom .pair{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.custom .csel{grid-column:1/-1;grid-row:2;width:100%}
 .link{background:none;border:0;color:var(--accent);font-weight:600;padding:8px 0;cursor:pointer;justify-self:start}
 .charrow{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .charhead{display:flex;gap:8px;align-items:center}
+.sockgrp{font-weight:700;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.sockgrp:first-child{margin-top:0;padding-top:0;border-top:0}
 .charrow>input[type=text],.charhead input[type=text]{flex:1}
 select{width:100%;background:var(--surface);border:1.5px solid var(--line-strong);border-radius:8px;padding:12px;min-height:50px;font-weight:600}
 .rm{background:none;border:0;color:var(--muted);font-size:1.3rem;width:40px;height:40px;cursor:pointer}
@@ -155,9 +157,17 @@ async function loadSheet(){
   SHEET.orders=Array.isArray(data.orders)?data.orders:[];     // open orders the sheet can be counted against
   if(Array.isArray(data.tote_sizes)&&data.tote_sizes.length)SHEET.toteSizes=data.tote_sizes.filter(t=>+t.yd>0);
   SHEET.blends=CAT.items.filter(i=>i.kind==='blend'&&!i.is_custom).map(i=>i.blend);
-  SHEET.sockSizes=CAT.items.filter(i=>i.kind==='sock'&&!i.is_custom).map(i=>+(i.name.match(/[\d.]+/)||[0])[0]).filter(Boolean);
+  SHEET.sockSizes=[...new Set(CAT.items.filter(i=>i.kind==='sock'&&!i.is_custom&&(!i.blend||i.blend==='Basic')).map(sockSize).filter(Boolean))].sort((a,b)=>a-b);
 }
 /* catalog lookups → item ids */
+const sockSize=i=>+(i.name.match(/[\d.]+/)||[0])[0];
+/* socks take the blend of the char they were filled with. Basic, and blends with their own sock products (Zapt),
+   are standard products; any other char makes a custom-blend sock named after it. */
+function sockLine(blend,len,qty,customLen){
+  const b=blend&&!/^basic$/i.test(blend)?blend:'';
+  const std=!customLen&&CAT.items.find(i=>i.kind==='sock'&&!i.is_custom&&sockSize(i)===+len&&(b?i.blend===b:!i.blend||i.blend==='Basic'));
+  return std?{direction:'out',item_id:std.id,qty}:{direction:'out',item_id:customOf('sock')?.id,qty,custom_size_ft:+len,...(b?{custom_name:b}:{})};
+}
 const itemOf=(kind,blend)=>CAT.items.find(i=>i.kind===kind&&!i.is_custom&&i.blend===blend);
 const customOf=kind=>CAT.items.find(i=>i.kind===kind&&i.is_custom);
 function charLine(direction,kind,blendOrName,qty,isCustom){
@@ -174,7 +184,7 @@ const OUT_KIND={wash:'blend',sock:'sock',bag:'bag'};
 const itemById=id=>CAT.items.find(i=>i.id===id);
 const sameProd=(a,b)=>a.item_id===b.item_id&&(a.custom_name||'')===(b.custom_name||'')&&(+a.custom_size_ft||0)===(+b.custom_size_ft||0);
 function orderLineName(l){const it=itemById(l.item_id);if(!it)return 'Product';
-  if(it.kind==='sock')return `${l.custom_size_ft?+l.custom_size_ft:(it.name.match(/[\d.]+/)||[''])[0]} ft socks`;
+  if(it.kind==='sock')return `${l.custom_size_ft?+l.custom_size_ft:(it.name.match(/[\d.]+/)||[''])[0]} ft ${l.custom_name||it.blend||'Basic'} socks`;
   if(it.kind==='bag')return `${l.custom_name||it.blend||'Custom'} bags`;
   if(it.kind==='blend')return `${l.custom_name||it.blend||'Custom'} (washed)`;
   return it.name}
@@ -247,9 +257,11 @@ function render(){
     ${F.inputs.length<8?'<button type="button" class="link" id="addInput">+ Add another char type</button>':''}`);
   }
 
-  if(j==='sock'){h+=q('socks','Socks made',`<div class="rows">${SHEET.sockSizes.map(s=>`<div class="row"><span class="name">${esc(s)} ft</span><div style="display:flex;align-items:center;gap:8px">${stepper('socks.'+s,F.socks[s],1,'',s+' foot socks')}</div></div>`).join('')}
-      ${F.custom.map((c,i)=>`<div class="custom"><div class="pair"><span class="name">Custom</span>${stepper('custom.'+i+'.len',c.len,.5,'ft','custom length in feet')}<span>×</span>${stepper('custom.'+i+'.qty',c.qty,1,'','custom sock count')}</div><button type="button" class="rm" data-rmcustom="${i}" aria-label="Remove custom size">✕</button></div>`).join('')}</div>
-      <button type="button" class="link" id="addCustom">+ Add a custom size</button>`)}
+  if(j==='sock'){const multi=F.inputs.length>1,nm=i=>{const x=F.inputs[i];return x&&x.blend?(charName(x)||'Custom'):'Char '+(i+1)};
+    h+=q('socks','Socks made',`<div class="rows">${F.inputs.map((x,i)=>`${multi?`<div class="sockgrp">${esc(nm(i))} socks</div>`:''}${SHEET.sockSizes.map(s=>`<div class="row"><span class="name">${esc(s)} ft</span><div style="display:flex;align-items:center;gap:8px">${stepper('socks.'+i+'~'+s,F.socks[i+'~'+s],1,'',s+' foot socks')}</div></div>`).join('')}`).join('')}
+      ${F.custom.map((c,i)=>`<div class="custom"><div class="pair"><span class="name">Custom</span>${stepper('custom.'+i+'.len',c.len,.5,'ft','custom length in feet')}<span>×</span>${stepper('custom.'+i+'.qty',c.qty,1,'','custom sock count')}</div>${multi?`<select class="tsel csel" data-k="custom.${i}.inp" aria-label="Char in these socks">${F.inputs.map((x,k)=>`<option value="${k}" ${(+c.inp||0)===k?'selected':''}>${esc(nm(k))}</option>`).join('')}</select>`:''}<button type="button" class="rm" data-rmcustom="${i}" aria-label="Remove custom size">✕</button></div>`).join('')}</div>
+      <button type="button" class="link" id="addCustom">+ Add a custom size</button>`,
+      multi?'Enter the socks made from each char type.':'Socks count as the char type picked above.')}
 
   if(j){
     const open=ordersFor(j);
@@ -316,8 +328,11 @@ $('#app').addEventListener('click',e=>{
   if(b.id==='addWashCustom'){F.washCustom.push({name:'',totes:'',size:defSize(null)});render();const ins=document.querySelectorAll('[data-k$=".name"]');ins[ins.length-1]?.focus();return}
   if(b.dataset.rmwash!=null){F.washCustom.splice(+b.dataset.rmwash,1);render();return}
   if(b.id==='addInput'){F.inputs.push({blend:'',yd:'',bags:''});render();return}
-  if(b.dataset.rminput!=null){F.inputs.splice(+b.dataset.rminput,1);render();return}
-  if(b.id==='addCustom'){F.custom.push({len:'',qty:''});render();return}
+  if(b.dataset.rminput!=null){const at=+b.dataset.rminput;F.inputs.splice(at,1);
+    /* socks are kept per char row: drop the removed row's and move the later rows up */
+    const sk={};Object.entries(F.socks).forEach(([k,v])=>{const [i,z]=k.split('~');if(+i===at)return;sk[(+i>at?+i-1:+i)+'~'+z]=v});F.socks=sk;
+    F.custom.forEach(c=>{const i=+c.inp||0;c.inp=i===at?0:i>at?i-1:i});render();return}
+  if(b.id==='addCustom'){F.custom.push({len:'',qty:'',inp:0});render();return}
   if(b.dataset.rmcustom!=null){F.custom.splice(+b.dataset.rmcustom,1);render();return}
   if(b.id==='submit'){submit();return}
   if(b.id==='again'){F=fresh();F.crew=store.get('sheet.lastCrew',[]).filter(c=>SHEET.crew.includes(c));BASE=snap();errors={};render();scrollTo(0,0);
@@ -340,7 +355,7 @@ function validate(){
     else if(F.inputs.some(x=>x.blend==='__custom'&&!charName(x)))e.inputs='Type what\'s in the custom char.';
     else if(F.inputs.some(x=>!(n(x.yd)>0)))e.inputs='Enter the yards used for each char type.';
     else if(F.job==='bag'&&F.inputs.some(x=>!(n(x.bags)>0)))e.inputs='Enter how many bags you made from each char type.'}
-  if(F.job==='sock'){const any=SHEET.sockSizes.some(s=>n(F.socks[s])>0)||F.custom.some(c=>n(c.qty)>0);
+  if(F.job==='sock'){const any=F.inputs.some((x,i)=>SHEET.sockSizes.some(s=>n(F.socks[i+'~'+s])>0))||F.custom.some(c=>n(c.qty)>0);
     if(!any)e.socks='Enter how many socks you made.';
     else if(F.custom.some(c=>n(c.qty)>0&&!(n(c.len)>0)))e.socks='Enter the length for each custom size.'}
   if(F.orderIds.length&&F.job){const sp=orderSplit(payload(true).lines);
@@ -377,8 +392,8 @@ function payload(noOrders){
     SHEET.blends.forEach(b=>n(F.washOut[b])&&tote(b,n(F.washOut[b]),sizeOf(b),false));
     F.washCustom.forEach(c=>n(c.totes)&&tote(cleanName(c.name),n(c.totes),c.size||defSize(null),true))}
   else{F.inputs.forEach(x=>lines.push(charLine('in','blend',charName(x),n(x.yd),x.blend==='__custom')));
-    if(F.job==='sock'){SHEET.sockSizes.forEach(s=>{if(!n(F.socks[s]))return;const it=CAT.items.find(i=>i.kind==='sock'&&!i.is_custom&&+(i.name.match(/[\d.]+/)||[0])[0]===s);lines.push({direction:'out',item_id:it?.id,qty:n(F.socks[s])})});
-      F.custom.forEach(c=>n(c.qty)&&lines.push({direction:'out',item_id:customOf('sock')?.id,qty:n(c.qty),custom_size_ft:n(c.len)}))}
+    if(F.job==='sock'){F.inputs.forEach((x,i)=>SHEET.sockSizes.forEach(s=>{const made=n(F.socks[i+'~'+s]);if(made)lines.push(sockLine(charName(x),s,made,false))}));
+      F.custom.forEach(c=>n(c.qty)&&lines.push(sockLine(charName(F.inputs[+c.inp||0]||F.inputs[0]),n(c.len),n(c.qty),true)))}
     if(F.job==='bag')F.inputs.forEach(x=>lines.push(charLine('out','bag',charName(x),n(x.bags),x.blend==='__custom')))}
   /* made for an order: mark each line the order calls for; the rest goes into inventory */
   const picked=noOrders?[]:F.orderIds.map(id=>ordersFor(F.job).find(o=>o.id===id)).filter(Boolean);
