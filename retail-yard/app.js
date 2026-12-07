@@ -111,7 +111,7 @@ const WRITE_SCHEMAS={
     conditions:V.oneOf(['dry','wet'],{null:true}), product_id:V.id({req:true}), bin_id:V.id({req:true}),
     volume_yd:V.num(0.01,2000,{req:true,label:'Volume'}), haul_on:V.date(366,366,{req:true,label:'Date'}),
     status:V.oneOf(['scheduled','delivered'],{req:true}) },
-  'hauls.update':{ status:V.oneOf(['scheduled','en_route','delivered','cancelled']) },
+  'hauls.update':{ status:V.oneOf(['scheduled','en_route','delivered','cancelled']), bin_id:V.id({label:'Bin'}) },
   'debris_events.insert':{
     kind:V.oneOf(['intake','grind','removal'],{req:true}), bin_id:V.id({req:true,label:'Pile'}),
     qty_yd:V.num(0.01,2000,{req:true,label:'Volume'}), to_bin_id:V.id({null:true,label:'Ground pile'}),
@@ -1336,10 +1336,17 @@ const LOG_DAYS=30;
 const REQ_CHIP={requested:['Waiting on Kevin','c-warn'],scheduled:['Scheduled','c-info'],in_progress:['Partly delivered','c-info']};
 // One truck on an order: when, how much, which truck. Kevin confirms the delivery in Bulk Dispatch
 // (that adds it to the bin); the yard only sees the result here.
+// Bins a product is kept in on the retail side. More than one means a load can go to either.
+const productBins=pid=>Object.values(D.bin||{}).filter(b=>b&&b.product_id===pid&&b.active!==false&&b.site!=='debris').sort((a,b)=>String(a.code).localeCompare(String(b.code)));
+function schedBin(h){
+  const bins=productBins(h.product_id); if(bins.length<2) return '';
+  if(h.status==='delivered'||!can.request()) return ` · <span class="muted">Bin ${esc(binLabel(h.bin_id))}</span>`;
+  return ` · <label class="muted" style="display:inline-flex;gap:4px;align-items:center">Bin <select data-act-change="haulBin" data-id="${h.id}" aria-label="Bin for this load" style="padding:2px 6px">${bins.map(b=>`<option value="${esc(b.id)}" ${b.id===h.bin_id?'selected':''}>${esc(b.code)}</option>`).join('')}</select></label>`;
+}
 function schedLine(h){
   const done=h.status==='delivered', late=!done&&dayDiff(h.haul_on)<0;
   const act=late?'<span class="chip c-warn">Not confirmed by Kevin yet</span>':'';
-  return `<div class="sched ${done?'done':''}"><span><b>${esc(fmtDate(h.haul_on))}</b> · <span class="num">${fmtYd(h.volume_yd)}</span> <span class="muted">(${fmtUnits(h.volume_yd)})</span> · Truck ${esc(h.truck_no)}${h.loads>1?' × '+h.loads+' loads':''}</span>
+  return `<div class="sched ${done?'done':''}"><span><b>${esc(fmtDate(h.haul_on))}</b> · <span class="num">${fmtYd(h.volume_yd)}</span> <span class="muted">(${fmtUnits(h.volume_yd)})</span> · Truck ${esc(h.truck_no)}${h.loads>1?' × '+h.loads+' loads':''}${schedBin(h)}</span>
     ${done?'<span class="chip c-ok">Delivered</span>':h.status==='en_route'?'<span class="chip c-info">En route</span>':''}${act}</div>`;
 }
 function prioRow(r,i,n){
@@ -1347,15 +1354,17 @@ function prioRow(r,i,n){
   const del=hs.filter(h=>h.status==='delivered').reduce((t,h)=>t+Number(h.volume_yd),0), sched=hs.reduce((t,h)=>t+Number(h.volume_yd),0);
   // "Fill the bin" is measured against the bin's own level, so it stays open across as many trips as it takes.
   const fill=r.goal==='fill', fb=D.bin[r.bin_id];
-  const fillTarget=fill&&fb&&Number(fb.capacity_yd)>0?r1(Number(fb.capacity_yd)*FILL_PCT):0;
-  const fillNow=r1(Math.max(0,Number(S.onHand[r.bin_id]||0))), fillLeft=fillTarget?r1(Math.max(0,fillTarget-fillNow-(sched-del))):0;
-  const what=fill?(fillTarget?`Fill the bin to ${Math.round(FILL_PCT*100)}% · ${fmtN(fillNow)} of ${fmtN(fillTarget)} yd³ in${fillLeft>0?`, ${fmtN(fillLeft)} yd³ to go`:''}`:'Fill the bin')
+  const pbins=productBins(r.product_id), many=pbins.length>1, fbs=many?pbins:(fb?[fb]:[]);
+  const fillCap=fbs.reduce((t,b)=>t+Number(b.capacity_yd||0),0);
+  const fillTarget=fill&&fillCap>0?r1(fillCap*FILL_PCT):0;
+  const fillNow=r1(fbs.reduce((t,b)=>t+Math.max(0,Number(S.onHand[b.id]||0)),0)), fillLeft=fillTarget?r1(Math.max(0,fillTarget-fillNow-(sched-del))):0;
+  const what=fill?(fillTarget?`Fill the ${many?'bins':'bin'} to ${Math.round(FILL_PCT*100)}% · ${fmtN(fillNow)} of ${fmtN(fillTarget)} yd³ in${fillLeft>0?`, ${fmtN(fillLeft)} yd³ to go`:''}`:'Fill the bin')
     :r.qty_yd?`${fmtYd(r.qty_yd)} (${fmtUnits(r.qty_yd)})`:'One load';
   const [lbl,cls]=REQ_CHIP[r.status]||[r.status,'c-mute'];
   const edit=can.request();
   return `<tr>
     <td data-l="Priority"><span class="prio-n big">#${i+1}</span></td>
-    <td data-l="Product"><div class="pt"><b>${esc(prodName(r.product_id))}</b> <span class="muted">· Bin ${esc(binLabel(r.bin_id))}</span></div>
+    <td data-l="Product"><div class="pt"><b>${esc(prodName(r.product_id))}</b> <span class="muted">· ${many?'Bins '+esc(pbins.map(b=>b.code).join(' or '))+' — picked per load':'Bin '+esc(binLabel(r.bin_id))}</span></div>
       <div class="pm">${esc(what)}${r.notes?' · '+esc(r.notes):''}</div>
       <div class="pm">Ordered ${esc(whenDate(String(r.created_at).slice(0,10)))}${r.created_by_name?' by '+esc(r.created_by_name):''}</div></td>
     <td data-l="Scheduled">${hs.length?hs.map(schedLine).join(''):'<span class="muted">Not scheduled yet</span>'}</td>
@@ -1842,6 +1851,8 @@ function showSetupForm(k){
 }
 function truckOf(fd){ const v=fd.get('truck_sel'); return v==='other'?String(fd.get('truck_other')||'').trim():String(v||'').trim(); }
 const CHANGE={
+  // a product kept in two bins: move a booked load to the other one
+  haulBin(el){ const v=el.value, id=el.dataset.id; if(!v||!id) return; run(()=>A.update('hauls',id,{bin_id:v}),'Load moved to bin '+binLabel(v)+'. Kevin’s schedule follows.'); },
   haulTouch(el){ el.dataset.touched='1'; },
   haulCalc(el){
     const f=el.closest('form'); if(!f) return;

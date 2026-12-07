@@ -2892,7 +2892,7 @@ function inboundToBin(bin, skipOrderId){
     if(o.kind !== 'yard-haul' || o.status === 'cancelled' || o.status === 'delivered') return a;
     if(skipOrderId && o.id === skipOrderId) return a;
     const r = o.requestId ? requestById(o.requestId) : null;
-    const b = r ? binForRequest(r) : null;
+    const b = orderBin(o, r);
     const same = b ? normAddrKey(b.name||'') === key
                    : (o.notes||'').toLowerCase().includes('bin '+String(bin.name||'').toLowerCase());
     return same ? a + num(o.yards,0) : a;
@@ -2910,8 +2910,35 @@ function binHeadroom(bin, opts){
   return r1(Math.max(0, num(bin.capacity,0) - num(bin.current,0) - inboundToBin(bin, o.skipOrderId)));
 }
 
+/** Every bin the request's product sits in at Retail Yard. One bin for most products. */
+function reqBins(r){
+  if(!r) return [];
+  const ids = (r.yardBins||[]).map(b=>b.id);
+  const list = ids.length > 1 ? ids.map(id=>binList().find(b=>b.extId === id)).filter(Boolean) : [];
+  if(list.length > 1) return list;
+  const b = binForRequest(r); return b ? [b] : [];
+}
+/** The bin a booked load is headed for: the one picked for it, else the request's own. */
+function orderBin(o, r){
+  r = r || (o && o.requestId ? requestById(o.requestId) : null);
+  if(o && o.yardBinId){ const b = binList().find(b=>b.extId === o.yardBinId); if(b) return b; }
+  return r ? binForRequest(r) : null;
+}
+/** Which bin a load should go to when the product has more than one: the one with the most room. */
+function pickBin(r, skipOrderId){
+  const bins = reqBins(r); if(bins.length < 2) return bins[0] || null;
+  return bins.map(b=>({b, room: binHeadroom(b, {skipOrderId})})).sort((a,c)=>(c.room == null ? 1e9 : c.room) - (a.room == null ? 1e9 : a.room))[0].b;
+}
 /** Where a request stands against its bin, in one object the UI can render. */
 function binState(r){
+  const many = reqBins(r);
+  if(many.length > 1){
+    const parts = many.map(b=>({bin:b, name:b.name, capacity:r1(num(b.capacity,0)), current:r1(num(b.current,0)), inbound:inboundToBin(b), room:binHeadroom(b)}));
+    const sum = k=>r1(parts.reduce((a,x)=>a + num(x[k], 0), 0)), cap = sum('capacity'), cur = sum('current'), inb = sum('inbound');
+    return {bin:many[0], bins:parts, multi:true, names:parts.map(x=>x.name).join(' + '), known:parts.every(x=>x.capacity > 0),
+            capacity:cap, current:cur, inbound:inb, room:sum('room'), best:Math.max(0, ...parts.map(x=>num(x.room, 0))),
+            pct: cap ? Math.min(1, (cur + inb)/cap) : 0, low: cap ? (cur / cap) <= num(many[0].reorderAt, 0.25) : false};
+  }
   const bin = binForRequest(r);
   if(!bin) return {bin:null, known:false};
   const cap = num(bin.capacity,0), cur = num(bin.current,0);
@@ -3076,19 +3103,21 @@ function declineRequest(id, why){
  * Book ONE trip against a request. A backfill bigger than a truckload stays
  * open with the balance still showing, so Kevin can spread it over the week.
  */
-function scheduleRequest(id, iso, truckId, time, yards, windowId){
+function scheduleRequest(id, iso, truckId, time, yards, windowId, binId){
   const r = requestById(id); if(!r) return null;
   const t = truckById(truckId);                  // any truck Kevin runs
   const per = t ? r1(haulCapacity(t, reqProduct(r)).cap) : reqRemaining(r);
   // never book more than the bin will hold when it arrives
   const st = binState(r);
-  const room = st.known ? st.room : null;
+  const toBin = st.multi ? ((binId && st.bins.find(x=>x.bin.extId === binId)) || st.bins.find(x=>x.bin === pickBin(r))) : null;
+  const room = st.known ? (toBin ? toBin.room : st.room) : null;
   const ceiling = room === null ? per : Math.min(per, room);
   const take = r1(Math.min(num(yards, reqRemaining(r)) || reqRemaining(r), ceiling));
   if(take <= 0.01) return null;
 
   const o = requestToOrder(r);
   o.yards = take;
+  if(toBin){ o.yardBinId = toBin.bin.extId; o.yardBin = toBin.name; }      // which of the product's bins this load tips into
   DB.orders.push(o);
   if(windowId){                                  // a wave truck: booked into the AM or PM wave
     bookWave(o, iso, windowId, {pinTruck: truckId});
@@ -4750,7 +4779,7 @@ function renderSchedule(){
           ${isNewOrder(o)? '<i class="newdot" title="added since you last marked seen"></i>':''}
           <div class="cust">${esc(jobLabel(o))}</div>
           ${yardHaul ? `<div class="ypair">
-            <div class="yprod" title="Going out to Retail Yard${jobRoute(o) ? ' · ' + esc(jobRoute(o)) : ''}"><b>${prod ? esc(productShort(prod)) : 'Product not set'}</b>${num(o.yards) ? ` <span>${num(o.yards)} yd</span>` : ''}</div>
+            <div class="yprod" title="Going out to Retail Yard${jobRoute(o) ? ' · ' + esc(jobRoute(o)) : ''}"><b>${prod ? esc(productShort(prod)) : 'Product not set'}</b>${num(o.yards) ? ` <span>${num(o.yards)} yd</span>` : ''}${o.yardBin ? ` <span>· bin ${esc(o.yardBin)}</span>` : ''}</div>
             ${backLine ? `<div class="yback" title="Coming back from Retail Yard on the same truck">${esc(backLine)}</div>` : ''}</div>` : ''}
           ${o.driverId && byId(DB.drivers, o.driverId) ? `<div class="sub"><span class="drvchip" title="This driver is named on this load">Driver: ${esc(byId(DB.drivers, o.driverId).name)}</span></div>` : ''}
           ${yardHaul ? '' : `<div class="sub">${esc(what)}</div>`}
@@ -5406,7 +5435,7 @@ function renderReqQueue(){
             : '<span class="muted">no yard truck set up</span>'}</td>
         <td>${st.known
             ? (full ? '<span class="qlate">Full</span>' : `<b>${st.room} yd</b>`) +
-              ` <span class="muted">· ${esc(r.bin||'bin')} holds ${st.current}${st.inbound? ' + '+st.inbound+' on the way' : ''} of ${st.capacity}</span>` +
+              ` <span class="muted">· ${esc(st.multi ? st.names + ' hold' : (r.bin||'bin') + ' holds')} ${st.current}${st.inbound? ' + '+st.inbound+' on the way' : ''} of ${st.capacity}</span>` +
               (fillLeft(r) !== null ? ` <span class="muted">· <b>${fillLeft(r)} yd</b> to the fill level</span>` : '')
             : `<span class="muted">${esc(r.bin || 'no bin')} · level not known</span>`}</td>
         <td style="white-space:nowrap"><button class="btn sm${on?'':' primary'}" data-reqgo="${esc(r.id)}">${on? 'Cancel' : 'Schedule'}</button>
@@ -5726,7 +5755,7 @@ function backhaulOrder(back){
 function placeDefault(r, t){
   const max = t ? Math.max(0, num(haulCapacity(t, reqProduct(r)).cap, 0)) : 0;
   const st = binState(r);
-  const room = st.known ? Math.max(0, st.room) : null;
+  const room = st.known ? Math.max(0, st.multi ? st.best : st.room) : null;   // one truck tips into one bin
   let take = max, why = 'truck';
   if(room !== null && room < take - 0.01){ take = room; why = 'bin'; }
   if(!r.openVolume){
@@ -5748,12 +5777,13 @@ function openPlaceConfirm(id, truckId, time, iso, windowId, backKey, span){
   if(d && canBack && d.why === 'request'){ d.take = d.room === null ? d.max : Math.min(d.max, d.room); d.why = 'truck'; }
   const when = windowId ? WINDOWS[windowId].label.toLowerCase() + ' wave' : min2hm(hm2min(time));
   if(r && d.take <= 0.01 && !backKey){
-    toast(d.why === 'bin' ? `Bin ${r.bin||''} is full — nothing can go in until it draws down`
+    toast(d.why === 'bin' ? `${d.st.multi ? 'Bins ' + d.st.names + ' are' : 'Bin ' + (r.bin||'') + ' is'} full — nothing can go in until it draws down`
                           : `${t.name} has no load size for ${p.name}`, 5000);
     return;
   }
   if(!r && !canBack){ toast('Hauls back from Retail Yard go on truck 85, 98 or 65'); return; }
   const outOk = r && d.take > 0.01;
+  const autoBin = r && d.st.multi ? pickBin(r) : null;
   const ceiling = r ? (d.room === null ? d.max : Math.min(d.max, d.room)) : 0;
   const lim = r ? haulCapacity(t, p).limit : '';
   const others = !r ? openRequests().filter(x=>reqProduct(x) && placeDefault(x, t).take > 0.01) : [];
@@ -5773,12 +5803,15 @@ function openPlaceConfirm(id, truckId, time, iso, windowId, backKey, span){
       <div class="small" style="margin-top:6px;display:grid;gap:3px">
         <span class="muted">Type yards or units — the other one follows (1 unit = ${unitYd()} yd).</span>
         <span>${esc(t.name)} carries up to <b>${d.max} yd</b> <span class="muted">(${esc(uTxt(d.max))})</span> of this <span class="muted">(${esc(lim)})</span>.</span>
-        ${d.st.known ? `<span>Bin ${esc(r.bin||'')} has room for <b>${d.room} yd</b> <span class="muted">(${esc(uTxt(d.room))})</span>
+        ${d.st.multi ? '' : d.st.known ? `<span>Bin ${esc(r.bin||'')} has room for <b>${d.room} yd</b> <span class="muted">(${esc(uTxt(d.room))})</span>
             <span class="muted">(${d.st.current}${d.st.inbound? ' + '+d.st.inbound+' on the way' : ''} of ${d.st.capacity})</span>.</span>`
           : `<span class="muted">The bin's level isn't known, so the truck's full load is used.</span>`}
         ${d.why === 'bin' ? `<span style="color:#8a6100">The bin can't take a full load, so this one is cut to ${d.take} yd.</span>` : ''}
         ${d.why === 'request' ? `<span class="muted">Only ${d.take} yd is still owed on this request.</span>` : ''}
-      </div>` : `<div class="small" style="color:#8a6100">Bin ${esc(r.bin||'')} is full, so nothing goes out for this request.</div>`)
+      </div>
+      ${d.st.multi ? `<label class="field" style="max-width:420px;margin-top:10px">Which bin does this load go into?
+          <select id="placeBin">${d.st.bins.map(x=>`<option value="${esc(x.bin.extId)}" ${x.bin === autoBin ? 'selected' : ''}>Bin ${esc(x.name)} — ${x.capacity > 0 ? `room for ${x.room} yd (${x.current}${x.inbound ? ' + ' + x.inbound + ' on the way' : ''} of ${x.capacity})` : 'level not known'}</option>`).join('')}</select></label>
+        <div class="small muted" style="margin-top:4px">${esc(p.name)} is kept in ${d.st.bins.length} bins. The one with the most room is picked for you; change it here, or Jeff can move the load to the other bin from Retail Yard until it arrives.</div>` : ''}` : `<div class="small" style="color:#8a6100">Bin ${esc(r.bin||'')} is full, so nothing goes out for this request.</div>`)
     : `<label class="field" style="max-width:420px">Take out
         <select id="placeOut"><option value="">Nothing — going out empty</option>${others.map(x=>
           `<option value="${esc(x.id)}">${esc(reqProduct(x).name)}${x.bin? ' → bin '+esc(x.bin) : ''} (up to ${placeDefault(x, t).take} yd)</option>`).join('')}</select></label>`}
@@ -5795,6 +5828,8 @@ function openPlaceConfirm(id, truckId, time, iso, windowId, backKey, span){
       if(outOk){
         yd = num($('#placeYd').value, 0);
         if(!(yd > 0)){ hint.textContent = 'Enter the yards going out.'; return; }
+        const binPick = d.st.multi ? d.st.bins.find(x=>x.bin.extId === ($('#placeBin')||{}).value) : null;
+        if(binPick && binPick.capacity > 0 && yd > num(binPick.room, 0) + 0.01){ hint.textContent = `Bin ${binPick.name} only has room for ${binPick.room} yd. Pick the other bin or send less.`; return; }
         if(yd > ceiling + 0.01){
           hint.textContent = d.room !== null && d.room < d.max
             ? `The bin only has room for ${d.room} yd.` : `${t.name} carries ${d.max} yd of this at most.`;
@@ -5809,7 +5844,7 @@ function openPlaceConfirm(id, truckId, time, iso, windowId, backKey, span){
       if(outOk){
         r.productId = p.id;
         if(r.goal !== 'fill' && r.openVolume && !(num(r.yards,0) > 0)){ r.yards = yd; r.units = 0; }
-        o = scheduleRequest(r.id, iso, truckId, time, yd, windowId);
+        o = scheduleRequest(r.id, iso, truckId, time, yd, windowId, ($('#placeBin')||{}).value || null);
         if(!o){ hint.textContent = 'That load could not be booked.'; return; }
         if(back) o.back = back;
         if(span > 1){ o.slotSpan = span; clampSpan(o); }
@@ -6321,13 +6356,13 @@ function historyData(from, to){
         what: k === 'delivery' ? [o.customer || '—', o.address || ''].filter(Boolean).join(' · ') : jobLabel(o),
         load: k === 'debris' && o.back ? `${uTxt(o.yards)} ${o.back.label}` : `${num(o.yards)} yd${prod ? ' ' + prod.name : ''}`,
         yards: num(o.yards), debris: k === 'debris', cat: o.back ? o.back.label : ''});
-      if(k === 'yard-haul') yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: o.outside.hauler + ' (outside)', driver: '', edit: 'yard|' + o.id});
+      if(k === 'yard-haul') yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: o.yardBin || ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: o.outside.hauler + ' (outside)', driver: '', edit: 'yard|' + o.id});
       return;
     }
     if(k === 'delivery'){
       cust.push({date, time, customer: o.customer || '—', product: prod ? prod.name : '', yards: num(o.yards), address: o.address || '', truck: t.name, driver: drv});
     } else if(k === 'yard-haul'){
-      yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: t.name, driver: drv, edit: 'yard|' + o.id});
+      yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: o.yardBin || ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: t.name, driver: drv, edit: 'yard|' + o.id});
       if(o.back && num(o.back.yards, 0) > 0) debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards), loads: 1, truck: t.name, driver: drv, how: 'On the way back from a product load'});
     } else if(o.back){
       debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards || o.yards), loads: 1, truck: t.name, driver: drv, how: 'Haul back'});
@@ -6418,8 +6453,9 @@ function openEditYardLoad(orderId){
   const r = o.requestId ? requestById(o.requestId) : null, prod = productOf(o), out = isOutside(o);
   const trucks = boardTrucks(), back = o.back || null;
   const linked = !!(r && r.feed && YardHauls.on());
+  const eyBins = r ? reqBins(r) : [], eyBinNow = orderBin(o, r);
   openModal('Edit delivered load — ' + (prod ? prod.name : 'product'), `
-    <div class="small muted" style="margin-bottom:8px">${esc(prod ? prod.name : 'Product not set')}${r && r.bin ? ' · bin ' + esc(r.bin) : ''} · to Retail Yard${out ? ' · hauled by ' + esc(o.outside.hauler) : ''}</div>
+    <div class="small muted" style="margin-bottom:8px">${esc(prod ? prod.name : 'Product not set')}${o.yardBin || (r && r.bin) ? ' · bin ' + esc(o.yardBin || r.bin) : ''} · to Retail Yard${out ? ' · hauled by ' + esc(o.outside.hauler) : ''}</div>
     <div class="two">
       <label class="field">Volume delivered (yd)<input type="number" inputmode="decimal" id="eyYards" min="0.5" step="0.5" value="${esc(num(o.yards))}"></label>
       <label class="field">or in units<input type="number" inputmode="decimal" id="eyUnits" min="0.05" step="0.25" value="${esc(yd2u(o.yards))}"></label>
@@ -6428,6 +6464,8 @@ function openEditYardLoad(orderId){
       <label class="field">Date<input type="date" id="eyDate" value="${esc(o.schedDate || '')}" max="${todayISO()}"></label>
       ${out ? '' : `<label class="field">Truck<select id="eyTruck">${trucks.map(t=>`<option value="${esc(t.id)}" ${t.id === o.pinTruck ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>`}
     </div>
+    ${eyBins.length > 1 ? `<label class="field" style="margin-top:8px;max-width:320px">Bin it went into
+      <select id="eyBin">${eyBins.map(b=>`<option value="${esc(b.extId)}" ${b === eyBinNow ? 'selected' : ''}>Bin ${esc(b.name)}</option>`).join('')}</select></label>` : ''}
     ${back ? `<div class="two" style="margin-top:8px">
       <label class="field">${esc(back.label || 'Debris')} brought back (units)<input type="number" inputmode="decimal" id="eyBack" min="0" step="0.25" value="${esc(yd2u(back.yards))}"></label>
       <label class="field">or in yards<input type="number" inputmode="decimal" id="eyBackYd" min="0" step="0.5" value="${esc(r1(num(back.yards)))}"></label>
@@ -6460,6 +6498,8 @@ function openEditYardLoad(orderId){
       }
       const was = `${num(o.yards)} yd · ${prettyDate(o.schedDate)} · ${(truckById(o.pinTruck)||{}).name || ''}`;
       o.yards = yards; o.schedDate = date; if(!out) o.pinTruck = tid;
+      const nb = $('#eyBin') ? eyBins.find(b=>b.extId === $('#eyBin').value) : null;
+      if(nb && nb !== eyBinNow){ o.yardBinId = nb.extId; o.yardBin = nb.name; }
       if(back) o.back.yards = bYd;
       logActivity('edited', o, 'delivered load corrected — was ' + was);
       yardLoadSaved(o, `Load corrected: ${yards} yd (${uTxt(yards)})${t ? ' on ' + t.name : ''}, ${prettyDate(date)}`);
@@ -7630,7 +7670,7 @@ function openYardTruckBooking(truckId, time, iso, span){
               <td>${num(r.rank,0) ? `<span class="rankchip">#${num(r.rank)}</span>` : ''}</td>
               <td class="qname">${esc(p ? p.name : (r.product || 'product not set'))}${r.goal === 'fill' ? ` <span class="chip kind">fill to ${Math.round(num(r.fillPct,0.9)*100)}%</span>` : ''}${
                 reqBooked(r) ? ` <span class="muted small">· ${reqBooked(r)} yd already booked</span>` : ''}</td>
-              <td>${st.known ? (full ? '<span class="qlate">Full</span>' : `<b>${st.room} yd</b>`) + ` <span class="muted">· ${esc(r.bin||'bin')} holds ${st.current}${st.inbound ? ' + ' + st.inbound + ' on the way' : ''} of ${st.capacity}</span>`
+              <td>${st.known ? (full ? '<span class="qlate">Full</span>' : `<b>${st.room} yd</b>`) + ` <span class="muted">· ${esc(st.multi ? st.names + ' hold' : (r.bin||'bin') + ' holds')} ${st.current}${st.inbound ? ' + ' + st.inbound + ' on the way' : ''} of ${st.capacity}</span>`
                            : `<span class="muted">${esc(r.bin || 'no bin')} · level not known</span>`}</td>
               <td class="num">${d && d.take > 0.01 ? `<b>${d.take} yd</b>` : '<span class="muted">—</span>'}</td>
               <td style="text-align:right"><button type="button" class="btn sm primary">Choose</button></td></tr>`; }).join('')}</tbody></table></div>` : ''}
@@ -11314,6 +11354,7 @@ const Bins = {
       extId:   String(row.id ?? row.bin_id ?? row.uuid ?? nm?.value ?? ''),
       name:    String(nm ? nm.value : ''),
       product: String(pr ? pr.value : ''),
+      yardProductId: String(row.product_id || ''),
       capacity: asYards(cap),
       current:  asYards(cur),
       reorderAt: (()=>{ const h = this._match(row, ['reorder'], []);
@@ -11405,6 +11446,7 @@ const Tracker = {
       productNames: Array.isArray(row.product_names) ? row.product_names.map(String) : [],
       yardProductId: String(row.product_id || ''),
       yardBinId: String(row.bin_id || ''),
+      yardBins: Array.isArray(row.bins) ? row.bins.map(b=>({id:String(b.id), code:String(b.code||'')})) : [],
       yards: num(row.qty_yd, 0), units: 0,
       openVolume: !!row.volume_by_dispatch,          // no volume asked for: Kevin decides
       goal: row.goal === 'fill' ? 'fill' : 'load',   // one load, or keep going until the bin is at its fill level
@@ -11412,13 +11454,13 @@ const Tracker = {
       suggestYd: cap > 0 ? r1(Math.max(0, cap - cur)) : 0,
       yardHaulsSeen: row.hauls.map(h=>({
         id: String(h.id), truck: String(h.truck_no||''), yards: num(h.volume_yd,0),
-        date: String(h.haul_on||'').slice(0,10), status: String(h.status||'')}))
+        date: String(h.haul_on||'').slice(0,10), status: String(h.status||''), binId: String(h.bin_id||'')}))
     };
   },
 
   /** Keep a request we already hold in step with what Retail Yard now says. */
   absorb(mine, inc){
-    ['product','productRef','productNames','yardProductId','yardBinId','bin','requestedBy',
+    ['product','productRef','productNames','yardProductId','yardBinId','yardBins','bin','requestedBy',
      'needBy','note','rank','openVolume','suggestYd','trackerStatus','feed','goal','fillPct'].forEach(k=>{ mine[k] = inc[k]; });
     // a volume Kevin chose for an open request stands; otherwise the yard's number does
     if(!(inc.openVolume && num(mine.yards,0) > 0)){ mine.yards = inc.yards; mine.units = 0; }
@@ -11427,6 +11469,16 @@ const Tracker = {
     const ours = new Set(Object.values(mine.yardHauls||{}).map(x=>x.haulId));
     const ext = (inc.yardHaulsSeen||[]).filter(h=>!ours.has(h.id));
     mine.yardSeen = {}; (inc.yardHaulsSeen||[]).forEach(h=>{ mine.yardSeen[h.id] = h.status; });
+    Object.keys(mine.yardHauls||{}).forEach(oid=>{                     // a load Retail Yard pointed at another bin of the product
+      const have = mine.yardHauls[oid], seen = (inc.yardHaulsSeen||[]).find(h=>h.id === have.haulId), o = orderById(oid);
+      if(!seen || !seen.binId || !o || !have.sig) return;
+      const mineBin = o.yardBinId || mine.yardBinId;
+      if(seen.binId !== mineBin && (inc.yardBins||[]).some(b=>b.id === seen.binId)){
+        const base = have.sig.split('|').slice(0, 3).join('|');
+        o.yardBinId = seen.binId; o.yardBin = ((inc.yardBins||[]).find(b=>b.id === seen.binId)||{}).code || '';
+        have.sig = base + (seen.binId !== mine.yardBinId ? '|' + seen.binId : '');
+      }
+    });
     mine.extBookedYd = r1(ext.reduce((a,h)=>a + h.yards, 0));
 
     const ys = String(inc.trackerStatus||'').toLowerCase();
@@ -11782,7 +11834,8 @@ const YardHauls = {
     return String((t && t.name) || id || '').replace(/^truck\s*/i,'')
       .replace(/[^A-Za-z0-9 #/-]/g,'').trim().slice(0,20) || '0';
   },
-  sig(w){ return [w.truck, w.date, w.yards].join('|'); },
+  /* the bin is part of the signature only when it is not the request's own, so loads booked before bins could be picked are left alone */
+  sig(w){ return [w.truck, w.date, w.yards].join('|') + (w.binId ? '|' + w.binId : ''); },
 
   /** orderId -> what Retail Yard should hold for that trip. */
   want(r){
@@ -11793,6 +11846,7 @@ const YardHauls = {
       const yards = r1(num(o.yards, 0)), date = o.schedDate || h.date;
       if(yards <= 0 || !date) return;
       out[h.orderId] = {truck: this.truckNo(o.pinTruck || h.truckId), date, yards,
+                        binId: o.yardBinId && o.yardBinId !== r.yardBinId ? o.yardBinId : '',
                         sent: o.status === 'delivered'};
     });
     return out;
@@ -11860,7 +11914,7 @@ const YardHauls = {
         const row = await this._send('POST', '', {
           request_id: r.extId, method: 'bulk', truck_no: w[k].truck, loads: 1,
           conditions: yardConditions(),
-          product_id: r.yardProductId, bin_id: r.yardBinId,
+          product_id: r.yardProductId, bin_id: w[k].binId || r.yardBinId,
           volume_yd: w[k].yards, haul_on: w[k].date, status: 'scheduled'});
         if(!row || !row.id) throw new Error('Retail Yard did not confirm the haul');
         have = r.yardHauls[k] = {haulId: String(row.id), sig: this.sig(w[k])};
