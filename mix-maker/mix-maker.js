@@ -546,7 +546,7 @@
       '<th class="n">Per batch, yd</th><th class="n">On hand</th><th class="n">Cost each</th><th class="n">Cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
       '<tfoot><tr><td>All bulk materials</td><td class="n mono" id="bPct"></td><td class="n mono" id="bTot"></td>' +
       '<td class="n mono" id="bPer"></td><td></td><td></td><td class="n mono" id="bCost"></td><td></td></tr></tfoot></table></div>' +
-      '<div class="addrow"><select id="addBulk" aria-label="Add a bulk material"></select></div>' +
+      '<div class="addrow"><select id="addBulk" aria-label="Add a bulk material"></select><button type="button" class="btn" data-custom="cf" title="For something that is not on the list yet. It is added to the Products tool as well.">+ New ingredient not on the list</button></div>' +
       '<small class="from">Bulk materials come from <a href="../products/#bulk">Bulk Inventory</a> and packaged ones from <a href="../products/#fertilizer">Fertilizers</a>, in the Products tool.</small></div>' +
 
       '<div class="part" data-sec="adds"><div class="sect"><h2>Additives</h2>' +
@@ -555,7 +555,7 @@
       '<th class="n">Per batch, lb</th><th class="n">On hand</th><th class="n">Cost each</th><th class="n">Cost</th><th></th></tr></thead><tbody id="addBody"></tbody>' +
       '<tfoot><tr><td>All additives</td><td></td><td class="n mono" id="aTot"></td><td class="n mono" id="aPer"></td>' +
       '<td></td><td></td><td class="n mono" id="aCost"></td><td></td></tr></tfoot></table></div>' +
-      '<div class="addrow"><select id="addAdd" aria-label="Add an additive"></select></div>' +
+      '<div class="addrow"><select id="addAdd" aria-label="Add an additive"></select><button type="button" class="btn" data-custom="lb" title="For something that is not on the list yet. It is added to the Products tool as well.">+ New ingredient not on the list</button></div>' +
       '<small class="from">Additives come from <a href="../products/#fertilizer">Fertilizers</a> in the Products tool.</small></div>' +
       '<div class="recipefoot"><span>All ingredients</span><span class="mono" id="rCost"></span></div></div>' +
 
@@ -611,6 +611,7 @@
     wirePass($('#passBox'), E, drawCalc);
     $('#addBulk').addEventListener('change', function (e) { addLine(e.target.value); });
     $('#addAdd').addEventListener('change', function (e) { addLine(e.target.value); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-custom]'), function (b) { b.addEventListener('click', function () { customDialog(b.dataset.custom); }); });
     ['#bulkBody', '#addBody'].forEach(function (sel) {
       $(sel).addEventListener('input', function (e) {
         var t = e.target, id = t.dataset.amt || t.dataset.pbin || t.dataset.totin; if (!id) return;
@@ -691,6 +692,63 @@
     note.className = conflict ? 'badtext' : '';
   }
   function heldFor(i) { return !!E.customer_id && i.reserved.indexOf(E.customer_id) !== -1; }
+  /* Just the ingredient lists, after one was added from here. */
+  async function reloadIngredients() {
+    var res = await Promise.all([core.from('products').select('id,name,category,lbs_per_yard,active').order('name'), core.from('bulk_inventory').select('*'), core.rpc('fert_inventory'),
+      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf'),
+      core.from('fert_costs').select('*'), core.from('fert_reserved').select('*')]);
+    S.ingredients = buildIngredients(must(res[0]), must(res[1]), must(res[2]) || [], must(res[3]), must(res[4]), must(res[5]));
+  }
+  /* An ingredient that is not on the list yet: Dan fills in what he knows, it is saved to the
+     Fertilizers list in the Products tool (group "Added in Mix Maker") and put on this mix. */
+  async function customDialog(kind) {
+    var sups = []; try { sups = must(await core.from('suppliers').select('name,active').order('name')).filter(function (x) { return x.active; }); } catch (e) { sups = []; }
+    var opt = function (v, t, sel) { return '<option value="' + esc(v) + '"' + (sel ? ' selected' : '') + '>' + esc(t) + '</option>'; };
+    var m = openModal(
+      '<h2>New ingredient</h2><p class="muted" style="margin:0">For something that is not on the list yet. It is saved to the Products tool too, so fill in what you know; the rest can be finished there.</p>' +
+      '<div class="form2">' +
+      '<label class="field full">Name<input id="ci-name" maxlength="160" autocomplete="off"></label>' +
+      '<label class="field full">How a mix uses it<select id="ci-kind">' + opt('lb', 'Additive, dosed by the pound', kind === 'lb') + opt('cf', 'Packaged material, whole packages by volume (peat, perlite)', kind === 'cf') +
+        opt('loose', 'Loose material, any amount by the yard') + opt('yd', 'Applied per finished yard (wetting agent)') + '</select></label>' +
+      '<label class="field">Supplier<input id="ci-sup" maxlength="80" list="ci-sups" autocomplete="off"><datalist id="ci-sups">' + sups.map(function (x) { return '<option value="' + esc(x.name) + '">'; }).join('') + '</datalist></label>' +
+      '<label class="field">Supplier contact <small class="muted">only for a new supplier</small><input id="ci-supnote" maxlength="300" placeholder="Rep, phone, email, website" autocomplete="off"></label>' +
+      '<label class="field">Counted in<input id="ci-unit" maxlength="20" list="ci-units" placeholder="bags, totes, bales" autocomplete="off"><datalist id="ci-units"><option value="bags"><option value="totes"><option value="bales"><option value="pallets"><option value="lbs"><option value="yards"><option value="gal"></datalist></label>' +
+      '<label class="field" id="ci-sizebox"><span id="ci-sizelabel">Package size</span><input id="ci-size" inputmode="decimal" autocomplete="off"></label>' +
+      '<label class="field full" id="ci-wholebox" style="flex-direction:row;display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="ci-whole" checked> Use whole packages only in a mix</label>' +
+      '<label class="field">Bought by<select id="ci-owner">' + opt('rexius', 'Rexius') + opt('customer', 'The customer (adds no cost)') + '</select></label>' +
+      '<label class="field">Only for this customer<select id="ci-cust">' + opt('', 'Any customer') + S.customers.filter(function (c) { return c.active !== false; }).map(function (c) { return opt(c.id, c.name, E && E.customer_id === c.id && false); }).join('') + '</select></label>' +
+      '<label class="field">Organic<select id="ci-org">' + opt('', 'Not classified') + opt('certified', 'Certified organic') + opt('organic', 'Organic input') + opt('non_organic', 'Non-organic') + '</select></label>' +
+      '<label class="field" id="ci-costbox"><span id="ci-costlabel">Cost</span><input id="ci-cost" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>' +
+      '<label class="field full">Notes<input id="ci-notes" maxlength="500" placeholder="What it is for" autocomplete="off"></label>' +
+      '</div><div class="hint" id="ci-hint" role="alert"></div>' +
+      '<div class="actions"><span class="sp" style="flex:1"></span><button class="btn" id="ci-cancel" type="button">Cancel</button><button class="btn primary" id="ci-save" type="button">Add to this mix</button></div>');
+    var g = function (id) { return $('#' + id, m); }, hint = g('ci-hint');
+    function shape() {
+      var k = g('ci-kind').value, unit = g('ci-unit').value.trim().toLowerCase().replace(/s$/, '') || 'package';
+      g('ci-sizebox').style.display = k === 'lb' || k === 'cf' ? '' : 'none';
+      g('ci-wholebox').style.display = k === 'lb' ? 'flex' : 'none';
+      g('ci-sizelabel').textContent = k === 'cf' ? 'Cubic feet in one ' + unit : 'Pounds in one ' + unit;
+      g('ci-costbox').style.display = g('ci-owner').value === 'customer' ? 'none' : '';
+      g('ci-costlabel').textContent = 'Cost per ' + (k === 'lb' ? 'lb' : k === 'cf' ? unit : k === 'loose' ? 'yard' : 'yard of mix') + ' (optional)';
+    }
+    ['ci-kind', 'ci-owner'].forEach(function (id) { g(id).addEventListener('change', shape); }); g('ci-unit').addEventListener('input', shape); shape();
+    g('ci-cancel').addEventListener('click', closeModal); g('ci-name').focus();
+    g('ci-save').addEventListener('click', async function () {
+      var k = g('ci-kind').value, name = g('ci-name').value.trim(), sizeT = g('ci-size').value.trim(), costT = g('ci-cost').value.trim(), btn = this;
+      if (!name) { hint.textContent = 'Give the ingredient a name.'; g('ci-name').focus(); return; }
+      if (k === 'cf' && !(num(sizeT) > 0)) { hint.textContent = 'Enter the cubic feet in one package.'; g('ci-size').focus(); return; }
+      if (k === 'lb' && sizeT !== '' && !(num(sizeT) > 0)) { hint.textContent = 'Package size has to be a number of pounds, or blank.'; g('ci-size').focus(); return; }
+      if (costT !== '' && !(num(costT) >= 0)) { hint.textContent = 'Cost has to be a number, or blank.'; g('ci-cost').focus(); return; }
+      btn.disabled = true; hint.textContent = '';
+      var r = await db.rpc('add_ingredient', { p: { name: name, kind: k, supplier: g('ci-sup').value.trim(), supplier_note: g('ci-supnote').value.trim(), unit: g('ci-unit').value.trim(),
+        size: k === 'lb' || k === 'cf' ? sizeT : '', whole: g('ci-whole').checked, owner: g('ci-owner').value, customer_id: g('ci-cust').value, organic: g('ci-org').value,
+        cost: g('ci-owner').value === 'customer' ? '' : costT, notes: g('ci-notes').value.trim() } });
+      if (r.error) { btn.disabled = false; hint.textContent = R.friendly(r.error); return; }
+      try { await reloadIngredients(); } catch (err) { btn.disabled = false; hint.textContent = 'Saved, but the list would not reload: ' + R.friendly(err) + ' Reload the page to see it.'; return; }
+      closeModal();
+      addLine('f:' + r.data);
+    });
+  }
   function addLine(id) {
     if (!id) return;
     var ing = ingMap()[id];

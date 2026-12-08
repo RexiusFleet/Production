@@ -214,7 +214,12 @@ fieldset.choices small{color:var(--muted)}
 .sect{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-bottom:8px}
 .sect h2{font-size:1.15rem}
 .addrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.addrow select{flex:1 1 260px;min-width:0;max-width:100%;padding:7px 10px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r)}
+.addrow select{flex:1 1 260px;min-width:0;max-width:440px;padding:10px 12px;background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);border-radius:var(--r);font-weight:700;font-size:.95rem;cursor:pointer}
+.addrow select option{background:var(--surface);color:var(--ink,#1b1b1b);font-weight:400}
+.addrow select:hover,.addrow select:focus{filter:brightness(1.08)}
+.addrow .btn{font-weight:600}
+.form2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.form2 .full{grid-column:1/-1}
+@media(max-width:560px){.form2{grid-template-columns:1fr}}
 .summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .stat{display:grid;gap:2px}
 .stat .k{font-family:var(--f-mono);font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
@@ -265,6 +270,6 @@ fieldset.choices small{color:var(--muted)}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=10"></script>
-<script src="mix-maker.js?v=21"></script>
+<script src="mix-maker.js?v=22"></script>
 </body>
 </html>
