@@ -214,9 +214,13 @@ fieldset.choices small{color:var(--muted)}
 .sect{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-bottom:8px}
 .sect h2{font-size:1.15rem}
 .addrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.addrow select{flex:1 1 260px;min-width:0;max-width:440px;padding:10px 12px;background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);border-radius:var(--r);font-weight:700;font-size:.95rem;cursor:pointer}
-.addrow select option{background:var(--surface);color:var(--ink,#1b1b1b);font-weight:400}
-.addrow select:hover,.addrow select:focus{filter:brightness(1.08)}
+.addrow .addbtn{padding:10px 16px;font-size:.95rem;font-weight:700}
+.pklist{display:grid;max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:var(--r)}
+.pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
+.pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
+.pkon{font-size:.8rem;color:var(--muted);white-space:nowrap}
+#pk-q{padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);font-size:1rem;width:100%}
 .addrow .btn{font-weight:600}
 .form2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.form2 .full{grid-column:1/-1}
 @media(max-width:560px){.form2{grid-template-columns:1fr}}
@@ -270,6 +274,6 @@ fieldset.choices small{color:var(--muted)}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=10"></script>
-<script src="mix-maker.js?v=23"></script>
+<script src="mix-maker.js?v=24"></script>
 </body>
 </html>

@@ -562,7 +562,7 @@
       '<th class="n">Per batch, yd</th><th class="n">On hand</th><th class="n">Cost each</th><th class="n">Cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
       '<tfoot><tr><td>All bulk materials</td><td class="n mono" id="bPct"></td><td class="n mono" id="bTot"></td>' +
       '<td class="n mono" id="bPer"></td><td></td><td></td><td class="n mono" id="bCost"></td><td></td></tr></tfoot></table></div>' +
-      '<div class="addrow"><select id="addBulk" aria-label="Add a bulk material"></select><button type="button" class="btn" data-custom="cf" title="For something that is not on the list yet. It is added to the Products tool as well.">+ New ingredient not on the list</button></div>' +
+      '<div class="addrow"><button type="button" class="btn primary addbtn" id="addBulk">+ Add bulk materials</button><button type="button" class="btn" data-custom="cf" title="For something that is not on the list yet. It is added to the Products tool as well.">+ New ingredient not on the list</button></div>' +
       '<small class="from">Bulk materials come from <a href="../products/#bulk">Bulk Inventory</a> and packaged ones from <a href="../products/#fertilizer">Fertilizers</a>, in the Products tool.</small></div>' +
 
       '<div class="part" data-sec="adds"><div class="sect"><h2>Additives</h2>' +
@@ -571,7 +571,7 @@
       '<th class="n">Per batch, lb</th><th class="n">On hand</th><th class="n">Cost each</th><th class="n">Cost</th><th></th></tr></thead><tbody id="addBody"></tbody>' +
       '<tfoot><tr><td>All additives</td><td></td><td class="n mono" id="aTot"></td><td class="n mono" id="aPer"></td>' +
       '<td></td><td></td><td class="n mono" id="aCost"></td><td></td></tr></tfoot></table></div>' +
-      '<div class="addrow"><select id="addAdd" aria-label="Add an additive"></select><button type="button" class="btn" data-custom="lb" title="For something that is not on the list yet. It is added to the Products tool as well.">+ New ingredient not on the list</button></div>' +
+      '<div class="addrow"><button type="button" class="btn primary addbtn" id="addAdd">+ Add additives</button><button type="button" class="btn" data-custom="lb" title="For something that is not on the list yet. It is added to the Products tool as well.">+ New ingredient not on the list</button></div>' +
       '<small class="from">Additives come from <a href="../products/#fertilizer">Fertilizers</a> in the Products tool.</small></div>' +
       '<div class="recipefoot"><span>All ingredients</span><span class="mono" id="rCost"></span></div></div>' +
 
@@ -625,8 +625,8 @@
     });
     $('#orgList').addEventListener('change', function (e) { E.organic = e.target.value; drawHead(); drawCalc(); });
     wirePass($('#passBox'), E, drawCalc);
-    $('#addBulk').addEventListener('change', function (e) { addLine(e.target.value); });
-    $('#addAdd').addEventListener('change', function (e) { addLine(e.target.value); });
+    $('#addBulk').addEventListener('click', function () { pickerDialog('bulk'); });
+    $('#addAdd').addEventListener('click', function () { pickerDialog('add'); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-custom]'), function (b) { b.addEventListener('click', function () { customDialog(b.dataset.custom); }); });
     ['#bulkBody', '#addBody'].forEach(function (sel) {
       $(sel).addEventListener('input', function (e) {
@@ -765,6 +765,54 @@
       addLine('f:' + r.data);
     });
   }
+  /* Search the list and tick as many as are wanted; they all go onto the mix together. */
+  var PICK = { bulk: [], add: [] };
+  function pickerDialog(which) {
+    var list = PICK[which], bulk = which === 'bulk', chosen = {};
+    var m = openModal('<h2>' + (bulk ? 'Add bulk materials' : 'Add additives') + '</h2>' +
+      '<input type="search" id="pk-q" placeholder="Search by name or supplier" autocomplete="off" aria-label="Search ingredients">' +
+      '<div class="pklist" id="pk-list" role="group" aria-label="Ingredients"></div>' +
+      '<div class="hint" id="pk-none"></div>' +
+      '<div class="actions"><span class="muted" id="pk-n"></span><span style="flex:1"></span><button class="btn" id="pk-cancel" type="button">Cancel</button><button class="btn primary" id="pk-add" type="button" disabled>Add to the mix</button></div>');
+    var box = $('#pk-list', m), q = $('#pk-q', m), add = $('#pk-add', m);
+    function draw() {
+      var words = M.norm(q.value).split(' ').filter(Boolean);
+      var hits = list.filter(function (o) { var f = M.norm(o.find + ' ' + o.detail); return words.every(function (w) { return f.indexOf(w) !== -1; }); });
+      box.innerHTML = hits.map(function (o) {
+        return '<label class="pkrow" data-text="' + esc(o.text) + '"><input type="checkbox" value="' + esc(o.id) + '"' + (chosen[o.id] ? ' checked' : '') + '>' +
+          '<span class="pkname"><b>' + esc(o.name) + '</b>' + (o.detail ? '<span class="sub">' + esc(o.detail) + '</span>' : '') + '</span>' +
+          '<span class="pkon mono">' + esc(o.onHand) + '</span></label>'; }).join('');
+      $('#pk-none', m).textContent = hits.length ? '' : list.length ? 'Nothing matches. Clear the search, or use "New ingredient not on the list".' : 'Everything on the list is already in this mix.';
+    }
+    function count() {
+      var n = Object.keys(chosen).length;
+      add.disabled = !n; add.textContent = n ? 'Add ' + n + ' to the mix' : 'Add to the mix'; $('#pk-n', m).textContent = n ? n + ' ticked' : list.length + ' to choose from';
+    }
+    box.addEventListener('change', function (e) { if (e.target.checked) chosen[e.target.value] = 1; else delete chosen[e.target.value]; count(); });
+    q.addEventListener('input', draw);
+    q.addEventListener('keydown', function (e) {                /* Enter with one match left: tick it */
+      if (e.key !== 'Enter') return;
+      var boxes = box.querySelectorAll('input'); e.preventDefault();
+      if (boxes.length === 1 && !boxes[0].checked) { boxes[0].checked = true; chosen[boxes[0].value] = 1; count(); q.value = ''; draw(); }
+      else if (Object.keys(chosen).length && !q.value) add.click();
+    });
+    $('#pk-cancel', m).addEventListener('click', closeModal);
+    add.addEventListener('click', function () {
+      var ids = list.filter(function (o) { return chosen[o.id]; }).map(function (o) { return o.id; });
+      closeModal(); addLines(ids);
+    });
+    draw(); count(); q.focus();
+  }
+  function addLines(ids) {
+    if (!ids.length) return;
+    var map = ingMap();
+    ids.forEach(function (id) {
+      var ing = map[id];
+      E.lines.push({ ingredient_id: id, amount: ing && ing.basis === 'per_yard' ? '1' : '', use_large: true, name: ing && ing.group ? ing.name : '', supplier: '', round: 'nearest', costs: {} });
+    });
+    drawLines();
+    var inp = $('[data-amt="' + ids[0] + '"]'); if (inp) inp.focus();
+  }
   function addLine(id) {
     if (!id) return;
     var ing = ingMap()[id];
@@ -841,30 +889,38 @@
        many sizes and suppliers it comes in. */
     var picks = M.groups(S.ingredients);               /* names offered once, not line by line */
     Object.keys(picks).forEach(function (k) { if (picks[k].basis !== 'weight') delete picks[k]; });
-    function opts(test, label, withGroups) {
+    /* What can still be added, for the search-and-tick panel: one entry per ingredient. */
+    function listFor(test, withGroups) {
       var list = S.ingredients.filter(function (i) {
         return i.active && !used[i.id] && test(i) && !(i.source === 'fert' && i.basis === 'volume' && M.isWhole(i.package)) && !(i.source === 'fert' && picks[M.groupKey(i.name)]);
       }).map(function (i) {
-        return { name: i.name, id: i.id, text: (i.stockName.indexOf(i.name + ' | ') === 0 ? i.stockName : i.name + (i.stockName !== i.name ? ' (' + i.stockName + ')' : '')) +
+        var detail = [i.stockName !== i.name && i.stockName.indexOf(i.name + ' | ') !== 0 ? i.stockName : i.stockName.indexOf(i.name + ' | ') === 0 ? i.stockName.slice(i.name.length + 3) : '',
+          i.source === 'fert' ? i.supplier || '' : '', i.customerSupplied ? 'customer-supplied' : '', i.reserved.length ? 'reserved for ' + i.reserved.map(custName).filter(Boolean).join(', ') : ''].filter(Boolean);
+        return { name: i.name, id: i.id, detail: detail.join(' · '), text: (i.stockName.indexOf(i.name + ' | ') === 0 ? i.stockName : i.name + (i.stockName !== i.name ? ' (' + i.stockName + ')' : '')) +
           (i.customerSupplied ? ' — customer-supplied' : '') +
-          (i.reserved.length ? ' — reserved for ' + i.reserved.map(custName).filter(Boolean).join(', ') : '') };
+          (i.reserved.length ? ' — reserved for ' + i.reserved.map(custName).filter(Boolean).join(', ') : ''),
+          onHand: i.source === 'fert' && i.onHand != null ? qty(i.onHand) + (i.unit ? ' ' + i.unit : '') : '', find: [i.name, i.stockName, i.supplier || '', i.category || ''].join(' ') };
       });
+      var grouped = function (g, k, what) {
+        var sup = M.suppliersOf(g), on = {}, tot = 0, any = false;
+        g.items.forEach(function (x) { if (x.onHand != null) { any = true; on[x.unit || ''] = (on[x.unit || ''] || 0) + Number(x.onHand); } });
+        return { name: g.name, id: k, detail: what + (sup.length ? ' · ' + sup.join(', ') : ''), text: g.name + ' — ' + what + (what.indexOf('by the lb') === 0 ? '' : sup.length ? ', ' + sup.length + ' ' + plural('supplier', sup.length) : ''),
+          onHand: any ? Object.keys(on).map(function (u) { return qty(on[u]) + (u ? ' ' + u : ''); }).join(' + ') : '',
+          find: [g.name].concat(g.items.map(function (x) { return x.stockName + ' ' + (x.supplier || ''); })).join(' ') };
+      };
       if (withGroups) Object.keys(byId).forEach(function (k) {
         var g = byId[k]; if (g.source !== 'group' || used[k]) return;
-        var sizes = {}, sup = M.suppliersOf(g.group).length;
-        g.group.items.forEach(function (x) { sizes[M.packCf(x)] = 1; });
+        var sizes = {}; g.group.items.forEach(function (x) { sizes[M.packCf(x)] = 1; });
         var ns = Object.keys(sizes).length;
-        list.push({ name: g.name, id: k, text: g.name + ' — whole packages, ' + ns + ' ' + plural('size', ns) + (sup ? ', ' + sup + ' ' + plural('supplier', sup) : '') });
+        list.push(grouped(g.group, k, 'whole packages, ' + ns + ' ' + plural('size', ns)));
       });
       if (!withGroups) Object.keys(picks).forEach(function (k) {
         var sup = M.suppliersOf(picks[k]).length;
-        if (!used[k]) list.push({ name: picks[k].name, id: k, text: picks[k].name + ' — by the lb, ' + (sup > 1 ? sup + ' suppliers' : picks[k].items.length + ' packages') });
+        if (!used[k]) list.push(grouped(picks[k], k, 'by the lb, ' + (sup > 1 ? sup + ' suppliers' : picks[k].items.length + ' packages')));
       });
-      return '<option value="">' + label + '</option>' + list.sort(function (x, y) { return x.name.localeCompare(y.name); })
-        .map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.text) + '</option>'; }).join('');
+      return list.sort(function (x, y) { return x.name.localeCompare(y.name); });
     }
-    $('#addBulk').innerHTML = opts(function (i) { return i.basis === 'volume'; }, '+ Add a bulk material…', true);
-    $('#addAdd').innerHTML = opts(function (i) { return i.basis !== 'volume'; }, '+ Add an additive…');
+    PICK = { bulk: listFor(function (i) { return i.basis === 'volume'; }, true), add: listFor(function (i) { return i.basis !== 'volume'; }) };
     drawCalc();
   }
   /* Everything that is worked out, without touching what is being typed. */
