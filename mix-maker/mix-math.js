@@ -194,6 +194,30 @@ var MixMath = (function () {
     input.ingredients.forEach(function (i) { byId[i.id] = i; });
     var Y = Number(input.yards) || 0, m = Number(input.multiplier) || 1, B = Math.max(1, Math.round(Number(input.batches) || 1));
     var over = input.overrides || {}, raw = rawYards(Y, m);
+    /* input.exact: the recipe is used as written. Where an amount does not come to whole packages
+       (or whole steps) the row is marked partial and carries the whole-package amounts either side
+       as row.fit, each with the recipe amount that would give it. A line set to round 'down' or
+       'up', or an order override of 'down' | 'up' | 'nearest', still rounds to whole packages. */
+    function modeOf(l) {
+      var o = over[l.ingredient_id];
+      if (o === 'down' || o === 'up' || o === 'nearest') return o;
+      if (l.round === 'down' || l.round === 'up') return l.round;
+      return input.exact ? 'exact' : 'nearest';
+    }
+    function fitOf(unit, per, down, up, toAmount) {
+      function side(q) { return q > 0 ? { qty: round(q, 4), amount: round(toAmount(q), 4) } : null; }
+      return { unit: unit, per: round(per, 4), down: side(down), up: side(up) };
+    }
+    function pctFor(ydPerBatch) { return raw > 0 ? ydPerBatch * B / raw * 100 : 0; }
+    function doseFor(lbPerBatch) { return Y > 0 ? lbPerBatch * B / Y : 0; }
+    /* a quantity taken in steps: the step under, the step over, and which one to use */
+    function stepped(per, step, mode) {
+      var dn = Math.floor(per / step + 1e-9) * step, up = Math.ceil(per / step - 1e-9) * step, on = Math.abs(dn - up) < 1e-9;
+      if (on) return { each: per, on: true, down: dn, up: up };
+      if (mode === 'exact') return { each: per, on: false, down: dn, up: up };
+      var each = mode === 'down' ? (dn > 0 ? dn : up) : mode === 'up' ? up : Math.max(step, Math.round(per / step + 1e-9) * step);
+      return { each: each, on: false, down: dn, up: up, rounded: true };
+    }
     var out = { rows: [], finishedYards: Y, multiplier: m, batches: B, rawYards: round(raw, 4), rawPerBatch: round(raw / B, 4),
                 pct: 0, cost: 0, complete: true, unchecked: false, lbs: 0, lbsKnown: true };
 
@@ -205,7 +229,7 @@ var MixMath = (function () {
       if (ing.needs_cost_check) out.unchecked = true;
 
       if (ing.basis === 'weight') {                      /* pounds per FINISHED yard */
-        byPound(row, ing, amount);
+        byPound(row, ing, amount, modeOf(l));
       } else if (ing.basis === 'per_yard') {             /* applied to every FINISHED yard */
         row.kind = 'per_yard'; row.forYards = Y;
         row.cost = ok(cost) ? Y * cost : null;
@@ -234,8 +258,9 @@ var MixMath = (function () {
         } else {                                         /* loose material: yards */
           var stepY = n(ing.min_yards), perY = yards / B;  /* taken in steps: a quarter-yard bucket, a whole tote */
           if (ok(stepY) && stepY > 0 && perY > 0) {
-            var eachY = Math.max(stepY, Math.round(perY / stepY + 1e-9) * stepY);
-            row.minYards = stepY; row.targetYards = round(perY, 4); row.rounded = Math.abs(eachY - perY) > 0.0005;
+            var sy = stepped(perY, stepY, modeOf(l)), eachY = sy.each;
+            row.minYards = stepY; row.targetYards = round(perY, 4); row.rounded = !!sy.rounded && Math.abs(eachY - perY) > 0.0005;
+            if (!sy.on && !sy.rounded && Math.min(perY - sy.down, sy.up - perY) > 0.0005) { row.partial = true; row.fit = fitOf('yd', perY, sy.down, sy.up, pctFor); }
             yards = eachY * B;
           }
           row.kind = 'yards'; row.yards = round(yards, 4); row.perBatchYards = round(yards / B, 4);
@@ -250,12 +275,13 @@ var MixMath = (function () {
       if (row.cost == null) out.complete = false; else { out.cost += row.cost; row.cost = money(row.cost); }
       out.rows.push(row);
     });
-    function byPound(row, ing, amount) {
+    function byPound(row, ing, amount, mode) {
       row.kind = 'lbs';
       var perLb = Y * amount / B, step = n(ing.min_lbs), cost = n(ing.cost);
       if (ok(step) && step > 0 && perLb > 0) {           /* weighed out in steps: whole 50 lb bags, or to the pound */
-        var each = Math.max(step, Math.round(perLb / step + 1e-9) * step);
-        row.minLbs = step; row.targetLbs = round(perLb, 2); row.rounded = Math.abs(each - perLb) > 0.005;
+        var sl = stepped(perLb, step, mode || 'nearest'), each = sl.each;
+        row.minLbs = step; row.targetLbs = round(perLb, 2); row.rounded = !!sl.rounded && Math.abs(each - perLb) > 0.005;
+        if (!sl.on && !sl.rounded && Math.min(perLb - sl.down, sl.up - perLb) > 0.005) { row.partial = true; row.fit = fitOf('lb', perLb, sl.down, sl.up, doseFor); }
         row.perBatchLbs = round(each, 2); row.totalLbs = round(each * B, 2);
       } else { row.totalLbs = round(Y * amount, 2); row.perBatchLbs = round(Y * amount / B, 2); }
       row.cost = ok(cost) ? row.totalLbs * cost : null;
@@ -271,22 +297,26 @@ var MixMath = (function () {
          a batch takes, closest to the recipe, the same way peat moss is filled from bales. */
       var perLb = Y * amount / B, sized = items.filter(function (x) { return n(x.min_lbs) > 0; });
       if (sized.length === items.length && perLb > 0) {
-        var f = fit(perLb, sized.map(function (x) { return { cf: Number(x.min_lbs) }; })), ch = f[pickFit(f, l.round || 'nearest', perLb)], cost = 0, known = true;
+        var f = fit(perLb, sized.map(function (x) { return { cf: Number(x.min_lbs) }; })), pm = modeOf(l), part = pm === 'exact' && !f.exact;
+        /* used as written: the packages to open are the next whole ones up, and only part of the last is used */
+        var ch = part ? f.up : f[pickFit(f, pm === 'exact' ? 'nearest' : pm, perLb)], cost = 0, known = true, scale = part ? perLb / ch.cf : 1;
         row.packs = ch.parts.map(function (p) {
           var it = sized[p.index], c = n(it.cost);
-          if (ok(c)) cost += p.count * p.cf * c * B; else known = false;
+          if (ok(c)) cost += p.count * p.cf * c * B * scale; else known = false;
           if (it.needs_cost_check) out.unchecked = true;
           return { item_id: it.id, name: it.stockName || it.name, unit: it.unit || '', lbs: p.cf, perBatch: p.count, total: p.count * B };
         });
-        row.perBatchLbs = round(ch.cf, 2); row.totalLbs = round(ch.cf * B, 2); row.targetLbs = round(perLb, 2);
-        row.minLbs = f.smallest; row.rounded = Math.abs(ch.cf - perLb) > 0.005;
+        var usedLb = part ? perLb : ch.cf;
+        row.perBatchLbs = round(usedLb, 2); row.totalLbs = round(usedLb * B, 2); row.targetLbs = round(perLb, 2);
+        row.minLbs = f.smallest; row.rounded = !part && Math.abs(ch.cf - perLb) > 0.005;
+        if (part) { row.partial = true; row.fit = fitOf('lb', perLb, f.down.cf, f.up.cf, doseFor); }
         row.item_id = row.packs[0].item_id; row.stock = row.packs.map(function (p) { return p.perBatch + ' × ' + p.name; }).join(' + ');
-        row.note = (sup ? sup + ' only · ' : suppliersOf(g).length > 1 ? 'Any supplier · ' : '') + 'Each batch: ' + row.stock;
+        row.note = (sup ? sup + ' only · ' : suppliersOf(g).length > 1 ? 'Any supplier · ' : '') + 'Each batch: ' + (part ? qty2(perLb) + ' lb from ' : '') + row.stock;
         out.lbs += row.totalLbs;
         if (!known) out.complete = false; else { out.cost += cost; row.cost = money(cost); }
         out.rows.push(row); return;
       }
-      byPound(row, ing, amount);
+      byPound(row, ing, amount, modeOf(l));
       row.item_id = ing.id; row.stock = ing.stockName || ing.name; row.stockSupplier = ing.supplier || '';
       row.note = (sup ? sup + ' only' : suppliersOf(g).length > 1 ? 'Any supplier' : '') ;
       row.note = (row.note ? row.note + ' · ' : '') + row.stock;
@@ -307,23 +337,25 @@ var MixMath = (function () {
         row.missing = true; row.yards = round(yards, 4); row.cf = null;
         out.complete = false; out.lbsKnown = false; out.rows.push(row); return;
       }
-      var o = over[l.ingredient_id], asked = o === 'down' || o === 'up' || o === 'nearest' ? o : (l.round === 'down' || l.round === 'up' ? l.round : 'nearest');
-      var use = pickFit(f, asked, target), chosen = f[use], cost = 0, costKnown = true, lbs = 0, lbsKnown = true;
+      var asked = modeOf(l), part = asked === 'exact' && !f.exact;
+      var use = part ? 'up' : pickFit(f, asked === 'exact' ? 'nearest' : asked, target), chosen = f[use], cost = 0, costKnown = true, lbs = 0, lbsKnown = true;
+      var scale = part ? target / chosen.cf : 1;        /* used as written: open the next whole packages up, use part of the last */
       function describe(x) { return { cf: x.cf, parts: x.parts.map(function (p) { return { package: items[p.index].package, cf: p.cf, perBatch: p.count }; }) }; }
-      row.exact = f.exact; row.asked = asked; row.used = f.exact ? 'exact' : use; row.cf = chosen.cf;
+      row.exact = f.exact; row.asked = asked; row.used = f.exact ? 'exact' : part ? 'partial' : use; row.cf = part ? round(target, 2) : chosen.cf;
+      if (part) { row.partial = true; row.fit = fitOf('cf', target, f.down.cf, f.up.cf, function (cf) { return pctFor(cf / CF_PER_YARD); }); }
       row.options = { down: describe(f.down), up: describe(f.up) };
       row.short = [];
       chosen.parts.forEach(function (p) {
         var i = items[p.index], total = p.count * B, c = n(i.cost), w = n(i.lbs_per_yard);
         row.parts.push({ item_id: i.id, name: i.stockName || i.name, supplier: i.supplier || '', package: i.package, cf: p.cf, perBatch: p.count, total: total });
-        if (ok(c)) cost += total * c; else costKnown = false;
+        if (ok(c)) cost += total * c * scale; else costKnown = false;
         if (i.needs_cost_check) out.unchecked = true;
-        if (ok(w) && w > 0) lbs += total * p.cf / CF_PER_YARD * w; else lbsKnown = false;
+        if (ok(w) && w > 0) lbs += total * p.cf / CF_PER_YARD * w * scale; else lbsKnown = false;
         /* Counted in packages (not pounds) and the last count is under what this takes. */
         if (ok(n(i.onHand)) && !/^(lb|lbs|pound|pounds)$/i.test(String(i.unit || '').trim()) && total > n(i.onHand) + EPS)
           row.short.push({ name: i.stockName || i.name, need: total, have: n(i.onHand) });
       });
-      row.yards = round(B * chosen.cf / CF_PER_YARD, 4);
+      row.yards = round(B * (part ? target : chosen.cf) / CF_PER_YARD, 4);
       row.actualPct = raw > 0 ? round(row.yards / raw * 100, 2) : null;
       var names = [];
       row.parts.forEach(function (p) { if (names.indexOf(p.name) === -1) names.push(p.name); });
@@ -333,6 +365,8 @@ var MixMath = (function () {
       if (costKnown) { out.cost += cost; row.cost = money(cost); } else out.complete = false;
       out.rows.push(row);
     }
+    function qty2(v) { return String(round(v, 2)); }
+    out.partials = out.rows.filter(function (r) { return r.partial; }).map(function (r) { return r.ingredient_id; });
     out.pct = round(out.pct, 3); out.cost = money(out.cost);
     out.lbs = Math.round(out.lbs); out.lbsPerBatch = Math.round(out.lbs / B);
     return out;

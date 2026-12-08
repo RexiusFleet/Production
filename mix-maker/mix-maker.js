@@ -15,7 +15,10 @@
   }
   var db = R.client.schema('mixmaker'), core = R.client.schema('core');
   var S = { me: {}, settings: {}, options: [], ingredients: [], customers: [], mixes: [], lines: [], orders: [],
-            tab: 'mixes', q: '', status: 'open', ostatus: 'open', showOff: false };
+            tab: 'mixes', q: '', status: 'open', ostatus: 'open', showOff: false, can: {} };
+  /* Every mix is approved twice. These are the names the page uses for the two steps. */
+  var STEP = { first: 'Dan', second: 'Mike' };
+  var MIXST = { draft: 'draft', pending: 'waiting for ' + STEP.second, active: 'approved', archived: 'archived' };
   var E = null;   /* the mix being edited */
   var O = null;   /* the order on screen */
   var ORGANIC = { certified: 'Certified for organic use', organic_inputs: 'All organic inputs, not certified', non_organic: 'Non-organic' };
@@ -163,7 +166,7 @@
       swapped[i.id] = 1; edited.push({ id: i.id, name: i.stockName || i.name, unit: costUnit(i), was: i.cost, now: typed[i.id] });
       return Object.assign({}, i, { cost: typed[i.id], needs_cost_check: false });
     });
-    var run = function (n) { return M.manifest({ lines: recipe.lines, ingredients: ings, yards: Y, multiplier: m, batches: n, overrides: overrides, customerId: recipe.customerId || null }); };
+    var run = function (n) { return M.manifest({ lines: recipe.lines, ingredients: ings, yards: Y, multiplier: m, batches: n, overrides: overrides, customerId: recipe.customerId || null, exact: true }); };
     /* the screen also has a weight limit: add batches until one batch is light enough */
     var trial = run(suggested);
     while (trial.lbsKnown && trial.lbsPerBatch > screen.maxLbs && suggested < 50) { suggested++; trial = run(suggested); }
@@ -202,6 +205,7 @@
     if (r.kind === 'split' || r.kind === 'package') return { share: share, total: parts('total') || '—', perBatch: parts('perBatch') || '—' };
     if (r.kind === 'fit') {                              /* one package size to a line: "1 × 3 cu ft bale" */
       var sized = function (key) { return (r.parts || []).map(function (x) { return whole(x[key]) + ' × ' + packName(x.package, x.cf, x[key]); }).join('\n'); };
+      if (r.partial) return { share: share, total: qty(r.cf * batches) + ' cu ft\nfrom ' + sized('total'), perBatch: qty(r.cf) + ' cu ft\nfrom ' + sized('perBatch') };
       return { share: share, total: sized('total') || '—', perBatch: sized('perBatch') || '—' };
     }
     if (r.kind === 'lbs') return { share: share, total: qty(r.totalLbs) + ' lb', perBatch: qty(r.perBatchLbs) + ' lb' };
@@ -230,6 +234,27 @@
     var max = screen ? screen.maxLbs : Number(S.settings.max_batch_lbs) || 0, over = max && m.lbsPerBatch > max;
     return { text: 'About ' + whole(m.lbsPerBatch) + ' lb per batch' + (over ? ', over the ' + whole(max) + ' lb limit' + (screen && screen.set ? ' of ' + screen.name : '') + '. Add a batch.' : '.'), bad: !!over };
   }
+
+  /* ---------- partial packages ----------
+     The recipe is used as written. A line that does not come to whole packages is "partial":
+     the page offers the whole-package amounts either side, and a partial left as it is has
+     to be approved. */
+  function fitQty(f, q) { return qty(q) + (f.unit === 'cf' ? ' cu ft' : ' ' + f.unit); }
+  function partialsOf(w) { return w.man.rows.filter(function (r) { return r.partial && r.fit; }); }
+  function partialText(r) {
+    var f = r.fit, sides = [f.down, f.up].filter(Boolean).map(function (x) { return fitQty(f, x.qty); });
+    return r.name + ': ' + fitQty(f, f.per) + ' a batch. Whole packages would be ' + sides.join(' or ') + '.';
+  }
+  function partialList(rows) { return '<ul class="plist">' + rows.map(function (r) { return '<li>' + esc(partialText(r)) + '</li>'; }).join('') + '</ul>'; }
+  function fitButtons(lineId, r) {
+    var f = r.fit, unit = r.basis === 'volume' ? '%' : ' lb / yd';
+    return '<span class="fitwarn"><b>Partial package:</b> ' + esc(fitQty(f, f.per)) + ' a batch. Change the recipe to whole packages: ' +
+      [f.down, f.up].filter(Boolean).map(function (x) {
+        return '<button type="button" class="btn sm fitbtn" data-fitset="' + esc(lineId) + '" data-val="' + esc(x.amount) + '">Use ' + esc(fitQty(f, x.qty)) +
+          ' <span class="muted">(' + esc(qty(x.amount, 4)) + esc(unit) + ')</span></button>'; }).join(' ') +
+      ' <span class="muted">Left as it is, ' + esc(STEP.second) + ' is asked to approve the partial.</span></span>';
+  }
+  function when(ts) { return ts ? fmtDate(String(ts).slice(0, 10)) : ''; }
 
   /* ================= load ================= */
   async function boot() {
@@ -299,8 +324,10 @@
       core.rpc('fert_inventory'),
       core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf'),
       core.from('fert_costs').select('*'),
-      core.from('fert_reserved').select('*')
+      core.from('fert_reserved').select('*'),
+      db.rpc('my_approvals')
     ]);
+    S.can = (res[13] && !res[13].error && res[13].data) || {};
     S.ingredients = buildIngredients(must(res[0]), must(res[8]), must(res[9]) || [], must(res[10]), must(res[11]), must(res[12]));
     S.customers = must(res[1]); S.mixes = must(res[2]);
     S.lines = must(res[3]).map(function (l) {
@@ -349,8 +376,8 @@
     $('#view').innerHTML =
       '<div class="tools"><input type="search" id="q" placeholder="Search mix or customer" aria-label="Search mixes">' +
       '<select id="fstatus" aria-label="Filter by status"><option value="open">Draft and approved</option>' +
-      '<option value="draft">Draft</option><option value="active">Approved</option><option value="archived">Archived</option></select>' +
-      '<span class="sp"></span><button class="btn primary" id="newMix">New mix</button></div>' +
+      '<option value="draft">Draft</option><option value="pending">Waiting for ' + esc(STEP.second) + '</option><option value="active">Approved</option><option value="archived">Archived</option></select>' +
+      '<span class="sp"></span><button class="btn primary" id="newMix">New mix</button></div><div id="waitNote"></div>' +
       '<div class="scroll"><table><thead><tr><th>Mix</th><th>Customer</th><th class="n">Mix size</th><th class="n">Cost / yd</th>' +
       '<th class="n">Suggested / yd</th><th class="n">Price / yd</th><th class="n">Margin</th><th>Status</th></tr></thead>' +
       '<tbody id="rows"></tbody></table></div>';
@@ -358,6 +385,7 @@
     $('#q').addEventListener('input', function (e) { S.q = e.target.value; mixRows(); });
     $('#fstatus').addEventListener('change', function (e) { S.status = e.target.value; mixRows(); });
     $('#newMix').addEventListener('click', function () { openEditor(null); });
+    $('#waitNote').addEventListener('click', function (e) { if (!e.target.closest('button')) return; S.status = 'pending'; $('#fstatus').value = 'pending'; mixRows(); });
     $('#rows').addEventListener('click', function (e) {
       var b = e.target.closest('[data-open]'); if (b) openEditor(mixById(b.dataset.open));
     });
@@ -370,6 +398,8 @@
       return !q || norm(m.name + ' ' + custName(m.customer_id)).indexOf(q) !== -1;
     });
     $('#count').textContent = list.length + ' of ' + S.mixes.length + ' mixes';
+    var waitN = S.mixes.filter(function (m) { return m.status === 'pending'; }).length;
+    $('#waitNote').innerHTML = waitN && S.status !== 'pending' ? '<button class="link waitlink">' + waitN + ' ' + plural('mix', waitN) + ' waiting for ' + esc(STEP.second) + '\'s approval</button>' : '';
     $('#rows').innerHTML = list.length ? list.map(function (m) {
       var sized = Number(m.default_yards) > 0, w = sized ? work(recipeOfMix(m), m.default_yards) : null;
       var has = w && w.man.rows.length, p = has ? w.price : null, mg = p && w.man.complete ? p.actualMargin : null;
@@ -384,7 +414,7 @@
         '<td class="n mono">' + (has && w.man.complete ? esc(money(p.suggestedPerYard)) : '—') + '</td>' +
         '<td class="n mono">' + esc(money(m.price_per_yard)) + '</td>' +
         '<td class="n mono">' + (mg == null ? '—' : esc(mg.toFixed(1)) + '%' + (mg < floor ? ' <span class="tag bad">Low</span>' : '')) + '</td>' +
-        '<td><span class="tag' + (m.status === 'active' ? ' ok' : '') + '">' + esc(m.status === 'active' ? 'approved' : m.status) + '</span></td></tr>';
+        '<td><span class="tag' + (m.status === 'active' ? ' ok' : m.status === 'pending' ? ' warn' : '') + '">' + esc(MIXST[m.status] || m.status) + '</span></td></tr>';
     }).join('') : '<tr><td colspan="8" class="empty">' +
       (S.mixes.length ? 'No mixes match.' : 'No mixes yet. Choose New mix to build the first one.') + '</td></tr>';
   }
@@ -537,6 +567,7 @@
       '<div class="editor">' +
       '<div class="head"><button class="link" id="back">&#8249; All mixes</button><a class="btn sm invlink" href="../products/#fertilizer" target="_blank" rel="noopener" title="Opens the Fertilizers sheet in the Products tool: what is on hand, at what cost">Inventory on hand &#8599;</a></div>' +
       '<div class="head"><h1 id="title"></h1><span class="tag" id="stTag"></span><span class="tag" id="orgTag" hidden></span></div>' +
+      '<div class="panel apprbox" id="apprBox"></div>' +
 
       '<div class="panel"><div class="grid2">' +
       '<label class="field">Mix name<input id="name" maxlength="160" autocomplete="off"></label>' +
@@ -544,8 +575,7 @@
       '<input id="cust" autocomplete="off" placeholder="Type to find or add a customer">' +
       '<div class="picklist" id="custList" hidden></div></div><small id="custNote"></small></div>' +
       '<label class="field">Description<input id="desc" maxlength="300" autocomplete="off"></label>' +
-      '<label class="field">Status<select id="status"><option value="draft">Draft — still being worked out</option>' +
-      '<option value="active">Approved — ready to quote and order</option><option value="archived">Archived</option></select></label>' +
+      '<label class="field">Status<select id="status"></select><small>Approval is given with the buttons at the bottom of the page.</small></label>' +
       '</div></div>' +
 
       '<div class="panel" data-sec="size"><div class="sect"><h2>Mix size</h2><span class="muted">The mix is priced and split into packages at this size. Each order can use its own.</span></div>' +
@@ -592,12 +622,21 @@
 
       '<label class="field">Notes<textarea id="notes" rows="2" maxlength="2000"></textarea></label>' +
       '<div class="hint" id="hint" role="alert"></div>' +
-      '<div class="actions"><button class="btn primary" id="save">Save mix</button>' +
-      '<button class="btn" id="saveOrder">Save and start an order</button>' +
+      '<div class="actions"><button class="btn primary" id="save">' + (E.status === 'draft' ? 'Save draft' : 'Save mix') + '</button>' +
+      (E.status === 'draft' && S.can.first ? '<button class="btn addbtn" id="approve1">Approve and send to ' + esc(STEP.second) + '</button>' : '') +
+      (E.status === 'pending' && S.can.second ? '<button class="btn addbtn" id="approve2">Approve (' + esc(STEP.second) + ')</button>' : '') +
+      (E.status === 'pending' && (S.can.first || S.can.second) ? '<button class="btn" id="sendBack">Send back to draft</button>' : '') +
+      (E.status === 'active' ? '<button class="btn" id="saveOrder">Save and start an order</button>' : '') +
       '<button class="btn" id="cancel">Cancel</button><span class="sp"></span>' +
       (E.id ? '<button class="btn" id="dupe">Duplicate</button>' : '') + '</div></div>';
 
-    $('#name').value = E.name; $('#desc').value = E.description; $('#status').value = E.status;
+    $('#name').value = E.name; $('#desc').value = E.description;
+    var wasMix = E.id ? mixById(E.id) : null, wasSt = wasMix ? wasMix.status : 'draft';
+    $('#status').innerHTML = '<option value="draft">Draft — still being worked out</option>' +
+      (wasSt === 'pending' ? '<option value="pending">Waiting for ' + esc(STEP.second) + '\'s approval</option>' : '') +
+      (wasSt === 'active' || (wasSt === 'archived' && wasMix.second_approved_at) ? '<option value="active">Approved — ready to quote and order</option>' : '') +
+      '<option value="archived">Archived</option>';
+    $('#status').value = E.status;
     $('#yards').value = E.yards; $('#mult').value = E.multiplier; $('#margin').value = E.margin;
     $('#margin').placeholder = qty(S.settings.default_margin || 0);
     $('#mPrice').value = E.price; $('#mPriceBag').value = E.priceBag; $('#mPriceTote').value = E.priceTote;
@@ -610,7 +649,7 @@
     $('#name').addEventListener('input', function (e) { E.name = e.target.value; drawHead(); });
     $('#desc').addEventListener('input', function (e) { E.description = e.target.value; });
     $('#notes').addEventListener('input', function (e) { E.notes = e.target.value; });
-    $('#status').addEventListener('change', function (e) { E.status = e.target.value; drawHead(); $('#hint').textContent = ''; });
+    $('#status').addEventListener('change', function (e) { E.status = e.target.value; renderEditor(); });
     $('#yards').addEventListener('input', function (e) { E.yards = e.target.value; drawProc(); drawCalc(); });
     $('#mult').addEventListener('input', function (e) { E.multiplier = e.target.value; drawCalc(); });
     $('#margin').addEventListener('input', function (e) { E.margin = e.target.value; drawCalc(); });
@@ -657,20 +696,30 @@
       $(sel).addEventListener('click', function (e) {
         var uc = e.target.closest('[data-ucset]');       /* back to the on-hand cost, or use the incoming cost */
         if (uc) { setCost(uc.dataset.line, uc.dataset.ucset, uc.dataset.val); drawCalc(); return; }
+        var fs = e.target.closest('[data-fitset]');      /* change the recipe to a whole-package amount */
+        if (fs) {
+          var fl = E.lines.find(function (x) { return x.ingredient_id === fs.dataset.fitset; }); if (!fl) return;
+          fl.amount = String(Number(fs.dataset.val)); fl.round = 'nearest';
+          var fin = $('[data-amt="' + fs.dataset.fitset + '"]'); if (fin) { fin.value = fl.amount; fin.classList.remove('err'); }
+          drawCalc(); return;
+        }
         var step = e.target.closest('[data-round]');     /* the step down, the step up, or back to the closest */
         if (step) { E.lines.find(function (x) { return x.ingredient_id === step.dataset.line; }).round = step.dataset.round; drawCalc(); return; }
         var b = e.target.closest('[data-rm]'); if (!b) return;
         E.lines = E.lines.filter(function (x) { return x.ingredient_id !== b.dataset.rm; }); drawLines();
       });
     });
-    $('#save').addEventListener('click', function () { saveMix(false); });
-    $('#saveOrder').addEventListener('click', function () { saveMix(true); });
+    $('#save').addEventListener('click', function () { saveMix(''); });
+    [['saveOrder', 'order'], ['approve1', 'approve1'], ['approve2', 'approve2']].forEach(function (x) {
+      var b = $('#' + x[0]); if (b) b.addEventListener('click', function () { saveMix(x[1]); });
+    });
+    if ($('#sendBack')) $('#sendBack').addEventListener('click', sendBackDialog);
     if (E.id) $('#dupe').addEventListener('click', function () { openEditor(mixById(E.id), true); });
     customerPicker();
   }
   function drawHead() {
     $('#title').textContent = E.name.trim() || 'New mix';
-    var t = $('#stTag'); t.textContent = E.status === 'active' ? 'approved' : E.status; t.className = 'tag' + (E.status === 'active' ? ' ok' : '');
+    var t = $('#stTag'); t.textContent = MIXST[E.status] || E.status; t.className = 'tag' + (E.status === 'active' ? ' ok' : E.status === 'pending' ? ' warn' : '');
     var o = $('#orgTag'); o.hidden = !E.organic; o.textContent = ORGANIC[E.organic] || '';
     o.className = 'tag' + (E.organic === 'non_organic' ? '' : ' ok');
   }
@@ -839,7 +888,7 @@
        under it the line of stock this mix draws on (filled in by drawCalc). */
     function pickRow(l, i) {
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
-      return '<tr><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-using="' + id + '"></span></td>' +
+      return '<tr><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-using="' + id + '"></span><span class="sub" data-fitnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) + '" aria-label="' + esc('Pounds per yard of ' + i.name) + '"></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span class="sub mono" data-tot="' + id + '"></span></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="sub mono" data-pb="' + id + '"></span></td>' +
@@ -869,7 +918,8 @@
         (flagged ? ' <span class="tag warn">Check cost</span>' : '') + (i.active ? '' : ' <span class="tag">Inactive</span>') +
         (i.reserved.length ? ' <span class="tag' + (heldFor(i) ? ' ok' : ' bad') + '" title="This stock is held for specific customers">' +
           esc(heldFor(i) ? 'Reserved for this customer' : 'Reserved for ' + i.reserved.map(custName).filter(Boolean).join(', ')) + '</span>' : '') +
-        (i.source === 'fert' && i.stockName !== i.name ? '<span class="sub">' + esc(i.stockName) + '</span>' : '') + '</td>' +
+        (i.source === 'fert' && i.stockName !== i.name ? '<span class="sub">' + esc(i.stockName) + '</span>' : '') +
+        '<span class="sub" data-fitnote="' + esc(i.id) + '"></span></td>' +
         '<td class="n">' + (i.basis === 'per_yard' ? '<span class="muted">Applied</span>'
           : '<input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + esc(i.id) +
             '" value="' + esc(l.amount) + '" aria-label="' + esc((i.basis === 'volume' ? 'Percent of ' : 'Pounds per yard of ') + i.name) + '">') + '</td>' +
@@ -956,12 +1006,13 @@
           tt.textContent = 'Uses ' + qty(r.totalLbs) + ' lb';
         }
       }
+      var fnote = $('[data-fitnote="' + l.ingredient_id + '"]'); if (fnote) fnote.innerHTML = r && Y && r.partial && r.fit ? fitButtons(l.ingredient_id, r) : '';
       if (ing.source === 'group') drawFit(l, ing, r, Y, w.batches);
       var stock = ing;                                   /* the line of stock a by-name additive draws on */
       if (ing.source === 'pick') {
         stock = (r && r.item_id && S.ingredients.find(function (x) { return x.id === r.item_id; })) || M.eligible(ing.group.items, l.supplier, E.customer_id)[0] || null;
         var us = $('[data-using="' + l.ingredient_id + '"]'), oh = $('[data-oh="' + l.ingredient_id + '"]');
-        if (us && r && r.packs) us.innerHTML = 'Each batch: ' + r.packs.map(function (x) { return '<b>' + x.perBatch + '</b> × ' + esc(x.name) + ' <span class="muted">(' + esc(qty(x.lbs)) + ' lb)</span>'; }).join(' + ');
+        if (us && r && r.packs) us.innerHTML = 'Each batch: ' + (r.partial ? '<b>' + esc(qty(r.perBatchLbs)) + ' lb</b> from ' : '') + r.packs.map(function (x) { return '<b>' + x.perBatch + '</b> × ' + esc(x.name) + ' <span class="muted">(' + esc(qty(x.lbs)) + ' lb)</span>'; }).join(' + ');
         else if (us) us.innerHTML = stock ? 'Using ' + esc(stock.stockName) + (stock.supplier && !l.supplier ? ' · ' + esc(stock.supplier) : '') +
             (stock.reserved.length ? ' <span class="tag ok">Held for this customer</span>' : '')
           : '<span class="badtext">Nothing on the Fertilizers list matches' + (l.supplier ? ' from ' + esc(l.supplier) : '') + '.</span>';
@@ -1005,6 +1056,31 @@
     drawEdits('m', w.edited);
     if (!Y) $('#mBreak').innerHTML = '<dt class="muted">Enter a mix size to price this mix.</dt><dd></dd>';
     drawVessels(w, Y);
+    drawAppr(w, Y);
+  }
+  /* Where the mix stands with its two approvals, and the partial packages being signed off. */
+  function drawAppr(w, Y) {
+    var box = $('#apprBox'); if (!box) return;
+    var m = E.id ? mixById(E.id) : null, st = E.status, ps = Y ? partialsOf(w) : [];
+    var lead = st === 'active' ? 'Approved by ' + STEP.first + (m && m.first_approved_at ? ' on ' + when(m.first_approved_at) : '') + ' and ' + STEP.second + (m && m.second_approved_at ? ' on ' + when(m.second_approved_at) : '') + '.'
+      : st === 'pending' ? STEP.first + ' approved this' + (m && m.first_approved_at ? ' on ' + when(m.first_approved_at) : '') + '. Waiting for ' + STEP.second + '.'
+      : st === 'archived' ? 'Archived.' : 'Draft. It needs ' + STEP.first + '\'s approval, then ' + STEP.second + '\'s, before it can be ordered.';
+    box.innerHTML = '<b>' + esc(lead) + '</b>' +
+      (st === 'draft' && m && m.sent_back_note ? '<div class="badtext">Sent back: ' + esc(m.sent_back_note) + '</div>' : '') +
+      (st !== 'draft' && st !== 'archived' ? '<div class="muted">Changing the recipe, mix size, loss factor, production or organic choice sends it back to draft.</div>' : '') +
+      (ps.length ? '<div class="fitwarn"><b>Partial packages ' + esc(STEP.second) + (st === 'active' ? ' approved' : ' is asked to approve') + ':</b>' + partialList(ps) + '</div>'
+        : Y && w.man.rows.length ? '<div class="muted">Every ingredient comes to whole packages at this size.</div>' : '');
+  }
+  function sendBackDialog() {
+    var id = E.id, m = openModal('<h2>Send back to draft</h2><p class="muted" style="margin:0">The mix goes back to draft and needs both approvals again.</p>' +
+      '<label class="field">What needs to change<textarea id="sb-note" rows="3" maxlength="500"></textarea></label><div class="hint" id="sb-hint" role="alert"></div>' +
+      '<div class="actions"><button class="btn primary" id="sb-ok">Send back</button><button class="btn" id="sb-cancel">Cancel</button></div>');
+    $('#sb-cancel', m).addEventListener('click', closeModal);
+    $('#sb-ok', m).addEventListener('click', async function () {
+      this.disabled = true;
+      try { must(await db.rpc('send_back_mix', { p_mix: id, p_note: $('#sb-note', m).value })); closeModal(); E = null; await refresh('Sent back to draft.'); }
+      catch (err) { this.disabled = false; $('#sb-hint', m).textContent = friendly(err); }
+    });
   }
   /* "Customer paid" when the customer bought everything this line uses; for a packaged
      material drawing on several sizes, says so when only some of them are the customer's. */
@@ -1059,23 +1135,15 @@
       return;
     }
     if (r && Y && !r.missing && num(l.amount) > 0) {
-      html += '<div class="gcol"><span class="glabel">Each batch</span><div class="packs">' + chips(r.parts, 'perBatch') +
-        '<span class="pkeq">' + esc(qty(r.cf)) + ' cu ft</span></div>' +
+      html += '<div class="gcol"><span class="glabel">' + (r.partial ? 'Each batch: ' + esc(qty(r.cf)) + ' cu ft, taken from' : 'Each batch') + '</span><div class="packs">' + chips(r.parts, 'perBatch') +
+        (r.partial ? '' : '<span class="pkeq">' + esc(qty(r.cf)) + ' cu ft</span>') + '</div>' +
         (batches > 1 ? '<span class="gsub">All ' + esc(whole(batches)) + ' batches: ' +
           esc(r.parts.map(function (x) { return whole(x.total) + ' × ' + packName(x.package, x.cf, x.total); }).join(', ')) + '</span>' : '') + '</div>';
-      if (r.exact) html += '<div class="gcol"><span class="glabel">Recipe</span><div><span class="tag ok">Matches exactly</span></div></div>';
-      else {
-        var seg = function (key) {
-          var o = r.options[key], none = !(o.cf > 0), on = r.used === key;
-          return '<button type="button" class="' + (on ? 'on' : '') + '" data-round="' + key + '" data-line="' + esc(id) + '"' + (none ? ' disabled' : '') +
-            ' aria-pressed="' + on + '" title="' + esc(none ? 'Less than one package' : o.parts.map(function (x) { return whole(x.perBatch) + ' × ' + packName(x.package, x.cf, x.perBatch); }).join(' + ')) + '">' +
-            esc(qty(o.cf)) + ' cu ft</button>';
-        };
-        html += '<div class="gcol"><span class="glabel">Recipe calls for ' + esc(qty(r.targetCf)) + ' cu ft. Use</span>' +
-          '<div class="seg">' + seg('down') + seg('up') + '</div>' +
-          '<span class="gsub">' + (r.actualPct != null ? 'Packs out at ' + esc(qty(r.actualPct, 2)) + '% of the mix' : '') +
-          (l.round === 'down' || l.round === 'up' ? ' · <button type="button" class="linkbtn" data-round="nearest" data-line="' + esc(id) + '">use the closest</button>' : ' · the closest') + '</span></div>';
-      }
+      if (r.exact) html += '<div class="gcol"><span class="glabel">Recipe</span><div><span class="tag ok">Whole packages</span></div></div>';
+      else if (r.partial) html += '<div class="gcol">' + fitButtons(id, r) + '</div>';
+      else html += '<div class="gcol"><span class="glabel">Recipe calls for ' + esc(qty(r.targetCf)) + ' cu ft</span>' +
+        '<span class="gsub">Rounded ' + esc(r.used) + ' to whole packages' + (r.actualPct != null ? ', ' + esc(qty(r.actualPct, 2)) + '% of the mix' : '') +
+        ' · <button type="button" class="linkbtn" data-round="nearest" data-line="' + esc(id) + '">use the recipe amount</button></span></div>';
     } else html += '<div class="gcol"><span class="gsub">Enter an amount and a mix size to see the packages in each batch.</span></div>';
     var inUse = {}; ((r && r.parts) || []).forEach(function (x) { inUse[x.item_id] = x; });
     html += '<table class="gstock"><thead><tr><th>Size</th><th>From stock</th><th class="n">On hand</th><th class="n">Cost each</th></tr></thead><tbody>' +
@@ -1168,14 +1236,14 @@
     });
   }
 
-  async function saveMix(thenOrder) {
+  async function saveMix(then) {
     var hint = $('#hint'), byId = ingMap();
     hint.textContent = '';
     function stop(msg, sel) { hint.textContent = msg; var f = sel && $(sel); if (f) f.focus(); }
     var name = E.name.trim(), price = E.price.trim() === '' ? null : num(E.price);
     var yards = E.yards.trim() === '' ? null : num(E.yards), mult = num(E.multiplier);
     var margin = E.margin.trim() === '' ? null : num(E.margin), freight = E.freight.trim() === '' ? 0 : num(E.freight);
-    var approving = E.status === 'active' || thenOrder;
+    var approving = then === 'approve1';
     if (!name && approving) return stop('Give the mix a name.', '#name');
     if (!name) name = 'Untitled mix ' + new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     if (yards !== null && !(yards > 0)) return stop('Mix size has to be a number of yards.', '#yards');
@@ -1200,9 +1268,9 @@
     if (!E.organic) todo.push('an organic choice');
     if (gone) todo.push('a match on the Fertilizers list for ' + gone.name + (gone.supplier ? ' from ' + gone.supplier : ''));
     else if (E.lines.length && !blank.length && !w.man.complete) todo.push('a cost for every ingredient');
-    if (thenOrder && E.status !== 'active') return stop('Set the status to Approved before starting an order.', '#status');
-    if (approving && todo.length) return stop('This mix can\'t be approved yet. It still needs ' + todo.join('; ') + '. Set the status to Draft to save it as it is.', '#status');
-    var btns = [$('#save'), $('#saveOrder')]; btns.forEach(function (b) { b.disabled = true; });
+    if (then === 'order' && E.status !== 'active') return stop('This mix needs ' + STEP.first + '\'s and ' + STEP.second + '\'s approval before an order can be started.');
+    if (approving && todo.length) return stop('This mix can\'t be approved yet. It still needs ' + todo.join('; ') + '. Save it as a draft until then.');
+    var wasStatus = E.status, btns = [$('#save'), $('#saveOrder'), $('#approve1'), $('#approve2')].filter(Boolean); btns.forEach(function (b) { b.disabled = true; });
     try {
       var row = { customer_id: E.customer_id, name: name, description: E.description.trim(), status: E.status,
                   price_per_yard: price, notes: E.notes.trim(), default_yards: yards, multiplier: mult, target_margin: margin,
@@ -1216,9 +1284,20 @@
       must(await db.rpc('save_mix_lines', { p_mix: saved.id, p_lines: lines.map(function (l) {
         return { ref: l.ingredient_id, amount: l.amount, use_large: l.use_large !== false, name: l.name, supplier: l.supplier, round: l.round, costs: l.costs || {} };
       }) }));
+      /* The two approvals. The second is only given to what the first approved: if this save changed the recipe, it is a draft again. */
+      var cur = must(await db.from('mixes').select('status').eq('id', saved.id).single()).status;
+      if (then === 'approve1' && cur === 'draft') must(await db.rpc('approve_mix', { p_mix: saved.id, p_step: 'first', p_partials: partialsOf(w).map(function (r) { return r.ingredient_id; }) }));
+      if (then === 'approve2' && cur === 'pending') must(await db.rpc('approve_mix', { p_mix: saved.id, p_step: 'second', p_partials: [] }));
       E = null; await load();
-      if (thenOrder) { newOrder(mixById(saved.id)); toast('Mix saved.'); }
-      else { render(); toast(saved.status === 'draft' ? 'Draft saved.' + (todo.length ? ' Before it can be approved it needs ' + todo.join('; ') + '.' : ' It has everything it needs to be approved.') : 'Mix saved.'); }
+      var now = (mixById(saved.id) || saved).status;
+      if (then === 'order' && now === 'active') { newOrder(mixById(saved.id)); toast('Mix saved.'); }
+      else {
+        render();
+        toast(now === 'draft' && wasStatus !== 'draft' && wasStatus !== 'archived' ? 'Saved. What gets mixed changed, so this mix is a draft again and needs both approvals.'
+          : now === 'draft' ? 'Draft saved.' + (todo.length ? ' Before it can be approved it needs ' + todo.join('; ') + '.' : ' It is ready for ' + STEP.first + '\'s approval.')
+          : now === 'pending' && then === 'approve1' ? 'Approved. It is now waiting for ' + STEP.second + '.'
+          : now === 'active' && then === 'approve2' ? 'Approved. This mix can now be ordered.' : 'Mix saved.');
+      }
     } catch (err) {
       btns.forEach(function (b) { b.disabled = false; });
       hint.textContent = err && err.code === '23505'
@@ -1335,6 +1414,7 @@
         '<label class="field">Mix date<input id="oDateIn" type="date"></label></div>' +
         '<small id="oWeight"></small></div>' : '') +
 
+      (draft ? '<div class="panel noprint apprbox" id="oAppr" hidden></div>' : '') +
       '<div class="panel"><div class="sect"><h2>Batch sheet</h2><span class="muted noprint" id="oProgress"></span></div>' +
       '<div class="scroll"><table class="sheet"><thead id="sheetHead"></thead><tbody id="sheetBody"></tbody></table></div>' +
       '<div class="sheetfoot"><div id="oProd"></div><div id="oWeightLocked"></div><div id="oNotesOut" class="printonly"></div></div></div>' +
@@ -1408,6 +1488,7 @@
       bn.className = max && per > max ? 'badtext' : '';
       drawBreak('o', w, orderRecipe().margin);
       drawEdits('o', w.edited);
+      drawOrderAppr(w);
       var mx = mixById(O.mix_id) || {};
       $('#oProd').textContent = sheetLine(prodLabel(mx.processing), ORGANIC[mx.organic_status], mx.organic_status);
     } else {
@@ -1418,13 +1499,38 @@
     if (!priceOnly) drawSheet(w, B);
     drawOrderActions();
   }
-  /* On a draft order: keep the mix's choice, or take the other whole-package step for this order. */
+  /* On a draft order: use the recipe as written (a partial package, which needs approving),
+     or round this line down or up to whole packages for this order. */
   function stepPick(r) {
-    var cur = O.overrides[r.ingredient_id] === 'down' || O.overrides[r.ingredient_id] === 'up' ? O.overrides[r.ingredient_id] : '';
+    var cur = O.overrides[r.ingredient_id] === 'down' || O.overrides[r.ingredient_id] === 'up' ? O.overrides[r.ingredient_id] : '', f = r.fit;
     function opt(v, text, off) { return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + (off ? ' disabled' : '') + '>' + esc(text) + '</option>'; }
     return '<select class="stepsel" data-over="' + esc(r.ingredient_id) + '" aria-label="' + esc('Whole packages of ' + r.name + ' per batch') + '">' +
-      opt('', 'As the mix') + opt('down', 'Down to ' + qty(r.options.down.cf) + ' cu ft', !(r.options.down.cf > 0)) +
-      opt('up', 'Up to ' + qty(r.options.up.cf) + ' cu ft') + '</select><span class="sub">Recipe calls for ' + esc(qty(r.targetCf)) + ' cu ft</span>';
+      opt('', 'As the recipe' + (f ? ' (partial)' : '')) + opt('down', f && f.down ? 'Down to ' + fitQty(f, f.down.qty) : 'Round down', f && !f.down) +
+      opt('up', f && f.up ? 'Up to ' + fitQty(f, f.up.qty) : 'Round up') + '</select>' + (f ? '<span class="sub">Recipe calls for ' + esc(fitQty(f, f.per)) + '</span>' : '');
+  }
+  /* The partial packages on this order that the mix was not approved with, and a fingerprint of
+     what an approval of them covers. Any change to the size, batches or rounding needs it again. */
+  function orderNeeds(w) {
+    var mx = mixById(O.mix_id) || {}, okd = Array.isArray(mx.approved_partials) ? mx.approved_partials : [];
+    var rows = partialsOf(w).filter(function (r) { return okd.indexOf(r.ingredient_id) === -1; });
+    var sig = rows.length ? [num(O.yards), w.batches, num(O.multiplier) > 0 ? num(O.multiplier) : 1].join('|') + '|' +
+      rows.map(function (r) { return r.ingredient_id + '=' + r.fit.per; }).sort().join(',') : '';
+    var so = O.saved && O.saved.order, one = !!(so && so.first_approved_at && so.approval_sig === sig), two = one && !!so.second_approved_at;
+    return { rows: rows, sig: sig, first: one, second: two, ok: !rows.length || two };
+  }
+  function drawOrderAppr(w) {
+    var box = $('#oAppr'); if (!box) return;
+    var n = orderNeeds(w), so = O.saved && O.saved.order;
+    box.hidden = !n.rows.length; if (!n.rows.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<b>At this size the order leaves partial packages that were not approved on the mix.</b>' + partialList(n.rows) +
+      '<div>' + esc(n.second ? 'Approved by ' + STEP.first + ' on ' + when(so.first_approved_at) + ' and ' + STEP.second + ' on ' + when(so.second_approved_at) + '.'
+        : n.first ? STEP.first + ' approved this on ' + when(so.first_approved_at) + '. Waiting for ' + STEP.second + '.'
+        : 'It needs ' + STEP.first + '\'s approval, then ' + STEP.second + '\'s, before it can be finalized. Or round those lines to whole packages under Set per batch.') + '</div>' +
+      '<div class="actions">' + (!n.first && S.can.first ? '<button class="btn addbtn" id="oAp1">Approve (' + esc(STEP.first) + ')</button>' : '') +
+      (n.first && !n.second && S.can.second ? '<button class="btn addbtn" id="oAp2">Approve (' + esc(STEP.second) + ')</button>' : '') + '</div>';
+    var b1 = $('#oAp1'), b2 = $('#oAp2');
+    if (b1) b1.addEventListener('click', function () { saveOrder(false, 'first'); });
+    if (b2) b2.addEventListener('click', function () { saveOrder(false, 'second'); });
   }
   function sheetLine(prod, organic, status) { var sc = status ? screenFor(status) : null; return 'Production: ' + prod + ' · Organic: ' + (organic || 'not set') + (sc && sc.set ? ' · ' + sc.name : ''); }
   function prodLine(rows) {
@@ -1449,7 +1555,7 @@
           esc(O.overrides[r.ingredient_id] != null ? O.overrides[r.ingredient_id] : '') + '" placeholder="' + esc(part.perBatch) +
           '" aria-label="' + esc(plural(part.package, 2) + ' of ' + r.name + ' per batch') + '"><span class="sub">' + esc(plural(part.package, 2)) +
           (r.suggested != null ? ' · ' + esc(qty(r.suggested, 1)) + ' worked out' : '') + '</span>'
-          : draft && r.kind === 'fit' && r.exact === false ? stepPick(r) : '') + '</td>' : '') +
+          : draft && r.kind !== 'split' && r.kind !== 'package' && (r.partial || O.overrides[r.ingredient_id] === 'down' || O.overrides[r.ingredient_id] === 'up') ? stepPick(r) : '') + '</td>' : '') +
         cols.map(function (c) {
           var on = !draft && !!O.checks[x.id + '|' + c]; if (on) done++;
           return '<td class="c bx">' + (draft ? '<span class="box"></span>'
@@ -1515,7 +1621,7 @@
       await openOrder(S.orders.find(function (o) { return o.id === row.id; }) || row);
     } catch (err) { $('#hint').textContent = friendly(err); }
   }
-  async function saveOrder(finalize) {
+  async function saveOrder(finalize, approve) {
     var hint = $('#hint'); hint.textContent = '';
     function stop(msg, sel) { hint.textContent = msg; var f = sel && $(sel); if (f) f.focus(); }
     var Y = num(O.yards), mult = num(O.multiplier), price = O.price.trim() === '' ? null : num(O.price);
@@ -1533,6 +1639,8 @@
     var p = w.price, wn = weightNote(w.man, w.screen);
     var mx = mixById(O.mix_id) || {};
     if (finalize && !mx.organic_status) return stop('The mix has no organic choice yet. Set it on the mix before finalizing.');
+    var need = orderNeeds(w);
+    if (finalize && !need.ok) return stop('This order leaves partial packages that were not approved on the mix. It needs ' + STEP.first + '\'s approval, then ' + STEP.second + '\'s, or round those lines to whole packages.');
     var pricing = { costEdits: w.edited, productionLabel: prodLabel(mx.processing), organicLabel: ORGANIC[mx.organic_status] || '', organicStatus: mx.organic_status || '',
                     ingredientsCost: w.man.cost, productionCost: w.prod.cost, production: w.prod.rows, subtotal: p.subtotal, costPerYard: p.costPerYard,
                     margin: rec.margin, finalTotal: p.finalTotal, freight: rec.freight, other: rec.other, passThrough: p.passThrough,
@@ -1546,8 +1654,9 @@
     var btns = [$('#oSave'), $('#oFinal')]; btns.forEach(function (b) { if (b) b.disabled = true; });
     try {
       var id = must(await db.rpc('save_order', { p: payload }));
+      if (approve) must(await db.rpc('approve_order', { p_order: id, p_step: approve, p_sig: need.sig }));
       if (finalize) must(await db.from('orders').update({ status: 'finalized' }).eq('id', id));
-      await load(); toast(finalize ? 'Order finalized. The batch sheet is locked.' : 'Draft saved.');
+      await load(); toast(finalize ? 'Order finalized. The batch sheet is locked.' : approve === 'first' ? 'Approved. The order is now waiting for ' + STEP.second + '.' : approve === 'second' ? 'Approved. The order can be finalized.' : 'Draft saved.');
       await openOrder(S.orders.find(function (o) { return o.id === id; }));
     } catch (err) { btns.forEach(function (b) { if (b) b.disabled = false; }); hint.textContent = friendly(err); }
   }
@@ -1671,7 +1780,10 @@
         return '<label class="field">' + b + ' cu ft bags<input inputmode="numeric" data-pal="' + b + '" value="' + esc(perPalletFor(b)) + '" aria-label="' + b + ' cubic foot bags per pallet"></label>'; }).join('') + '</div></div>' +
       '<div class="panel"><div class="sect"><h2>Production charges</h2><span class="muted">Rate per finished yard by order size, never less than the minimum. These get margin like ingredients.</span></div>' +
       '<div class="scroll"><table><thead><tr><th>Option</th><th class="n">Minimum</th><th>Rate per yard, by order size</th></tr></thead><tbody id="s-opts"></tbody></table></div></div>' +
+      '<div class="panel"><div class="sect"><h2>Approvals</h2><span class="muted">Every mix is approved by ' + esc(STEP.first) + ' first, then by ' + esc(STEP.second) + '. Hub admins can give either approval.</span></div>' +
+      (S.me.is_admin ? '<button class="btn" id="s-appr">Choose who can approve</button>' : '<span class="muted">A hub admin chooses who can approve.</span>') + '</div>' +
       '<div class="hint" id="hint" role="alert"></div><div class="actions"><button class="btn primary" id="s-save">Save settings</button></div></div>';
+    if ($('#s-appr')) $('#s-appr').addEventListener('click', approversDialog);
     var so = screenFor('certified'), sn = screenFor('non_organic');
     $('#s-oname').value = so.name; $('#s-oyd').value = qty(so.maxYards); $('#s-olb').value = so.maxLbs;
     $('#s-nname').value = sn.name; $('#s-nyd').value = qty(sn.maxYards); $('#s-nlb').value = sn.maxLbs; $('#s-min').value = qty(st.min_batch_yards || 0);
@@ -1715,6 +1827,36 @@
         }
         await refresh('Settings saved.');
       } catch (err) { btn.disabled = false; hint.textContent = R.friendly(err); }
+    });
+  }
+
+  /* Who gives each of the two approvals. A tick saves straight away. */
+  async function approversDialog() {
+    var m = openModal('<h2>Who can approve</h2><p class="muted" style="margin:0">Tick who gives each approval. Hub admins can always give either.</p>' +
+      '<div id="ap-body"><p class="muted">Loading…</p></div><div class="hint" id="ap-hint" role="alert"></div>' +
+      '<div class="actions"><span class="sp"></span><button class="btn" id="ap-close">Done</button></div>');
+    $('#ap-close', m).addEventListener('click', function () { closeModal(); refresh(); });
+    var people, picked = {};
+    try {
+      var res = await Promise.all([core.from('people').select('user_id,email,full_name,is_admin').order('email'), db.from('approvers').select('user_id,step')]);
+      people = must(res[0]); must(res[1]).forEach(function (x) { picked[x.user_id + '|' + x.step] = true; });
+    } catch (err) { $('#ap-body', m).innerHTML = '<p>' + esc(R.friendly(err)) + '</p>'; return; }
+    if (!$('#ap-body', m)) return;
+    function box(p, step) {
+      return '<td class="c"><input type="checkbox" data-uid="' + esc(p.user_id) + '" data-step="' + step + '"' + (p.is_admin || picked[p.user_id + '|' + step] ? ' checked' : '') +
+        (p.is_admin ? ' disabled' : '') + ' aria-label="' + esc((p.full_name || p.email) + ' gives ' + STEP[step] + '\'s approval') + '"></td>';
+    }
+    $('#ap-body', m).innerHTML = '<div class="scroll" style="max-height:50vh;overflow:auto"><table><thead><tr><th>Person</th><th class="c">First (' + esc(STEP.first) +
+      ')</th><th class="c">Second (' + esc(STEP.second) + ')</th></tr></thead><tbody>' + people.map(function (p) {
+        return '<tr><td><b>' + esc(p.full_name || p.email) + '</b>' + (p.full_name ? '<span class="sub">' + esc(p.email) + '</span>' : '') +
+          (p.is_admin ? ' <span class="tag">Admin</span>' : '') + '</td>' + box(p, 'first') + box(p, 'second') + '</tr>'; }).join('') + '</tbody></table></div>';
+    $('#ap-body', m).addEventListener('change', async function (e) {
+      var t = e.target; if (!t.dataset.uid) return;
+      t.disabled = true; $('#ap-hint', m).textContent = '';
+      var r = t.checked ? await db.from('approvers').insert({ user_id: t.dataset.uid, step: t.dataset.step })
+                        : await db.from('approvers').delete().eq('user_id', t.dataset.uid).eq('step', t.dataset.step);
+      t.disabled = false;
+      if (r.error) { t.checked = !t.checked; $('#ap-hint', m).textContent = R.friendly(r.error); }
     });
   }
 
