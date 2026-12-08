@@ -155,7 +155,7 @@
   }
   function work(recipe, yards, batches, overrides) {
     var Y = Number(yards) || 0, m = Number(recipe.multiplier) || 1;
-    var suggested = M.suggestBatches(M.rawYards(Y, m), Number(S.settings.max_batch_yards) || 20);
+    var screen = screenFor(recipe.organic), suggested = M.suggestBatches(M.rawYards(Y, m), screen.maxYards);
     var B = batches > 0 ? Math.round(batches) : suggested;
     var typed = typedCosts(recipe.lines), ings = S.ingredients, edited = [], swapped = {};
     if (Object.keys(typed).length) ings = S.ingredients.map(function (i) {
@@ -163,7 +163,12 @@
       swapped[i.id] = 1; edited.push({ id: i.id, name: i.stockName || i.name, unit: costUnit(i), was: i.cost, now: typed[i.id] });
       return Object.assign({}, i, { cost: typed[i.id], needs_cost_check: false });
     });
-    var man = M.manifest({ lines: recipe.lines, ingredients: ings, yards: Y, multiplier: m, batches: B, overrides: overrides, customerId: recipe.customerId || null });
+    var run = function (n) { return M.manifest({ lines: recipe.lines, ingredients: ings, yards: Y, multiplier: m, batches: n, overrides: overrides, customerId: recipe.customerId || null }); };
+    /* the screen also has a weight limit: add batches until one batch is light enough */
+    var trial = run(suggested);
+    while (trial.lbsKnown && trial.lbsPerBatch > screen.maxLbs && suggested < 50) { suggested++; trial = run(suggested); }
+    if (!(batches > 0)) B = suggested;
+    var man = B === suggested ? trial : run(B);
     /* mark each line priced at a typed cost, and keep only the changes this recipe really uses */
     var inUse = {};
     man.rows.forEach(function (r) {
@@ -175,11 +180,11 @@
     var prod = M.production(activeOptions(), recipe.processing, Y);
     var price = M.price({ yards: Y, ingredientsCost: man.cost, productionCost: prod.cost, margin: recipe.margin,
                           freight: recipe.freight, other: recipe.other, pricePerYard: recipe.price });
-    return { man: man, prod: prod, price: price, batches: B, suggested: suggested, edited: edited };
+    return { man: man, prod: prod, price: price, batches: B, suggested: suggested, edited: edited, screen: screen };
   }
   function recipeOfMix(m) {
     return { multiplier: m.multiplier, processing: m.processing || [], margin: marginOf(m.target_margin), freight: m.freight,
-             other: m.other_charges || [], price: m.price_per_yard, customerId: m.customer_id || null,
+             other: m.other_charges || [], price: m.price_per_yard, customerId: m.customer_id || null, organic: m.organic_status || '',
              lines: linesOf(m.id).map(function (l) { return lineOf(l, Number(l.amount)); }) };
   }
 
@@ -202,17 +207,28 @@
     if (r.kind === 'lbs') return { share: share, total: qty(r.totalLbs) + ' lb', perBatch: qty(r.perBatchLbs) + ' lb' };
     return { share: share, total: 'For ' + qty(r.forYards) + ' yd', perBatch: 'For ' + qty(r.forYards / batches) + ' yd' };
   }
+  /* Which screen a mix runs on and what one batch on it holds. Organic mixes (certified, or
+     all organic inputs) use one screen, non-organic the other. Until the mix is classified
+     the smaller of the two is used, so a batch is never planned too big. */
+  function screenFor(status) {
+    var sc = S.settings.screens || {}, mk = function (k, d) { var x = sc[k] || {}; return { key: k, name: x.name || d[0], maxYards: Number(x.max_yards) > 0 ? Number(x.max_yards) : d[1], maxLbs: Number(x.max_lbs) > 0 ? Number(x.max_lbs) : d[2] }; };
+    var org = mk('organic', ['Screen 386', 18, 18000]), non = mk('non_organic', ['Screen 384', 15, 15000]);
+    if (status === 'certified' || status === 'organic_inputs') return Object.assign(org, { set: true });
+    if (status === 'non_organic') return Object.assign(non, { set: true });
+    var small = org.maxYards < non.maxYards ? org : non;
+    return { key: '', name: 'Screen not chosen', maxYards: small.maxYards, maxLbs: Math.min(org.maxLbs, non.maxLbs), set: false };
+  }
   function volumeLine(w) {
     var m = w.man;
     if (!(m.finishedYards > 0)) return '';
-    var lead = m.batches + ' ' + plural('batch', m.batches) + ' × ' + qty(m.rawPerBatch) + ' yd = ' + qty(m.rawYards) + ' yd';
+    var lead = (w.screen && w.screen.set ? w.screen.name + ' · ' : '') + m.batches + ' ' + plural('batch', m.batches) + ' × ' + qty(m.rawPerBatch) + ' yd = ' + qty(m.rawYards) + ' yd';
     return m.multiplier !== 1 ? lead + ' raw blend · ' + qty(m.finishedYards) + ' yd finished' : lead;
   }
-  function weightNote(m) {
+  function weightNote(m, screen) {
     if (!m.rows.length) return { text: '', bad: false };
     if (!m.lbsKnown) return { text: 'Batch weight unknown: some ingredients have no weight per yard yet.', bad: false };
-    var max = Number(S.settings.max_batch_lbs) || 0, over = max && m.lbsPerBatch > max;
-    return { text: 'About ' + whole(m.lbsPerBatch) + ' lb per batch' + (over ? ', over the ' + whole(max) + ' lb limit. Add a batch.' : '.'), bad: !!over };
+    var max = screen ? screen.maxLbs : Number(S.settings.max_batch_lbs) || 0, over = max && m.lbsPerBatch > max;
+    return { text: 'About ' + whole(m.lbsPerBatch) + ' lb per batch' + (over ? ', over the ' + whole(max) + ' lb limit' + (screen && screen.set ? ' of ' + screen.name : '') + '. Add a batch.' : '.'), bad: !!over };
   }
 
   /* ================= load ================= */
@@ -419,7 +435,7 @@
   }
   function editorRecipe() {
     return { multiplier: num(E.multiplier) > 0 ? num(E.multiplier) : 1, processing: E.processing, margin: marginOf(E.margin),
-             freight: num(E.freight) > 0 ? num(E.freight) : 0, other: cleanOther(E.other), price: num(E.price), lines: cleanLines(), customerId: E.customer_id || null };
+             freight: num(E.freight) > 0 ? num(E.freight) : 0, other: cleanOther(E.other), price: num(E.price), lines: cleanLines(), customerId: E.customer_id || null, organic: E.organic || '' };
   }
 
   function priceBoxHtml(prefix, ladderOnly) {
@@ -923,7 +939,7 @@
     $('#aCost').textContent = costCell(adds);
     $('#rCost').textContent = !Y || !w.man.rows.length ? '—'
       : money(w.man.cost) + (w.man.complete ? '' : ' +') + ' · ' + money(w.man.cost / Y) + ' per finished yard';
-    var wn = weightNote(w.man);
+    var wn = weightNote(w.man, w.screen);
     $('#sizeOut').textContent = Y ? volumeLine(w) : 'Enter a mix size.';
     var sn = $('#sizeNote'); sn.textContent = Y ? wn.text : ''; sn.className = wn.bad ? 'badtext' : '';
     drawOrganic();
@@ -1319,21 +1335,21 @@
     $('#oNotesOut').textContent = O.notes ? 'Notes: ' + O.notes : '';
 
     if (draft) {
-      var wn = weightNote(w.man), ow = $('#oWeight'); ow.textContent = wn.text; ow.className = wn.bad ? 'badtext' : '';
-      var per = w.man.rawPerBatch, min = Number(S.settings.min_batch_yards) || 0, max = Number(S.settings.max_batch_yards) || 0;
+      var wn = weightNote(w.man, w.screen), ow = $('#oWeight'); ow.textContent = wn.text; ow.className = wn.bad ? 'badtext' : '';
+      var per = w.man.rawPerBatch, min = Number(S.settings.min_batch_yards) || 0, max = w.screen.maxYards;
       $('#oBatches').placeholder = String(w.suggested);
       var op = $('#oPer'); if (op !== document.activeElement) { op.value = w.man.finishedYards > 0 ? qty(w.man.rawPerBatch) : ''; op.classList.remove('err'); }
       var bn = $('#oBatchNote');
       bn.textContent = !(w.man.finishedYards > 0) ? '' : num(O.batches) >= 1 && num(O.batches) !== w.suggested
         ? 'Worked out: ' + w.suggested + '. ' + (max && per > max ? 'Each batch is over the ' + qty(max) + ' yd limit.' : min && per < min && w.batches > 1 ? 'Each batch is under ' + qty(min) + ' yd.' : '')
-        : 'Worked out from a ' + qty(max) + ' yd blender. Type a number to change it.';
+        : 'Worked out for ' + (w.screen.set ? w.screen.name : 'the smaller screen, until the mix has an organic choice') + ': ' + qty(max) + ' yd or ' + whole(w.screen.maxLbs) + ' lb a batch. Type a number to change it.';
       bn.className = max && per > max ? 'badtext' : '';
       drawBreak('o', w, orderRecipe().margin);
       drawEdits('o', w.edited);
       var mx = mixById(O.mix_id) || {};
-      $('#oProd').textContent = sheetLine(prodLabel(mx.processing), ORGANIC[mx.organic_status]);
+      $('#oProd').textContent = sheetLine(prodLabel(mx.processing), ORGANIC[mx.organic_status], mx.organic_status);
     } else {
-      $('#oProd').textContent = sp.productionLabel ? sheetLine(sp.productionLabel, sp.organicLabel) : prodLine(sp.production || []);
+      $('#oProd').textContent = sp.productionLabel ? sheetLine(sp.productionLabel, sp.organicLabel, sp.organicStatus) : prodLine(sp.production || []);
       $('#oWeightLocked').textContent = sp.weightNote || '';
       drawSavedPrice(sp); drawEdits('o', sp.costEdits);
     }
@@ -1348,7 +1364,7 @@
       opt('', 'As the mix') + opt('down', 'Down to ' + qty(r.options.down.cf) + ' cu ft', !(r.options.down.cf > 0)) +
       opt('up', 'Up to ' + qty(r.options.up.cf) + ' cu ft') + '</select><span class="sub">Recipe calls for ' + esc(qty(r.targetCf)) + ' cu ft</span>';
   }
-  function sheetLine(prod, organic) { return 'Production: ' + prod + ' · Organic: ' + (organic || 'not set'); }
+  function sheetLine(prod, organic, status) { var sc = status ? screenFor(status) : null; return 'Production: ' + prod + ' · Organic: ' + (organic || 'not set') + (sc && sc.set ? ' · ' + sc.name : ''); }
   function prodLine(rows) {
     return rows.length ? 'Production: ' + rows.map(function (r) { return r.name + ' ' + (r.on ? 'YES' : 'NO'); }).join(' · ') : '';
   }
@@ -1452,7 +1468,7 @@
       if (!addsUp(w.man.pct)) return stop('The mix adds up to ' + qty(w.man.pct, 3) + '%, not 100%. Fix the mix before finalizing.');
       if (!w.man.complete) return stop('An ingredient has no cost yet. Add it in the Products tool before finalizing.');
     }
-    var p = w.price, wn = weightNote(w.man);
+    var p = w.price, wn = weightNote(w.man, w.screen);
     var mx = mixById(O.mix_id) || {};
     if (finalize && !mx.organic_status) return stop('The mix has no organic choice yet. Set it on the mix before finalizing.');
     var pricing = { costEdits: w.edited, productionLabel: prodLabel(mx.processing), organicLabel: ORGANIC[mx.organic_status] || '', organicStatus: mx.organic_status || '',
@@ -1578,9 +1594,13 @@
     $('#count').textContent = '';
     $('#view').innerHTML =
       '<div class="editor"><div class="panel"><div class="sect"><h2>Batches</h2><span class="muted">Used to work out how many batches an order needs.</span></div>' +
-      '<div class="grid3"><label class="field">Largest batch, yards<input id="s-max" inputmode="decimal"><small>Raw blend the blender holds.</small></label>' +
-      '<label class="field">Smallest batch, yards<input id="s-min" inputmode="decimal"><small>A warning shows under this.</small></label>' +
-      '<label class="field">Heaviest batch, lbs<input id="s-lbs" inputmode="numeric"><small>A warning shows over this.</small></label></div></div>' +
+      '<div class="grid3"><label class="field">Organic mixes run on<input id="s-oname" maxlength="40"><small>Certified, or all organic inputs.</small></label>' +
+      '<label class="field">Largest batch, yards<input id="s-oyd" inputmode="decimal"><small>Raw blend one batch holds.</small></label>' +
+      '<label class="field">Heaviest batch, lbs<input id="s-olb" inputmode="numeric"><small>Batches are added to stay under this.</small></label>' +
+      '<label class="field">Non-organic mixes run on<input id="s-nname" maxlength="40"></label>' +
+      '<label class="field">Largest batch, yards<input id="s-nyd" inputmode="decimal"></label>' +
+      '<label class="field">Heaviest batch, lbs<input id="s-nlb" inputmode="numeric"></label>' +
+      '<label class="field">Smallest batch, yards<input id="s-min" inputmode="decimal"><small>A warning shows under this.</small></label></div></div>' +
       '<div class="panel"><div class="sect"><h2>Margin</h2></div><div class="grid3">' +
       '<label class="field">Default target margin, %<input id="s-def" inputmode="decimal"><small>Used when a mix does not set its own.</small></label>' +
       '<label class="field">Minimum margin, %<input id="s-floor" inputmode="decimal"><small>A price under this is flagged.</small></label></div></div>' +
@@ -1590,7 +1610,9 @@
       '<div class="panel"><div class="sect"><h2>Production charges</h2><span class="muted">Rate per finished yard by order size, never less than the minimum. These get margin like ingredients.</span></div>' +
       '<div class="scroll"><table><thead><tr><th>Option</th><th class="n">Minimum</th><th>Rate per yard, by order size</th></tr></thead><tbody id="s-opts"></tbody></table></div></div>' +
       '<div class="hint" id="hint" role="alert"></div><div class="actions"><button class="btn primary" id="s-save">Save settings</button></div></div>';
-    $('#s-max').value = qty(st.max_batch_yards || 0); $('#s-min').value = qty(st.min_batch_yards || 0); $('#s-lbs').value = st.max_batch_lbs || '';
+    var so = screenFor('certified'), sn = screenFor('non_organic');
+    $('#s-oname').value = so.name; $('#s-oyd').value = qty(so.maxYards); $('#s-olb').value = so.maxLbs;
+    $('#s-nname').value = sn.name; $('#s-nyd').value = qty(sn.maxYards); $('#s-nlb').value = sn.maxLbs; $('#s-min').value = qty(st.min_batch_yards || 0);
     $('#s-def').value = qty(st.default_margin || 0); $('#s-floor').value = qty(st.min_margin || 0);
     $('#s-opts').innerHTML = S.options.map(function (o) {
       var req = o.requires ? S.options.find(function (x) { return x.id === o.requires; }) : null;
@@ -1603,10 +1625,13 @@
     }).join('');
     $('#s-save').addEventListener('click', async function () {
       var hint = $('#hint'), btn = this; hint.textContent = '';
-      var row = { max_batch_yards: num($('#s-max').value), min_batch_yards: num($('#s-min').value), max_batch_lbs: num($('#s-lbs').value),
+      var scr = { organic: { name: $('#s-oname').value.trim() || 'Screen 386', max_yards: num($('#s-oyd').value), max_lbs: num($('#s-olb').value) },
+                  non_organic: { name: $('#s-nname').value.trim() || 'Screen 384', max_yards: num($('#s-nyd').value), max_lbs: num($('#s-nlb').value) } };
+      if (!(scr.organic.max_yards > 0 && scr.organic.max_lbs > 0 && scr.non_organic.max_yards > 0 && scr.non_organic.max_lbs > 0)) { hint.textContent = 'Batch limits have to be numbers above zero.'; return; }
+      var row = { max_batch_yards: Math.max(scr.organic.max_yards, scr.non_organic.max_yards), min_batch_yards: num($('#s-min').value), max_batch_lbs: Math.max(scr.organic.max_lbs, scr.non_organic.max_lbs), screens: scr,
                   default_margin: num($('#s-def').value), min_margin: num($('#s-floor').value) };
       if (!(row.max_batch_yards > 0) || !(row.min_batch_yards > 0) || !(row.max_batch_lbs > 0)) { hint.textContent = 'Batch limits have to be numbers above zero.'; return; }
-      if (!(row.min_batch_yards < row.max_batch_yards)) { hint.textContent = 'The smallest batch has to be under the largest.'; return; }
+      if (!(row.min_batch_yards < Math.min(scr.organic.max_yards, scr.non_organic.max_yards))) { hint.textContent = 'The smallest batch has to be under the largest.'; return; }
       if (!(row.default_margin >= 0 && row.default_margin < 100) || !(row.min_margin >= 0 && row.min_margin < 100)) { hint.textContent = 'Margins have to be percents under 100.'; return; }
       var pal = {}, palBad = false;
       [].slice.call(app.querySelectorAll('[data-pal]')).forEach(function (i) { var n = num(i.value); if (!(n >= 1 && n <= 500 && n % 1 === 0)) palBad = true; pal[i.dataset.pal] = n; });
