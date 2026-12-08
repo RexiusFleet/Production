@@ -6648,6 +6648,17 @@ function renderMonthEnd(){
       <tbody>${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td class="num">${r.loads}</td><td class="num">${vol(r.yards)}</td></tr>`).join('')}
       <tr style="background:var(--surface-2)"><td><b>Total</b></td><td class="num"><b>${tl}</b></td><td class="num"><b>${vol(ty)}</b></td></tr></tbody></table>`;
   };
+  // each product taken to Retail Yard, with a line for every truck that hauled it and the product's total
+  const prodTruck = rows=>{
+    if(!rows.length) return `<div class="empty" style="padding:14px">Nothing delivered in ${esc(monthName)}${cur ? ' yet' : ''}.</div>`;
+    const vol = y=>`${r1(y)} yd <span class="muted">(${esc(uTxt(y))})</span>`;
+    const prods = group(rows, 'product'), tl = rows.length, ty = r1(rows.reduce((a2,r)=>a2 + num(r.yards), 0));
+    return `<table><thead><tr><th>Product</th><th>Truck</th><th class="num">Loads</th><th class="num">Total volume</th></tr></thead><tbody>${
+      prods.map(pr=>{ const tr = group(rows.filter(r=>(r.product || 'not set') === pr.name), 'truck');
+        return tr.map((t, i)=>`<tr${i === 0 ? ' style="border-top:2px solid var(--rule)"' : ''}><td>${i === 0 ? `<b>${esc(pr.name)}</b>` : ''}</td><td>${esc(t.name)}</td><td class="num">${t.loads}</td><td class="num">${vol(t.yards)}</td></tr>`).join('') +
+          (tr.length > 1 ? `<tr><td></td><td class="muted">All trucks</td><td class="num"><b>${pr.loads}</b></td><td class="num"><b>${vol(pr.yards)}</b></td></tr>` : ''); }).join('')}
+      <tr style="background:var(--surface-2)"><td><b>Total</b></td><td></td><td class="num"><b>${tl}</b></td><td class="num"><b>${vol(ty)}</b></td></tr></tbody></table>`;
+  };
   const outDebris = h.outside.filter(r=>r.debris).map(r=>({what: r.cat || 'Debris', truck: r.hauler + ' (outside)', loads: r.loads || 1, yards: r.yards}));
   // one table per kind of haul back: Ground Debris and Food Waste always, anything else when it has hauls
   const isFood = w=>/food/i.test(String(w||''));
@@ -6660,7 +6671,7 @@ function renderMonthEnd(){
     histCard('Food Waste hauls by truck', 'Hauled back from Retail Yard', table('Truck', group(food, 'truck'), true, 'hauled')) +
     otherNames.map(n=>histCard(`${n} hauls by truck`, 'Hauled back from Retail Yard', table('Truck', group(other.filter(r=>r.what === n), 'truck'), true, 'hauled'))).join('') +
     histCard('Product taken to Retail Yard by truck', 'Confirmed deliveries', table('Truck', group(h.yard, 'truck'), false, 'delivered')) +
-    histCard('Product taken to Retail Yard by product', 'Same loads, split by product', table('Product', group(h.yard, 'product'), false, 'delivered')) +
+    histCard('Product taken to Retail Yard by product and truck', 'Same loads: each product, and which truck took it', prodTruck(h.yard)) +
     histCard('Internal department deliveries', 'For an internal department, delivered to an outside company',
       table('Department · product · delivered to', group(h.internal.map(r=>({...r, line:`${r.dept} · ${r.product || 'product not set'} · ${r.customer}`})), 'line'), false, 'delivered'));
 }
