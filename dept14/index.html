@@ -7,6 +7,7 @@
 <title>Dept 14 - Specialty Product Production</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../config.js"></script>
+<script src="order-sheets.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -329,6 +330,17 @@ table.eom-t{width:100%;border-collapse:collapse;table-layout:fixed}
 .ost{margin-bottom:16px}
 .ost-t td{vertical-align:middle}
 .ost-t td.ost-c{vertical-align:top}
+.up-hint{display:flex;gap:10px;align-items:center;margin:0 0 12px;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:8px;font-size:.85rem}
+.ord-sheets{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px;font-size:.85rem}
+.modal.wide{width:min(1080px,100%)}
+.us-card{display:grid;grid-template-columns:minmax(200px,300px) 1fr;gap:16px;padding:14px 0;border-top:1px solid var(--line)}.us-card:first-of-type{border-top:0;padding-top:0}
+.us-card.off .us-body{opacity:.45}
+.us-thumbs{display:flex;flex-direction:column;gap:8px}.us-thumbs img{width:100%;border:1px solid var(--line-strong);border-radius:6px;cursor:zoom-in;background:#fff}
+.us-top{display:flex;gap:10px;align-items:center;margin-bottom:8px}.us-top b{font-size:1rem}
+.us-warn{font-size:.82rem;margin:6px 0;padding:6px 10px;border-radius:6px;background:color-mix(in srgb,#E3A94B 20%,transparent)}
+.us-lines select.need{outline:2px solid #C2410C}
+.us-skip{font-size:.85rem;margin:0 0 12px;padding:8px 12px;border-radius:8px;background:var(--sunken)}
+@media (max-width:760px){.us-card{grid-template-columns:1fr}}
 .ord-csock{display:flex;gap:6px;margin-top:6px;align-items:center}.ord-csock .in-sfx{flex:0 0 96px}.ord-csock input[type=text]{flex:1;min-width:0}
 .ost-t tr.first td{border-top:2px solid var(--line-strong)}
 .ost-bar{width:160px}
@@ -1155,7 +1167,7 @@ function showCards(){const on=UI.line==='orchid'?UI.table.orchid==='reports':UI.
 function renderToolbar(){
   const T=curTable(),k=tkey(),hidden=UI.hidden[k]||[],grp=UI.group[k]||'',sort=UI.sort[k];
   const jobFilter=UI.line==='biochar'&&UI.table.biochar==='runs';
-  if(T.simple){$('#toolbar').innerHTML=`<input type="search" id="q" placeholder="Search" value="${esc(UI.q)}">${sort?`<button class="btn on" data-clearsort>Sorted: ${T.cols.find(c=>c.k===sort.k)?.l} ${sort.d>0?'↑':'↓'} ✕</button>`:''}<span class="sp"></span>${isSales()?'<span class="count" id="count"></span>':''}${T.addable?`<button class="btn primary" id="add">${T.addLabel}</button>`:''}`;return}
+  if(T.simple){$('#toolbar').innerHTML=`<input type="search" id="q" placeholder="Search" value="${esc(UI.q)}">${sort?`<button class="btn on" data-clearsort>Sorted: ${T.cols.find(c=>c.k===sort.k)?.l} ${sort.d>0?'↑':'↓'} ✕</button>`:''}<span class="sp"></span>${isSales()?'<span class="count" id="count"></span>':''}${isSales()&&UI.line==='biochar'?'<button class="btn" data-upsheets>Upload order sheets</button>':''}${T.addable?`<button class="btn primary" id="add">${T.addLabel}</button>`:''}`;return}
   $('#toolbar').innerHTML=`
     ${jobFilter?`<div style="display:flex;gap:4px">${['','wash','sock','bag'].map(j=>`<button class="btn ${UI.filterJob===j?'on':''}" data-job="${j}">${j?j[0].toUpperCase()+j.slice(1):'All'}</button>`).join('')}</div>`:''}
     <div class="pop"><button class="btn ${hidden.length?'on':''}" data-pop="hide">Hide fields${hidden.length?` (${hidden.length})`:''}</button>
@@ -1878,6 +1890,109 @@ const assignCell=o=>{if(o.done)return '';const st=assignState(o);
   return `<span class="asg-lines">${o.lines.map(l=>{const g=lineProgress(o,l);return `<span class="asg-line ${g.full?'full':g.a>0?'part':''}">${esc(g.name)}: <b>${fmtN(g.a,2)} / ${fmtN(g.q,2)}</b></span>`}).join('')}</span><span class="asg asg-${st}" hidden>${st==='full'?'Assigned':st==='part'?'Part assigned':'Not assigned'}</span>${st==='full'?'':`<button type="button" class="btn asg-btn primary" data-assign="${esc(o.id)}">Assign stock</button>`}${st==='none'?'':`<button type="button" class="btn asg-btn" data-unassign="${esc(o.id)}" title="Put this order's stock back as free">Release</button>`}`};
 const assignText=o=>{const ls=o.lines.filter(l=>+l.assigned>0);return ls.length?ls.map(l=>{const p=saleProduct(o.line,l.key);return `${fmtN(l.assigned,2)} of ${fmtN(l.qty,2)} ${p.unit} ${p.name}`}).join(', '):''};
 const orderSummary=o=>o.lines.map(l=>{const p=saleProduct(o.line,l.key);return `${fmtN(l.qty,2)} ${p.unit} ${p.name}`}).join(', ');
+
+/* ---- Upload order sheets: the customer's "This Pallet Contains" PDFs become draft orders to check and save ---- */
+const SHEET_BUCKET='dept14-orders';
+const sockKeyFor=(z,b)=>SOCK_SIZES.includes(z)&&!b?'SO1:'+z:SOCK_SIZES.includes(z)&&SOCK_BLENDS.includes(b)?`SO1:${z}:${b}`:`SO1:custom:${z}${b?':'+b:''}`;
+async function openSheetFile(f){
+  if(!f||!f.path||!sb)return toast('That sheet isn’t available');
+  const {data,error}=await sb.storage.from(SHEET_BUCKET).createSignedUrl(f.path,600);
+  if(error||!data)return toast('Couldn’t open the sheet');
+  window.open(data.signedUrl,'_blank','noopener');
+}
+function pickSheets(){
+  const inp=document.createElement('input');inp.type='file';inp.accept='application/pdf,.pdf';inp.multiple=true;
+  inp.onchange=()=>{if(inp.files.length)importSheets([...inp.files])};inp.click();
+}
+document.addEventListener('click',e=>{if(e.target.closest('[data-upsheets]'))pickSheets()});
+async function importSheets(files){
+  if(typeof OrderSheets==='undefined')return toast('The sheet reader didn’t load. Refresh and try again.');
+  if(files.length>40)return toast('Upload 40 sheets or fewer at a time');
+  modal('Upload order sheets',`<p class="muted" style="margin:0">Reading ${files.length} sheet${files.length===1?'':'s'}…</p>`);
+  const read=[],skipped=[];
+  for(const f of files){
+    if(f.size>10*1024*1024){skipped.push(`${f.name}: over 10 MB`);continue}
+    try{const r=await OrderSheets.read(f);
+      if(!r.lines.length){skipped.push(`${f.name}: no order found on it (no quantity next to “EACH”)`);continue}
+      if(read.some(x=>x.key===r.key)){skipped.push(`${f.name}: same as another sheet in this upload, so it was left out`);continue}
+      read.push(r)}
+    catch(e){skipped.push(`${f.name}: ${e.message||'couldn’t be read'}`)}
+  }
+  /* sheets for the same job (skid 1 of 3, 2 of 3…) become one order */
+  const cust=custList('biochar').includes('Stormwater Biochar')?'Stormwater Biochar':(custList('biochar')[0]||'');
+  const drafts=[];
+  read.forEach(r=>{
+    let d=r.name&&drafts.find(x=>x.name.toLowerCase()===r.name.toLowerCase());
+    if(!d){d={on:true,customer:cust,name:r.name,date:iso(TODAY),po:'',custom:false,sheets:[],lines:[]};drafts.push(d)}
+    if(r.po&&!d.po)d.po=r.po;d.custom=d.custom||r.custom;d.sheets.push(r);
+    r.lines.forEach(l=>d.lines.push({key:l.len?sockKeyFor(l.len,''):'',qty:l.qty,read:!!l.len}))});
+  drafts.forEach(d=>{const sk=d.sheets.filter(x=>x.skid);
+    d.notes=[d.po?`PO ${d.po}`:'',d.sheets.length>1?`${d.sheets.length} skids: ${d.sheets.map(x=>x.lines.reduce((a,l)=>a+l.qty,0)).join(', ')}`:'',
+      sk.length&&sk[0].skid.of>d.sheets.length?`Sheet says ${sk[0].skid.of} skids, ${d.sheets.length} uploaded`:''].filter(Boolean).join('. ')});
+  if(!drafts.length){modal('Upload order sheets',`<p style="margin:0 0 10px">No orders could be read from ${files.length===1?'that sheet':'those sheets'}.</p><div class="us-skip">${skipped.map(esc).join('<br>')}</div>`,'<button class="btn primary" data-close>Close</button>');return}
+  const prods=saleProducts('biochar');
+  const openNames=new Set((DB.orders||[]).filter(o=>o.line==='biochar'&&!o.done&&o.name).map(o=>o.name.toLowerCase()));
+  const lineRow=(l,di,i)=>`<tr data-d="${di}" data-i="${i}">
+    <td><select data-f="key" class="${l.key?'':'need'}" aria-label="Product"><option value="">Pick the length and blend</option>${prods.map(p=>`<option value="${esc(p.key)}" ${p.key===l.key?'selected':''}>${esc(p.name)}</option>`).join('')}${l.key&&l.key!=='SO1:__custom'&&!prods.some(p=>p.key===l.key)?`<option value="${esc(l.key)}" selected>${esc(saleProduct('biochar',l.key).name)}</option>`:''}<option value="SO1:__custom" ${l.key==='SO1:__custom'?'selected':''}>Custom sock (other length or blend)…</option></select>
+      ${l.key==='SO1:__custom'?`<span class="ord-csock"><span class="in-sfx"><input type="number" data-f="csize" min="0" step="0.5" value="${l.csize??''}" placeholder="Length" aria-label="Sock length in feet" inputmode="decimal"><i>ft</i></span><input type="text" data-f="cblend" value="${esc(l.cblend||'')}" maxlength="40" placeholder="Blend, e.g. 50/50 (blank = Basic)" aria-label="Sock blend" autocomplete="off"></span>`:''}</td>
+    <td style="width:110px"><input type="number" data-f="qty" min="0" step="1" value="${l.qty??''}" aria-label="Quantity"></td>
+    <td style="width:40px"><button type="button" class="btn icon ghost" data-rm aria-label="Remove line">✕</button></td></tr>`;
+  const card=(d,di)=>`<div class="us-card ${d.on?'':'off'}" data-card="${di}">
+    <div class="us-thumbs">${d.sheets.map((x,k)=>`<img src="${x.thumb}" alt="${esc(x.file.name)}" title="${esc(x.file.name)}" data-big="${di}|${k}">`).join('')}</div>
+    <div class="us-body">
+      <div class="us-top"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-on="${di}" ${d.on?'checked':''}><b>${esc(d.name||'Order')}</b></label><span class="muted">${d.sheets.length} sheet${d.sheets.length===1?'':'s'}</span></div>
+      ${d.name&&openNames.has(d.name.toLowerCase())?`<div class="us-warn">There is already an open order named ${esc(d.name)}. Untick this one if it’s the same order.</div>`:''}
+      ${d.custom?'<div class="us-warn">This sheet mentions a custom blend. Use “Custom sock” on the lines that are custom.</div>':''}
+      <div class="in-form" data-d="${di}">
+        <label class="field"><span>Customer</span><select data-h="customer">${custList('biochar').map(c=>`<option ${c===d.customer?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
+        <label class="field"><span>Order date</span><input type="date" data-h="date" value="${d.date}"></label>
+        <label class="field full"><span>Order name</span><input type="text" data-h="name" value="${esc(d.name)}" maxlength="80" autocomplete="off"></label>
+        <label class="field full"><span>Notes</span><input type="text" data-h="notes" value="${esc(d.notes)}" autocomplete="off"></label>
+      </div>
+      <table class="grid us-lines" style="margin-top:8px"><thead><tr><th>Product</th><th>Quantity</th><th></th></tr></thead><tbody>${d.lines.map((l,i)=>lineRow(l,di,i)).join('')}</tbody></table>
+      <button type="button" class="btn" data-addl="${di}" style="margin-top:8px">Add a line +</button>
+    </div></div>`;
+  const count=()=>drafts.filter(d=>d.on).length;
+  const draw=()=>{$('#usList').innerHTML=drafts.map(card).join('');$('#usSave').textContent=`Create ${count()} order${count()===1?'':'s'}`;$('#usSave').disabled=!count()};
+  modal('Upload order sheets',`
+    <p class="muted" style="margin:0 0 10px">Check each order against its sheet. Names, quantities and POs are read from the sheet. The ticked length and the blend logo can’t be read, so pick those. A length that was read is set to Basic: change it if the sheet shows Zapt or a custom blend.</p>
+    ${skipped.length?`<div class="us-skip"><b>Left out</b><br>${skipped.map(esc).join('<br>')}</div>`:''}
+    <div id="usList"></div><div class="err" id="formErr"></div>`,
+    `<button class="btn" data-close>Cancel</button><button class="btn primary" id="usSave"></button>`);
+  const m=$('#modalRoot .modal');m.classList.add('wide');draw();
+  const grab=()=>m.querySelectorAll('#usList tr[data-i]').forEach(tr=>{const l=drafts[+tr.dataset.d].lines[+tr.dataset.i];tr.querySelectorAll('[data-f]').forEach(el=>{l[el.dataset.f]=el.value})});
+  const grabHead=()=>m.querySelectorAll('#usList .in-form[data-d]').forEach(b=>{const d=drafts[+b.dataset.d];b.querySelectorAll('[data-h]').forEach(el=>{d[el.dataset.h]=el.value})});
+  m.addEventListener('change',e=>{
+    if(e.target.dataset.on!=null){grab();grabHead();drafts[+e.target.dataset.on].on=e.target.checked;draw();return}
+    if(e.target.dataset.f==='key'){grab();grabHead();draw()}
+    $('#formErr').textContent=''});
+  m.addEventListener('click',e=>{
+    const big=e.target.closest('[data-big]');if(big){const [a,b]=big.dataset.big.split('|');window.open(URL.createObjectURL(drafts[+a].sheets[+b].file),'_blank','noopener');return}
+    const add=e.target.closest('[data-addl]');if(add){grab();grabHead();drafts[+add.dataset.addl].lines.push({key:'',qty:''});draw();return}
+    const rm=e.target.closest('[data-rm]');if(rm){const tr=rm.closest('tr');grab();grabHead();drafts[+tr.dataset.d].lines.splice(+tr.dataset.i,1);draw()}});
+  $('#usSave').onclick=async()=>{
+    grab();grabHead();const err=t=>{$('#formErr').textContent=t};const go=drafts.filter(d=>d.on);
+    for(const d of go){const who=d.name||'an order';
+      if(!d.date)return err(`Pick the order date for ${who}.`);
+      const ls=d.lines.filter(l=>l.key||+l.qty);if(!ls.length)return err(`Add at least one product to ${who}.`);
+      if(ls.some(l=>!l.key))return err(`Pick the product for each line of ${who}.`);
+      if(ls.some(l=>!(+l.qty>0)))return err(`Enter a quantity for each line of ${who}.`);
+      if(ls.some(l=>l.key==='SO1:__custom'&&!(+l.csize>0)))return err(`Enter the length for each custom sock on ${who}.`)}
+    const btn=$('#usSave');btn.disabled=true;btn.textContent='Saving…';let lost=0;
+    for(const d of go){
+      const id=crypto.randomUUID(),by={};
+      d.lines.filter(l=>l.key).forEach(l=>{const k=l.key==='SO1:__custom'?sockKeyFor(+l.csize,cleanBlend(l.cblend)):l.key;by[k]=(by[k]||0)+(+l.qty)});
+      const sheets=[];
+      if(sb&&Live.hasSheets)for(const [i,x] of d.sheets.entries()){
+        const path=`orders/${id}/${i+1}-${x.file.name.replace(/\.pdf$/i,'').replace(/[^A-Za-z0-9_-]+/g,'_').slice(0,60)||'sheet'}.pdf`;
+        const {error}=await sb.storage.from(SHEET_BUCKET).upload(path,x.file,{contentType:'application/pdf',upsert:false});
+        if(error)lost++;else sheets.push({path,name:x.file.name})}
+      DB.orders.push({id,line:'biochar',date:d.date,customer:String(d.customer||'').trim(),name:String(d.name||'').trim().replace(/\s+/g,' '),so:'',po:d.po||'',ready:false,
+        notes:String(d.notes||'').trim(),done:false,doneOn:null,sheets,lines:Object.entries(by).map(([key,qty])=>({key,qty}))});
+    }
+    saveDB();closeModal();render();toast(`${go.length} order${go.length===1?'':'s'} created${lost?`. ${lost} sheet${lost===1?'':'s'} couldn’t be saved with the order`:''}`);
+  };
+}
 function openOrderForm(rec,line){
   const isNew=!rec,L=line||rec.line;
   const d=isNew?{line:L,date:iso(TODAY),customer:'',name:'',so:'',notes:'',done:false,lines:[{key:'',qty:'',load:''}]}
@@ -1896,6 +2011,8 @@ function openOrderForm(rec,line){
       <td>${d.lines.length>1?`<button type="button" class="btn icon ghost" data-rmline="${i}" aria-label="Remove line">✕</button>`:''}</td></tr>`};
   modal(isNew?'Sales input':L==='biochar'?`Order · ${d.name||fmtDate(d.date)}`:`Order · ${d.customer||''}`,`
     ${isNew?`<div class="seg in-type" role="group" aria-label="Line">${[['biochar','Biochar'],['orchid','Orchid bark']].map(([k,l])=>`<button type="button" data-oline="${k}" aria-pressed="${L===k}">${l}</button>`).join('')}</div>`:''}
+    ${isNew&&L==='biochar'?`<div class="up-hint"><button type="button" class="btn" data-upsheets>Upload order sheets</button><span class="muted">Have the customer’s “This Pallet Contains” PDFs? Upload them and the orders are filled in for you.</span></div>`:''}
+    ${!isNew&&(d.sheets||[]).length?`<div class="ord-sheets"><span class="muted">Order sheets</span>${d.sheets.map((f,i)=>`<button type="button" class="link" data-sheet="${i}">${esc(f.name||'Sheet '+(i+1))}</button>`).join('')}</div>`:''}
     <div class="in-form">
       <label class="field full"><span>Customer</span><input type="text" name="customer" value="${esc(d.customer)}" maxlength="80"></label>
       ${L==='biochar'?`<label class="field full"><span>Order name</span><input type="text" name="oname" value="${esc(d.name||'')}" maxlength="80" autocomplete="off" placeholder="Job or end customer. Shows next to the customer on the production sheet"></label>`:''}
@@ -1916,6 +2033,7 @@ function openOrderForm(rec,line){
   $('#modalRoot .modal').classList.add('in-modal','ord-modal');
   const m=$('#modalRoot'),tb=$('#ordLines');
   m.querySelectorAll('[data-oline]').forEach(b=>b.onclick=()=>{if(b.dataset.oline!==L)openOrderForm(null,b.dataset.oline)});
+  m.querySelectorAll('[data-sheet]').forEach(b=>b.onclick=()=>openSheetFile(d.sheets[+b.dataset.sheet]));
   const val=n=>m.querySelector(`[name=${n}]`);
   const grab=()=>{d.date=val('date').value;if(val('customer'))d.customer=val('customer').value;if(val('oname'))d.name=val('oname').value;if(val('so'))d.so=val('so').value;if(val('po'))d.po=val('po').value;if(val('ready'))d.ready=val('ready').checked;d.notes=val('notes').value;d.done=val('done')?val('done').checked:d.done;
     tb.querySelectorAll('tr[data-i]').forEach(tr=>{const l=d.lines[+tr.dataset.i];tr.querySelectorAll('[data-f]').forEach(el=>{l[el.dataset.f]=el.value})})};
@@ -1947,7 +2065,7 @@ function openOrderForm(rec,line){
     if(lines.some(l=>!(+l.qty>0)))return err('Enter a quantity for each line.');
     clampAsg();
     const wasDone=!isNew&&rec.done;
-    const keep=isNew?{}:{priority:rec.priority??null,readyOn:rec.readyOn||null,carrier:rec.carrier||'',shipDate:rec.shipDate||null,freight:rec.freight??null};
+    const keep=isNew?{}:{sheets:rec.sheets||[],priority:rec.priority??null,readyOn:rec.readyOn||null,carrier:rec.carrier||'',shipDate:rec.shipDate||null,freight:rec.freight??null};
     const out={...keep,id:isNew?crypto.randomUUID():rec.id,line:L,date:d.date,customer:String(d.customer).trim(),name:L==='biochar'?String(d.name||'').trim().replace(/\s+/g,' '):'',so:String(d.so||'').trim(),po:String(d.po||'').trim(),ready:!!d.ready,notes:d.notes.trim(),done:d.done,
       doneOn:d.done?(wasDone?(rec.doneOn||iso(TODAY)):iso(TODAY)):null,lines:lines.map(l=>({key:l.key,qty:+l.qty,...(L==='orchid'&&l.load?{load:l.load}:{}),...(!d.done&&+l.assigned>0?{assigned:Math.min(+l.assigned,+l.qty)}:{})}))};
     if(isNew)DB.orders.push(out);else{Object.keys(rec).forEach(k=>delete rec[k]);Object.assign(rec,out)}
@@ -3393,7 +3511,8 @@ Live.load=async function(){
   Live.hasAtomic=!(await sb.rpc('replace_order_lines',{p_order:'00000000-0000-0000-0000-000000000000',p_lines:[]})).error;
   Live.hasShip=orders.length?'ready' in orders[0]:!(await sb.from('orders').select('ready').limit(1)).error;
   Live.hasName=orders.length?'order_name' in orders[0]:!(await sb.from('orders').select('order_name').limit(1)).error;
-  DB.orders=orders.map(o=>({id:o.id,line:o.line,date:o.order_date,customer:o.customer,name:o.order_name||'',so:o.sales_order_no||'',notes:o.notes||'',done:o.completed,doneOn:o.completed_on||null,priority:o.priority??null,
+  Live.hasSheets=orders.length?'sheets' in orders[0]:!(await sb.from('orders').select('sheets').limit(1)).error;
+  DB.orders=orders.map(o=>({id:o.id,line:o.line,date:o.order_date,customer:o.customer,name:o.order_name||'',sheets:Array.isArray(o.sheets)?o.sheets:[],so:o.sales_order_no||'',notes:o.notes||'',done:o.completed,doneOn:o.completed_on||null,priority:o.priority??null,
     po:o.po||'',ready:!!o.ready,readyOn:o.ready_on||null,carrier:o.carrier||'',shipDate:o.ship_date||null,freight:o.freight_cost!=null?+o.freight_cost:null,
     lines:(o.order_lines||[]).map(l=>({key:l.bin_id?'O:'+bn(l.bin_id):countKeyOf(Live.item(l.item_id),l.custom_size_ft,l.custom_name),qty:+l.qty,...(l.load_type?{load:l.load_type}:{}),...(+l.assigned_qty>0?{assigned:Math.min(+l.assigned_qty,+l.qty)}:{})}))}));
   Live.hasAssign=orders.some(o=>(o.order_lines||[]).length)?orders.some(o=>(o.order_lines||[]).some(l=>'assigned_qty' in l)):!(await sb.from('order_lines').select('assigned_qty').limit(1)).error;
@@ -3455,7 +3574,7 @@ const ROW={
     ...(Live.hasGrates&&r.pct?{grate_profile:r.grate||1,small_pct:r.pct.small,medium_pct:r.pct.medium,lost_pct:r.pct.lost}:{}),...(Live.hasApplied?{orders_applied:r.applied===true}:{})}),
   bag:r=>({id:r.id,production_date:r.date,from_bin_id:Live.binId(r.material),yards_used:+r.yards,pallets:+r.pallets,hours:+r.hours||0,notes:r.notes||null,...(Live.hasApplied?{orders_applied:r.applied===true}:{})}),
   orders:r=>({id:r.id,line:r.line,order_date:r.date,customer:r.customer,sales_order_no:r.so||null,notes:r.notes||null,completed:!!r.done,completed_on:r.done?(r.doneOn||iso(TODAY)):null,...(Live.hasPrio?{priority:r.done?null:(r.priority??null)}:{}),
-    ...(Live.hasShip?{po:r.po||null,ready:!!r.ready}:{}),...(Live.hasName?{order_name:r.line==='biochar'&&r.name?r.name:null}:{})}),
+    ...(Live.hasShip?{po:r.po||null,ready:!!r.ready}:{}),...(Live.hasName?{order_name:r.line==='biochar'&&r.name?r.name:null}:{}),...(Live.hasSheets?{sheets:r.sheets||[]}:{})}),
   purch:r=>{const raw=Object.entries(PURCH_RAW).find(([,n])=>n===r.material)||(lbItems().includes(r.material)?['MAT:'+r.material]:null);
     return raw?{id:r.id,purchase_date:r.date,line:'biochar',item_id:itemOfKey(raw[0]).item_id,bin_id:null,amount:+r.amount,po:r.po||null,notes:r.notes||null}
               :{id:r.id,purchase_date:r.date,line:'orchid',item_id:null,bin_id:Live.binId(r.material),amount:+r.amount,po:r.po||null,notes:r.notes||null}},
