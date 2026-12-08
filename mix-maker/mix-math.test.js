@@ -163,7 +163,7 @@ const lime = [
   { id: 'f:n1', source: 'fert', name: 'Nutra Rich', stockName: 'Nutra Rich Bags', basis: 'weight', supplier: 'Stutzmans', cost: 0.3, reserved: [] },
   { id: 'f:n2', source: 'fert', name: 'Nutra Rich', stockName: 'Nutra Rich Totes', basis: 'weight', supplier: 'Stutzmans', cost: 0.28, reserved: [] }];
 const lg = M.groups(lime), lk = M.groupKey('4 Way Lime');
-eq([!!lg[lk], lg[lk].basis, !!lg[M.groupKey('Nutra Rich')], !!M.groups(lime, true)[M.groupKey('Nutra Rich')]], [true, 'weight', false, true], 'by the pound: one name from two suppliers is one ingredient; one supplier stays line by line');
+eq([!!lg[lk], lg[lk].basis, !!lg[M.groupKey('Nutra Rich')]], [true, 'weight', true], 'by the pound: lines that share a name are one ingredient');
 const lm = sup => M.manifest({ ingredients: lime, yards: 10, multiplier: 1, batches: 2, customerId: null, lines: [{ ingredient_id: 'p:b', amount: 100 }, { ingredient_id: lk, name: '4 Way Lime', supplier: sup, amount: 5 }] }).rows[1];
 eq([lm('').item_id, lm('').totalLbs, lm('').cost, lm('').note], ['f:b', 50, 10, 'Any supplier · 4 Way Lime Bags'], 'any supplier: the cheaper line, held stock left alone');
 eq([lm('Marion Ag').item_id, lm('Marion Ag').cost, lm('Marion Ag').note], ['f:a', 12, 'Marion Ag only · 4 Way Lime Bags'], 'one supplier: that supplier\'s line and cost');
@@ -174,4 +174,10 @@ const stepIng = [{ id: 'p:a', source: 'bulk', name: 'Bark', basis: 'volume', pac
                  { id: 'p:s', source: 'bulk', name: 'Sand', basis: 'volume', package: 'yard', yards_per_package: 1, cost: 40, min_yards: 0.25 }];
 const sm = M.manifest({ ingredients: stepIng, yards: 10, multiplier: 1, batches: 3, lines: [{ ingredient_id: 'p:a', amount: 90 }, { ingredient_id: 'p:s', amount: 10 }] });
 eq([sm.rows[1].perBatchYards, sm.rows[1].yards, sm.rows[1].rounded, sm.rows[1].cost, sm.rows[0].rounded], [0.25, 0.75, true, 30, undefined], 'bulk minimum: 0.333 yd a batch becomes one 0.25 yd step, priced at what is used');
+// --- an additive stocked in bags and totes: pick the name, the batch says which packages
+const clay = [{ id: 'f:t', source: 'fert', name: 'Calcined Clay', stockName: 'Calcined Clay (tote)', basis: 'weight', min_lbs: 2500, supplier: 'EP', cost: 0.30, unit: 'totes', reserved: [] },
+              { id: 'f:g', source: 'fert', name: 'Calcined Clay', stockName: 'Calcined Clay (bags)', basis: 'weight', min_lbs: 50, supplier: 'EP', cost: 0.35, unit: 'bags', reserved: [] }];
+const cm = (yards, amt) => M.manifest({ ingredients: clay, yards: yards, multiplier: 1, batches: 1, lines: [{ ingredient_id: M.groupKey('Calcined Clay'), name: 'Calcined Clay', supplier: '', amount: amt }] }).rows[0];
+eq([cm(10, 13).packs.map(p => p.perBatch + 'x' + p.lbs).join('+'), cm(10, 13).perBatchLbs, cm(10, 13).rounded, cm(10, 13).cost], ['3x50', 150, true, 52.5], '130 lb a batch: three 50 lb bags');
+eq([cm(100, 26).packs.map(p => p.perBatch + 'x' + p.lbs).join('+'), cm(100, 26).totalLbs, cm(100, 26).cost], ['1x2500+2x50', 2600, 785], '2600 lb a batch: one tote and two bags, each at its own cost');
 console.log(fail ? fail + ' FAILED' : 'all math checks passed');

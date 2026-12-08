@@ -99,7 +99,7 @@ var MixMath = (function () {
       if (i.basis !== 'volume' || !isWhole(i.package) || !packCf(i)) return;
       (out[k] = out[k] || { key: k, name: i.name, basis: 'volume', items: [] }).items.push(i);
     });
-    Object.keys(lb).forEach(function (k) { if (!out[k] && (all || suppliersOf(lb[k]).length > 1)) out[k] = lb[k]; });
+    Object.keys(lb).forEach(function (k) { if (!out[k] && (all || lb[k].items.length > 1)) out[k] = lb[k]; });
     return out;
   }
   function suppliersOf(group) {
@@ -267,6 +267,25 @@ var MixMath = (function () {
       var amount = Number(l.amount), sup = String(l.supplier || '').trim(), items = eligible(g.items, sup, input.customerId), ing = items[0];
       var row = { ingredient_id: l.ingredient_id, name: l.name || g.name, basis: 'weight', kind: 'lbs', amount: amount, supplier: sup, cost: null, note: '' };
       if (!ing) { row.missing = true; row.totalLbs = 0; row.perBatchLbs = 0; out.complete = false; out.rows.push(row); return; }
+      /* Every line comes in whole packages (50 lb bags, 2000 lb totes): work out which packages
+         a batch takes, closest to the recipe, the same way peat moss is filled from bales. */
+      var perLb = Y * amount / B, sized = items.filter(function (x) { return n(x.min_lbs) > 0; });
+      if (sized.length === items.length && perLb > 0) {
+        var f = fit(perLb, sized.map(function (x) { return { cf: Number(x.min_lbs) }; })), ch = f[pickFit(f, l.round || 'nearest', perLb)], cost = 0, known = true;
+        row.packs = ch.parts.map(function (p) {
+          var it = sized[p.index], c = n(it.cost);
+          if (ok(c)) cost += p.count * p.cf * c * B; else known = false;
+          if (it.needs_cost_check) out.unchecked = true;
+          return { item_id: it.id, name: it.stockName || it.name, unit: it.unit || '', lbs: p.cf, perBatch: p.count, total: p.count * B };
+        });
+        row.perBatchLbs = round(ch.cf, 2); row.totalLbs = round(ch.cf * B, 2); row.targetLbs = round(perLb, 2);
+        row.minLbs = f.smallest; row.rounded = Math.abs(ch.cf - perLb) > 0.005;
+        row.item_id = row.packs[0].item_id; row.stock = row.packs.map(function (p) { return p.perBatch + ' × ' + p.name; }).join(' + ');
+        row.note = (sup ? sup + ' only · ' : suppliersOf(g).length > 1 ? 'Any supplier · ' : '') + 'Each batch: ' + row.stock;
+        out.lbs += row.totalLbs;
+        if (!known) out.complete = false; else { out.cost += cost; row.cost = money(cost); }
+        out.rows.push(row); return;
+      }
       byPound(row, ing, amount);
       row.item_id = ing.id; row.stock = ing.stockName || ing.name; row.stockSupplier = ing.supplier || '';
       row.note = (sup ? sup + ' only' : suppliersOf(g).length > 1 ? 'Any supplier' : '') ;

@@ -167,7 +167,7 @@
     /* mark each line priced at a typed cost, and keep only the changes this recipe really uses */
     var inUse = {};
     man.rows.forEach(function (r) {
-      var ids = [r.ingredient_id].concat((r.parts || []).map(function (x) { return x.item_id; }), r.item_id ? [r.item_id] : []);
+      var ids = [r.ingredient_id].concat((r.parts || []).map(function (x) { return x.item_id; }), r.item_id ? [r.item_id] : [], (r.packs || []).map(function (x) { return x.item_id; }));
       r.edited = ids.some(function (k) { return swapped[k]; });
       ids.forEach(function (k) { inUse[k] = 1; });
     });
@@ -784,7 +784,7 @@
       });
       if (!withGroups) Object.keys(picks).forEach(function (k) {
         var sup = M.suppliersOf(picks[k]).length;
-        if (!used[k]) list.push({ name: picks[k].name, id: k, text: picks[k].name + ' — by the lb, ' + sup + ' suppliers' });
+        if (!used[k]) list.push({ name: picks[k].name, id: k, text: picks[k].name + ' — by the lb, ' + (sup > 1 ? sup + ' suppliers' : picks[k].items.length + ' packages') });
       });
       return '<option value="">' + label + '</option>' + list.sort(function (x, y) { return x.name.localeCompare(y.name); })
         .map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.text) + '</option>'; }).join('');
@@ -831,7 +831,8 @@
       if (ing.source === 'pick') {
         stock = (r && r.item_id && S.ingredients.find(function (x) { return x.id === r.item_id; })) || M.eligible(ing.group.items, l.supplier, E.customer_id)[0] || null;
         var us = $('[data-using="' + l.ingredient_id + '"]'), oh = $('[data-oh="' + l.ingredient_id + '"]');
-        if (us) us.innerHTML = stock ? 'Using ' + esc(stock.stockName) + (stock.supplier && !l.supplier ? ' · ' + esc(stock.supplier) : '') +
+        if (us && r && r.packs) us.innerHTML = 'Each batch: ' + r.packs.map(function (x) { return '<b>' + x.perBatch + '</b> × ' + esc(x.name) + ' <span class="muted">(' + esc(qty(x.lbs)) + ' lb)</span>'; }).join(' + ');
+        else if (us) us.innerHTML = stock ? 'Using ' + esc(stock.stockName) + (stock.supplier && !l.supplier ? ' · ' + esc(stock.supplier) : '') +
             (stock.reserved.length ? ' <span class="tag ok">Held for this customer</span>' : '')
           : '<span class="badtext">Nothing on the Fertilizers list matches' + (l.supplier ? ' from ' + esc(l.supplier) : '') + '.</span>';
         if (oh) oh.innerHTML = stock ? onHandText(stock) : '<span class="muted">—</span>';
