@@ -780,7 +780,7 @@
       var hits = list.filter(function (o) { var f = M.norm(o.find + ' ' + o.detail); return words.every(function (w) { return f.indexOf(w) !== -1; }); });
       box.innerHTML = hits.map(function (o) {
         return '<label class="pkrow" data-text="' + esc(o.text) + '"><input type="checkbox" value="' + esc(o.id) + '"' + (chosen[o.id] ? ' checked' : '') + '>' +
-          '<span class="pkname"><b>' + esc(o.name) + '</b>' + (o.detail ? '<span class="sub">' + esc(o.detail) + '</span>' : '') + '</span>' +
+          '<span class="pkname"><b>' + esc(o.name) + '</b>' + (o.sups > 1 ? ' <span class="tag" title="Once it is in the mix, choose the supplier on its line. It starts as any supplier.">' + o.sups + ' suppliers · choose in the mix</span>' : '') + (o.detail ? '<span class="sub">' + esc(o.detail) + '</span>' : '') + '</span>' +
           '<span class="pkon mono">' + esc(o.onHand) + '</span></label>'; }).join('');
       $('#pk-none', m).textContent = hits.length ? '' : list.length ? 'Nothing matches. Clear the search, or use "New ingredient not on the list".' : 'Everything on the list is already in this mix.';
     }
@@ -904,7 +904,7 @@
       var grouped = function (g, k, what) {
         var sup = M.suppliersOf(g), on = {}, tot = 0, any = false;
         g.items.forEach(function (x) { if (x.onHand != null) { any = true; on[x.unit || ''] = (on[x.unit || ''] || 0) + Number(x.onHand); } });
-        return { name: g.name, id: k, detail: what + (sup.length ? ' · ' + sup.join(', ') : ''), text: g.name + ' — ' + what + (what.indexOf('by the lb') === 0 ? '' : sup.length ? ', ' + sup.length + ' ' + plural('supplier', sup.length) : ''),
+        return { name: g.name, id: k, sups: sup.length, detail: what + (sup.length ? ' · ' + sup.join(', ') : ''), text: g.name + ' — ' + what + (what.indexOf('by the lb') === 0 ? '' : sup.length ? ', ' + sup.length + ' ' + plural('supplier', sup.length) : ''),
           onHand: any ? Object.keys(on).map(function (u) { return qty(on[u]) + (u ? ' ' + u : ''); }).join(' + ') : '',
           find: [g.name].concat(g.items.map(function (x) { return x.stockName + ' ' + (x.supplier || ''); })).join(' ') };
       };
