@@ -71,7 +71,8 @@ tfoot td{background:var(--sunken);font-weight:600;border-bottom:0}
 .sub{display:block;font-size:.76rem;color:var(--muted)}
 .mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
 .numin{width:96px;padding:5px 7px;text-align:right;background:var(--bg);border:1px solid var(--line);border-radius:4px;font-family:var(--f-mono)}
-.numin.err{border-color:var(--bad)}
+.numin.err,#yards.err{border-color:var(--bad)}
+#yards.err{box-shadow:0 0 0 2px color-mix(in srgb,var(--bad) 30%,transparent)}
 .tag{font-family:var(--f-mono);font-size:.64rem;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--line);border-radius:3px;padding:1px 5px;color:var(--muted);white-space:nowrap}
 .tag.warn{color:var(--warn);border-color:var(--warn)}
 .tag.ok{color:var(--ok);border-color:var(--ok)}
@@ -274,6 +275,6 @@ fieldset.choices small{color:var(--muted)}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=10"></script>
-<script src="mix-maker.js?v=24"></script>
+<script src="mix-maker.js?v=26"></script>
 </body>
 </html>
