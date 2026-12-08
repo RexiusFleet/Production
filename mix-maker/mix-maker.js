@@ -242,7 +242,7 @@
   function fitQty(f, q) { return qty(q) + (f.unit === 'cf' ? ' cu ft' : ' ' + f.unit); }
   function partialsOf(w) { return w.man.rows.filter(function (r) { return r.partial && r.fit; }); }
   function partialText(r) {
-    var f = r.fit, sides = [f.down, f.up].filter(Boolean).map(function (x) { return fitQty(f, x.qty); });
+    var f = r.fit, sides = [f.down, f.up, f.few].filter(Boolean).map(function (x) { return fitQty(f, x.qty); });
     return r.name + ': ' + fitQty(f, f.per) + ' a batch. Whole packages would be ' + sides.join(' or ') + '.';
   }
   function partialList(rows) { return '<ul class="plist">' + rows.map(function (r) { return '<li>' + esc(partialText(r)) + '</li>'; }).join('') + '</ul>'; }
@@ -251,12 +251,16 @@
   function fixRows(l, r, w, Y) {
     var f = r.fit, vol = r.basis === 'volume', rec = editorRecipe();
     function show(q) { return vol ? qty(f.unit === 'cf' ? q / 27 : q) + ' yd' : qty(q) + ' lb'; }
-    var sides = [f.down, f.up].filter(Boolean);
+    var sides = [f.down, f.up, f.few].filter(Boolean);
+    function packsText(x) {
+      return (x.packs || []).map(function (q) { return whole(q.count) + ' × ' + (q.name ? q.name + ' (' + qty(q.lbs) + ' lb)' : packName(q.package, q.cf, q.count)); }).join(' + ');
+    }
     return sides.map(function (x, k) {
       var trial = Object.assign({}, rec, { lines: rec.lines.map(function (y) { return y.ingredient_id === l.ingredient_id ? Object.assign({}, y, { amount: x.amount }) : y; }) });
       var tw = work(trial, Y), tr = tw.man.rows.find(function (y) { return y.ingredient_id === l.ingredient_id; });
       return '<tr class="fixrow" data-for="' + esc(l.ingredient_id) + '"><td>' + (k === 0 ? '<b class="badtext">Partial package</b> <span class="muted">' + esc(fitQty(f, f.per)) +
-          ' a batch. Left as it is, ' + esc(STEP.second) + ' is asked to approve it.</span>' : '') + '<span class="fixlabel">Suggested fix' + (sides.length > 1 ? ' ' + (k + 1) : '') + '</span></td>' +
+          ' a batch is not a whole number of packages. Left as it is, ' + esc(STEP.second) + ' is asked to approve it. Or change the recipe to one of these:</span>' : '') + '<span class="fixlabel">Suggested fix' + (sides.length > 1 ? ' ' + (k + 1) : '') + '</span>' +
+          (packsText(x) ? '<span class="fixpacks">Whole packages: <b>' + esc(packsText(x)) + '</b></span>' : '') + '</td>' +
         '<td class="n mono">' + esc(qty(x.amount, 4)) + (vol ? '%' : ' lb/yd') + '</td>' +
         '<td class="n mono">' + esc(show(x.qty * tw.batches)) + '</td>' +
         '<td class="n mono">' + esc(show(x.qty)) + (f.unit === 'cf' ? '<span class="sub">' + esc(qty(x.qty)) + ' cu ft</span>' : '') + '</td>' +
@@ -1146,7 +1150,7 @@
       return;
     }
     if (r && Y && !r.missing && num(l.amount) > 0) {
-      html += '<div class="gcol"><span class="glabel">' + (r.partial ? 'Each batch: ' + esc(qty(r.cf)) + ' cu ft, taken from' : 'Each batch') + '</span><div class="packs">' + chips(r.parts, 'perBatch') +
+      html += '<div class="gcol"><span class="glabel">' + (r.partial ? 'Each batch uses ' + esc(qty(r.cf)) + ' cu ft. Open' : 'Each batch') + '</span><div class="packs">' + chips(r.parts, 'perBatch') +
         (r.partial ? '' : '<span class="pkeq">' + esc(qty(r.cf)) + ' cu ft</span>') + '</div>' +
         (batches > 1 ? '<span class="gsub">All ' + esc(whole(batches)) + ' batches: ' +
           esc(r.parts.map(function (x) { return whole(x.total) + ' × ' + packName(x.package, x.cf, x.total); }).join(', ')) + '</span>' : '') + '</div>';

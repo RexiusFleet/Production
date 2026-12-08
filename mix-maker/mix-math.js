@@ -173,6 +173,30 @@ var MixMath = (function () {
     var down = build(d), up = build(u);
     return { down: down, up: up, exact: d === u, smallest: small / 100 };
   }
+  /* What you would open to take a partial amount from: the fewest whole packages that hold at
+     least the amount without leaving more than a quarter of it over.
+       91 cu ft with 99 and 6.84 cu ft bales → one 99, not fourteen 6.84s
+       10.8 cu ft with 1.5, 3, 10, 20        → a 10 and a 1.5, not a 20
+     Among answers with the same number of packages, the one with the least left over.
+     Nothing that close → null, and the caller falls back to the next whole amount up. */
+  function fewest(targetCf, sizes) {
+    var seen = {}, coins = [];
+    (sizes || []).forEach(function (s, idx) { var u = Math.round(Number(s.cf) * 100); if (u > 0 && !seen[u]) { seen[u] = 1; coins.push({ u: u, idx: idx }); } });
+    coins.sort(function (a, b) { return b.u - a.u; });
+    var T = Math.round(Math.max(0, Number(targetCf) || 0) * 100), cap = Math.floor(T * 1.25);
+    if (!coins.length || !(T > 0) || cap > 3e6) return null;
+    var cnt = new Int32Array(cap + 1), from = new Int8Array(cap + 1), BIGN = 1e9, v, c, best = -1;
+    for (v = 1; v <= cap; v++) {
+      cnt[v] = BIGN; from[v] = -1;
+      for (c = 0; c < coins.length; c++) if (coins[c].u <= v && cnt[v - coins[c].u] + 1 < cnt[v]) { cnt[v] = cnt[v - coins[c].u] + 1; from[v] = c; }
+      if (v >= T && cnt[v] < BIGN && (best < 0 || cnt[v] < cnt[best])) best = v;
+    }
+    if (best < 0) return null;
+    var counts = coins.map(function () { return 0; }), x = best, parts = [];
+    while (x > 0) { counts[from[x]]++; x -= coins[from[x]].u; }
+    coins.forEach(function (k, j) { if (counts[j] > 0) parts.push({ index: k.idx, cf: k.u / 100, count: counts[j] }); });
+    return { cf: best / 100, parts: parts };
+  }
   /* Which of the two to use. "nearest" never picks nothing at all, and a dead
      heat goes up so no batch runs short. */
   function pickFit(f, mode, targetCf) {
@@ -206,7 +230,14 @@ var MixMath = (function () {
     }
     function fitOf(unit, per, down, up, toAmount) {
       function side(q) { return q > 0 ? { qty: round(q, 4), amount: round(toAmount(q), 4) } : null; }
-      return { unit: unit, per: round(per, 4), down: side(down), up: side(up) };
+      return { unit: unit, per: round(per, 4), down: side(down), up: side(up), side: side };
+    }
+    /* say which packages each whole-package amount is, and add the fewest-packages answer when it is a third one */
+    function finish(ft, f, few, packs) {
+      if (ft.down) ft.down.packs = packs(f.down);
+      if (ft.up) ft.up.packs = packs(f.up);
+      if (few && Math.abs(few.cf - f.up.cf) > 0.005) { ft.few = ft.side(few.cf); ft.few.packs = packs(few); }
+      delete ft.side;
     }
     function pctFor(ydPerBatch) { return raw > 0 ? ydPerBatch * B / raw * 100 : 0; }
     function doseFor(lbPerBatch) { return Y > 0 ? lbPerBatch * B / Y : 0; }
@@ -260,7 +291,7 @@ var MixMath = (function () {
           if (ok(stepY) && stepY > 0 && perY > 0) {
             var sy = stepped(perY, stepY, modeOf(l)), eachY = sy.each;
             row.minYards = stepY; row.targetYards = round(perY, 4); row.rounded = !!sy.rounded && Math.abs(eachY - perY) > 0.0005;
-            if (!sy.on && !sy.rounded && Math.min(perY - sy.down, sy.up - perY) > 0.0005) { row.partial = true; row.fit = fitOf('yd', perY, sy.down, sy.up, pctFor); }
+            if (!sy.on && !sy.rounded && Math.min(perY - sy.down, sy.up - perY) > 0.0005) { row.partial = true; row.fit = fitOf('yd', perY, sy.down, sy.up, pctFor); delete row.fit.side; }
             yards = eachY * B;
           }
           row.kind = 'yards'; row.yards = round(yards, 4); row.perBatchYards = round(yards / B, 4);
@@ -281,7 +312,7 @@ var MixMath = (function () {
       if (ok(step) && step > 0 && perLb > 0) {           /* weighed out in steps: whole 50 lb bags, or to the pound */
         var sl = stepped(perLb, step, mode || 'nearest'), each = sl.each;
         row.minLbs = step; row.targetLbs = round(perLb, 2); row.rounded = !!sl.rounded && Math.abs(each - perLb) > 0.005;
-        if (!sl.on && !sl.rounded && Math.min(perLb - sl.down, sl.up - perLb) > 0.005) { row.partial = true; row.fit = fitOf('lb', perLb, sl.down, sl.up, doseFor); }
+        if (!sl.on && !sl.rounded && Math.min(perLb - sl.down, sl.up - perLb) > 0.005) { row.partial = true; row.fit = fitOf('lb', perLb, sl.down, sl.up, doseFor); delete row.fit.side; }
         row.perBatchLbs = round(each, 2); row.totalLbs = round(each * B, 2);
       } else { row.totalLbs = round(Y * amount, 2); row.perBatchLbs = round(Y * amount / B, 2); }
       row.cost = ok(cost) ? row.totalLbs * cost : null;
@@ -299,7 +330,8 @@ var MixMath = (function () {
       if (sized.length === items.length && perLb > 0) {
         var f = fit(perLb, sized.map(function (x) { return { cf: Number(x.min_lbs) }; })), pm = modeOf(l), part = pm === 'exact' && !f.exact;
         /* used as written: the packages to open are the next whole ones up, and only part of the last is used */
-        var ch = part ? f.up : f[pickFit(f, pm === 'exact' ? 'nearest' : pm, perLb)], cost = 0, known = true, scale = part ? perLb / ch.cf : 1;
+        var fewL = part ? fewest(perLb, sized.map(function (x) { return { cf: Number(x.min_lbs) }; })) : null;
+        var ch = part ? (fewL || f.up) : f[pickFit(f, pm === 'exact' ? 'nearest' : pm, perLb)], cost = 0, known = true, scale = part ? perLb / ch.cf : 1;
         row.packs = ch.parts.map(function (p) {
           var it = sized[p.index], c = n(it.cost);
           if (ok(c)) cost += p.count * p.cf * c * B * scale; else known = false;
@@ -309,7 +341,11 @@ var MixMath = (function () {
         var usedLb = part ? perLb : ch.cf;
         row.perBatchLbs = round(usedLb, 2); row.totalLbs = round(usedLb * B, 2); row.targetLbs = round(perLb, 2);
         row.minLbs = f.smallest; row.rounded = !part && Math.abs(ch.cf - perLb) > 0.005;
-        if (part) { row.partial = true; row.fit = fitOf('lb', perLb, f.down.cf, f.up.cf, doseFor); }
+        if (part) {
+          row.partial = true; row.fit = fitOf('lb', perLb, f.down.cf, f.up.cf, doseFor);
+          var lbPacks = function (x) { return x.parts.map(function (p) { return { count: p.count, name: sized[p.index].stockName || sized[p.index].name, lbs: p.cf }; }); };
+          finish(row.fit, f, fewL, lbPacks);
+        }
         row.item_id = row.packs[0].item_id; row.stock = row.packs.map(function (p) { return p.perBatch + ' × ' + p.name; }).join(' + ');
         row.note = (sup ? sup + ' only · ' : suppliersOf(g).length > 1 ? 'Any supplier · ' : '') + 'Each batch: ' + (part ? qty2(perLb) + ' lb from ' : '') + row.stock;
         out.lbs += row.totalLbs;
@@ -338,11 +374,15 @@ var MixMath = (function () {
         out.complete = false; out.lbsKnown = false; out.rows.push(row); return;
       }
       var asked = modeOf(l), part = asked === 'exact' && !f.exact;
-      var use = part ? 'up' : pickFit(f, asked === 'exact' ? 'nearest' : asked, target), chosen = f[use], cost = 0, costKnown = true, lbs = 0, lbsKnown = true;
+      var fewC = part ? fewest(target, items.map(function (i) { return { cf: packCf(i) }; })) : null;
+      var use = part ? 'up' : pickFit(f, asked === 'exact' ? 'nearest' : asked, target), chosen = part ? (fewC || f.up) : f[use], cost = 0, costKnown = true, lbs = 0, lbsKnown = true;
       var scale = part ? target / chosen.cf : 1;        /* used as written: open the next whole packages up, use part of the last */
       function describe(x) { return { cf: x.cf, parts: x.parts.map(function (p) { return { package: items[p.index].package, cf: p.cf, perBatch: p.count }; }) }; }
       row.exact = f.exact; row.asked = asked; row.used = f.exact ? 'exact' : part ? 'partial' : use; row.cf = part ? round(target, 2) : chosen.cf;
-      if (part) { row.partial = true; row.fit = fitOf('cf', target, f.down.cf, f.up.cf, function (cf) { return pctFor(cf / CF_PER_YARD); }); }
+      if (part) {
+        row.partial = true; row.fit = fitOf('cf', target, f.down.cf, f.up.cf, function (cf) { return pctFor(cf / CF_PER_YARD); });
+        finish(row.fit, f, fewC, function (x) { return x.parts.map(function (p) { return { count: p.count, package: items[p.index].package, cf: p.cf }; }); });
+      }
       row.options = { down: describe(f.down), up: describe(f.up) };
       row.short = [];
       chosen.parts.forEach(function (p) {
@@ -463,7 +503,7 @@ var MixMath = (function () {
 
   return { rawYards: rawYards, suggestBatches: suggestBatches, perBatch: perBatch, decompose: decompose, defaultSmall: defaultSmall,
            families: families, groups: groups, groupKey: groupKey, isGroupKey: isGroupKey, packCf: packCf, suppliersOf: suppliersOf,
-           eligible: eligible, fit: fit, pickFit: pickFit, manifest: manifest, tierRate: tierRate, production: production, price: price, vessels: vessels, organicSuggestion: organicSuggestion,
+           eligible: eligible, fit: fit, fewest: fewest, pickFit: pickFit, manifest: manifest, tierRate: tierRate, production: production, price: price, vessels: vessels, organicSuggestion: organicSuggestion,
            isWhole: isWhole, norm: norm, round: round, money: money };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = MixMath;
