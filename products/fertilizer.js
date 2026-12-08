@@ -107,7 +107,7 @@
       listView();
     } catch (err) { S.loaded = false; failScreen(err); }
   }
-  var MORE = 'id,basis,package,yards_per_package,package_cf,min_lbs,supplier,supplier_id,lbs_per_yard,mix_name,organic_class,owner,package_lbs';
+  var MORE = 'id,basis,package,yards_per_package,package_cf,min_lbs,supplier,supplier_id,lbs_per_yard,mix_name,organic_class,owner,package_lbs,packed_cf,yield_cf';
   /* Cubic feet in one package: entered in cu ft; rows from before that only have yards. */
   function cfOf(i) { return i.package_cf != null ? Number(i.package_cf) : i.yards_per_package != null ? Math.round(Number(i.yards_per_package) * 2700) / 100 : null; }
   var DOSE = { weight: 'Additive, dosed by the pound', per_yard: 'Additive, applied per finished yard', volume: 'Packaged bulk material (perlite, peat)' };
@@ -155,7 +155,8 @@
     if (!i.basis) return '<span class="muted">Not used in mixes</span>';
     if (i.basis === 'per_yard') return 'Per finished yard';
     if (i.basis === 'weight') return i.min_lbs == null ? 'Any amount, by the lb' : Number(i.min_lbs) === 1 ? 'To the pound' : '<span class="mono">' + esc(qty(i.min_lbs)) + '</span> lb steps';
-    return cfOf(i) ? '<span class="mono">' + esc(qty(cfOf(i))) + '</span> cu ft<span class="sub">whole ' + esc(i.package || 'package') + '</span>' : '<span class="tag bad">No size</span>';
+    if (i.package === 'yard') return 'Any amount, by the yard' + (i.yield_cf != null ? '<span class="sub">1 ' + esc(packWord(i.unit)) + ' makes ' + esc(qty(Math.round(Number(i.yield_cf) / 27 * 100) / 100)) + ' yd</span>' : '');
+    return cfOf(i) ? '<span class="mono">' + esc(qty(cfOf(i))) + '</span> cu ft<span class="sub">whole ' + esc(i.package || 'package') + (i.packed_cf != null ? ' · ' + esc(qty(i.packed_cf)) + ' cu ft packed' : '') + '</span>' : '<span class="tag bad">No size</span>';
   }
   function costUnit(basis, pkg) { return basis === 'weight' ? 'lb' : basis === 'per_yard' ? 'yd of mix' : basis === 'volume' ? pkg || 'package' : 'each'; }
   /* The singular counting word, for "whole bale" and "$ / bale": bags -> bag. */
@@ -200,8 +201,8 @@
   function valsOf(i) {
     var b = i.basis || '';
     return { name: i.name, supplier: i.supplier || '', unit: i.unit || '',
-             minUnit: b === 'volume' ? 'cf' : b === 'weight' ? 'lb' : b === 'per_yard' ? 'yd' : '',
-             minQty: b === 'volume' ? (cfOf(i) == null ? '' : String(cfOf(i))) : b === 'weight' && i.min_lbs != null ? String(Number(i.min_lbs)) : '',
+             minUnit: b === 'volume' ? (i.package === 'yard' ? 'loose' : 'cf') : b === 'weight' ? 'lb' : b === 'per_yard' ? 'yd' : '',
+             minQty: b === 'volume' && i.package === 'yard' ? '' : b === 'volume' ? (cfOf(i) == null ? '' : String(cfOf(i))) : b === 'weight' && i.min_lbs != null ? String(Number(i.min_lbs)) : '',
              owner: i.owner || 'rexius', who: (i.reserved || []).length ? 'some' : 'any', reserved: (i.reserved || []).slice().sort(),
              cost: i.cost == null ? '' : String(Number(i.cost)), next: i.next_cost == null ? '' : String(Number(i.next_cost)),
              mix_name: i.mix_name || '', org: i.organic_class || '', pkg: i.package_lbs == null ? '' : String(Number(i.package_lbs)) };
@@ -263,19 +264,24 @@
     rows(); setupBar();
   }
   /* A count of bags or totes as pounds, once the weight of one package is known. */
+  /* A count of bales or pallets as usable yards, once what one package makes is known. */
+  function ydOnHand(i) {
+    var cf = i.yield_cf != null ? Number(i.yield_cf) : i.basis === 'volume' && i.package !== 'yard' ? cfOf(i) : null;
+    return cf == null || i.on_hand == null ? null : Math.round(Number(i.on_hand) * cf / 27 * 10) / 10;
+  }
   function lbsOnHand(i) {
     if (i.package_lbs == null || i.on_hand == null || /^(lb|lbs|pound|pounds)$/i.test((i.unit || '').trim())) return null;
     return Math.round(Number(i.on_hand) * Number(i.package_lbs) * 100) / 100;
   }
   function onHandCell(i, last) {
-    return '<span class="mono">' + esc(qty(i.on_hand)) + '</span>' + (lbsOnHand(i) != null ? '<span class="sub noprint mono">' + esc(qty(lbsOnHand(i))) + ' lb</span>' : '') +
+    return '<span class="mono">' + esc(qty(i.on_hand)) + '</span>' + (lbsOnHand(i) != null ? '<span class="sub noprint mono">' + esc(qty(lbsOnHand(i))) + ' lb</span>' : '') + (ydOnHand(i) != null ? '<span class="sub noprint mono" title="Usable in mixes">' + esc(qty(ydOnHand(i))) + ' yd</span>' : '') +
       '<span class="sub noprint">' + (i.counted_on ? esc(day(i.counted_on)) + (i.counted_on < last ? ' · <span class="warntext" title="This item was not in the latest count">older</span>' : '') : 'never counted') + '</span>';
   }
 
   /* ----- setting up: one row of boxes per item ----- */
   function setupRow(i, last) {
     var v = D[i.id] || valsOf(i), id = esc(i.id), paid = v.owner !== 'customer', mix = v.minUnit !== '';
-    var basis = { cf: 'volume', lb: 'weight', yd: 'per_yard' }[v.minUnit] || null, unit = costUnit(basis, packWord(v.unit));
+    var basis = { cf: 'volume', lb: 'weight', yd: 'per_yard', loose: 'volume' }[v.minUnit] || null, unit = costUnit(basis, v.minUnit === 'loose' ? 'yd' : packWord(v.unit));
     var box = function (f, cls, extra) { return '<input class="cell ' + (cls || '') + '" data-f="' + f + '" value="' + esc(v[f]) + '" ' + (extra || '') + ' aria-label="' + esc(f + ' for ' + i.name) + '">'; };
     var pick = function (f, map) { return '<select class="cell" data-f="' + f + '" aria-label="' + esc(f + ' for ' + i.name) + '">' + Object.keys(map).map(function (k) {
       return '<option value="' + esc(k) + '"' + (v[f] === k ? ' selected' : '') + '>' + esc(map[k]) + '</option>'; }).join('') + '</select>'; };
@@ -285,7 +291,7 @@
       '<td>' + box('supplier', '', 'maxlength="80" list="s-sups"') + '</td>' +
       '<td><span class="pair">' + box('unit', 'short', 'maxlength="20" list="s-units" placeholder="bags"') + box('pkg', 'num short', 'inputmode="decimal" placeholder="lb each" title="Pounds in one package"') + '</span></td>' +
       '<td><div class="pair">' + box('minQty', 'num', 'inputmode="decimal" placeholder="' + (v.minUnit === 'cf' ? 'size' : v.minUnit === 'lb' ? 'any' : '') + '"' + (v.minUnit === 'cf' || v.minUnit === 'lb' ? '' : ' disabled')) +
-        pick('minUnit', { '': 'Not used in mixes', cf: 'cu ft · whole ' + packWord(v.unit), lb: 'lb · weighed out', yd: 'per finished yard' }) + '</div></td>' +
+        pick('minUnit', { '': 'Not used in mixes', cf: 'cu ft · whole ' + packWord(v.unit), loose: 'loose · any amount by the yard', lb: 'lb · weighed out', yd: 'per finished yard' }) + '</div></td>' +
       '<td>' + pick('owner', { rexius: 'Rexius', customer: 'Customer' }) + '</td>' +
       '<td>' + pick('who', { any: 'Any customer', some: 'Reserved for…' }) +
         (v.who === 'some' ? '<button type="button" class="linkbtn" data-pick="' + id + '">' + (held.length ? esc(held.join(', ')) : 'Pick customers') + '</button>' : '') + '</td>' +
@@ -404,10 +410,11 @@
     try {
       for (k = 0; k < ids.length; k++) {
         var id = ids[k], i = byId(id); v = D[id]; q = num(v.minQty);
-        var basis = { cf: 'volume', lb: 'weight', yd: 'per_yard' }[v.minUnit] || null, vol = basis === 'volume', paid = v.owner !== 'customer';
+        var loose = v.minUnit === 'loose', basis = { cf: 'volume', lb: 'weight', yd: 'per_yard', loose: 'volume' }[v.minUnit] || null, vol = basis === 'volume', paid = v.owner !== 'customer';
+        if (loose) q = 27;                              /* loose by the yard: one "package" is a yard */
         var r = await core.from('fert_items').update({
           name: v.name.trim(), supplier: v.supplier.trim(), supplier_id: supplierIdFor(v.supplier), unit: v.unit.trim(), owner: v.owner, basis: basis,
-          package: vol ? packWord(v.unit) : null, package_cf: vol ? q : null, yards_per_package: vol ? Math.round(q / 27 * 10000) / 10000 : null,
+          package: loose ? 'yard' : vol ? packWord(v.unit) : null, package_cf: vol ? q : null, yards_per_package: vol ? Math.round(q / 27 * 10000) / 10000 : null,
           min_lbs: basis === 'weight' && v.minQty.trim() !== '' ? q : null, package_lbs: (v.pkg || '').trim() === '' ? null : num(v.pkg),
           mix_name: v.mix_name.trim(), organic_class: basis ? v.org || null : null }).eq('id', id);
         if (r.error) throw new Error((v.name.trim() || i.name) + ': ' + (r.error.code === '23505' ? 'another line already has that name, counted in and supplier.' : R.friendly(r.error)));

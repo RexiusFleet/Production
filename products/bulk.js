@@ -40,8 +40,11 @@
 
   async function load() {
     var res = await Promise.all([core.from('products').select('*').order('name'), core.from('bulk_inventory').select('*'),
-                                 core.from('product_suppliers').select('*'), core.from('suppliers').select('id,name,active')]);
-    var inv = {}, supName = {}, sups = {};
+                                 core.from('product_suppliers').select('*'), core.from('suppliers').select('id,name,active'),
+                                 core.from('product_apps').select('*'), core.from('apps').select('slug,name')]);
+    var inv = {}, supName = {}, sups = {}, appName = {}, apps = {};
+    (res[5].data || []).forEach(function (a) { appName[a.slug] = a.name; });
+    (res[4].data || []).forEach(function (a) { if (appName[a.app_slug]) (apps[a.product_id] = apps[a.product_id] || []).push(appName[a.app_slug]); });
     must(res[1]).forEach(function (b) { inv[b.product_id] = b; });
     /* Suppliers come with sql/core_010_suppliers.sql; until then the column just stays empty. */
     (res[3].data || []).forEach(function (x) { if (x.active) supName[x.id] = x.name; });
@@ -50,7 +53,7 @@
       (sups[l.product_id] = sups[l.product_id] || []).push({ id: l.supplier_id, name: supName[l.supplier_id], primary: l.is_primary, notes: l.notes || '' });
     });
     Object.keys(sups).forEach(function (k) { sups[k].sort(function (a, b) { return (b.primary - a.primary) || a.name.localeCompare(b.name); }); });
-    S.products = must(res[0]).map(function (p) { return Object.assign({}, p, { inv: inv[p.id] || {}, sups: sups[p.id] || [] }); });
+    S.products = must(res[0]).map(function (p) { return Object.assign({}, p, { inv: inv[p.id] || {}, sups: sups[p.id] || [], apps: (apps[p.id] || []).sort() }); });
   }
   /* The supplier column: every supplier of the product as a tag, primary first. */
   function supCell(p) {
@@ -77,7 +80,7 @@
     view.innerHTML =
       '<div class="head"><h1>Bulk Inventory</h1><span class="count" id="b-count"></span></div>' +
       '<div class="tools"><input type="search" id="b-q" placeholder="Search name or category" aria-label="Search bulk inventory">' +
-      '<select id="b-f" aria-label="Filter"><option value="">Everything</option><option value="mix">In Mix Maker</option><option value="nosup">No supplier yet</option><option value="multi">More than one supplier</option>' +
+      '<select id="b-f" aria-label="Filter"><option value="">Everything</option><option value="mix">In Mix Maker</option><option value="mixstd">In Mix Maker: standard products</option><option value="mixonly">In Mix Maker: ingredients only</option><option value="nosup">No supplier yet</option><option value="multi">More than one supplier</option>' +
       '<option value="nocost">No cost yet</option><option value="check">Cost to check</option><option value="noweight">No weight yet</option></select>' +
       '<label class="chk"><input type="checkbox" id="b-off"> Show inactive</label><span class="sp"></span>' +
       (S.me.is_admin ? '<button class="btn" id="b-down">Download list</button><button class="btn" id="b-list">Upload a list</button><button class="btn" id="b-upload">Upload weights</button><button class="btn primary" id="b-add">Add product</button>' : '') + '</div>' +
@@ -106,6 +109,8 @@
     return S.products.filter(function (p) {
       if (!S.showOff && !p.active) return false;
       if (S.filter === 'mix' && !p.inv.in_mixes) return false;
+      if (S.filter === 'mixstd' && !(p.inv.in_mixes && p.apps.length)) return false;
+      if (S.filter === 'mixonly' && !(p.inv.in_mixes && !p.apps.length)) return false;
       if (S.filter === 'nocost' && p.inv.cost_per_yard != null) return false;
       if (S.filter === 'check' && !p.inv.needs_cost_check) return false;
       if (S.filter === 'noweight' && p.lbs_per_yard != null) return false;
@@ -121,7 +126,8 @@
     $('#b-rows').innerHTML = list.length ? list.map(function (p) {
       var b = p.inv, multi = p.sups.length > 1;
       return '<tr class="' + (p.active ? '' : 'off') + (multi ? ' parent' : '') + '"><td class="name"><b>' + esc(p.name) + '</b>' + (p.active ? '' : ' <span class="tag">Inactive</span>') +
-        (p.category ? '<span class="sub">' + esc(p.category) + '</span>' : '') + (minText(b) ? '<span class="sub" data-min="' + esc(p.id) + '">' + esc(minText(b)) + '</span>' : '') + (multi ? '<span class="sub">' + p.sups.length + ' suppliers</span>' : '') + '</td>' +
+        (p.category ? '<span class="sub">' + esc(p.category) + '</span>' : '') + (minText(b) ? '<span class="sub" data-min="' + esc(p.id) + '">' + esc(minText(b)) + '</span>' : '') +
+        (b.in_mixes ? '<span class="sub">' + (p.apps.length ? '<span class="tag ok" title="A standard product: also used in these apps">Standard</span> ' + esc(p.apps.join(', ')) : '<span class="tag" title="Only offered as a Mix Maker ingredient">Mix ingredient only</span>') + '</span>' : '') + (multi ? '<span class="sub">' + p.sups.length + ' suppliers</span>' : '') + '</td>' +
         '<td>' + (multi ? '<span class="muted" style="font-size:.78rem">see lines below</span>' : supCell(p)) + '</td>' +
         '<td class="n"><input class="wt" inputmode="decimal" data-cost="' + esc(p.id) + '" value="' + esc(costText(b.cost_per_yard)) + '" aria-label="Cost per yard of ' + esc(p.name) + '"></td>' +
         '<td data-cu="' + esc(p.id) + '">' + costNote(b) + '</td>' +

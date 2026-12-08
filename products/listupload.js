@@ -4,7 +4,7 @@
      (Fertilizer lines may share a product name; Counted in and Supplier tell them apart.)
      Fertilizers:  Current name in the tool | Product name | Group | Supplier | Counted in |
                    Minimum for a mix | Minimum unit | Paid for by | Cost | Incoming cost |
-                   Name in a recipe | Organic class | Active | Last count | New count | Package size
+                   Name in a recipe | Organic class | Active | Last count | New count | Package size | Makes (cu ft) | Customer specific | Notes
      Bulk:         Current name in the tool | Product name | Category | Supplier | Cost per yard |
                    Counted in | Minimum for a mix | Minimum unit | Lbs per yard | Organic class | In Mix Maker | Active
    Rules: a row is matched by "Current name in the tool" (or, when that is blank, by
@@ -19,11 +19,11 @@
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core'), modalRoot = $('#modalRoot');
   var ORG = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Non-organic' };
-  var UNIT = { cf: 'cu ft', lb: 'lb', yd: 'per yard' };
+  var UNIT = { cf: 'cu ft', lb: 'lb', yd: 'per yard', loose: 'loose yd' };
   var COLS = {
     fert: [['cur', 'Current name in the tool'], ['name', 'Product name'], ['grp', 'Group'], ['supplier', 'Supplier'], ['unit', 'Counted in'],
            ['minQty', 'Minimum for a mix'], ['minUnit', 'Minimum unit'], ['owner', 'Paid for by'], ['cost', 'Cost'], ['next', 'Incoming cost'],
-           ['mix_name', 'Name in a recipe'], ['org', 'Organic class'], ['active', 'Active'], ['last', 'Last count'], ['count', 'New count'], ['pkg', 'Package size']],
+           ['mix_name', 'Name in a recipe'], ['org', 'Organic class'], ['active', 'Active'], ['last', 'Last count'], ['count', 'New count'], ['pkg', 'Package size'], ['yield', 'Makes (cu ft)'], ['cust', 'Customer specific'], ['notes', 'Notes']],
     bulk: [['cur', 'Current name in the tool'], ['name', 'Product name'], ['category', 'Category'], ['supplier', 'Supplier'], ['unit', 'Counted in'],
            ['minQty', 'Minimum for a mix'], ['minUnit', 'Minimum unit'], ['cost', 'Cost per yard'],
            ['lbs', 'Lbs per yard'], ['org', 'Organic class'], ['mix', 'In Mix Maker'], ['active', 'Active']]
@@ -47,14 +47,14 @@
   }
   function yn(v) { var k = norm(v); return k === '' ? undefined : /^(y|yes|true|1|x|active)$/.test(k) ? true : /^(n|no|false|0|inactive)$/.test(k) ? false : null; }
   function orgOf(v) { var k = norm(v); return k === '' ? '' : /certified/.test(k) ? 'certified' : /^non|not/.test(k) ? 'non_organic' : /organic/.test(k) ? 'organic' : null; }
-  function unitOf(v) { var k = norm(v); return k === '' ? '' : /^(cf|cu ft|cubic f|cu foot)/.test(k) ? 'cf' : /^(lb|lbs|pound)/.test(k) ? 'lb' : /yard|^yd/.test(k) ? 'yd' : null; }
+  function unitOf(v) { var k = norm(v); return k === '' ? '' : /loose/.test(k) ? 'loose' : /^(cf|cu ft|cubic f|cu foot)/.test(k) ? 'cf' : /^(lb|lbs|pound)/.test(k) ? 'lb' : /yard|^yd/.test(k) ? 'yd' : null; }
   function packWord(unit) {
     var u = txt(unit).toLowerCase(), known = { bags: 'bag', totes: 'tote', bales: 'bale', jumbos: 'jumbo bale', pallets: 'pallet', boxes: 'box', sacks: 'sack' };
     if (known[u]) return known[u];
     if (!u || /^(lb|lbs|pound|pounds)$/.test(u)) return 'package';
     return (u.length > 3 && /s$/.test(u) ? u.slice(0, -1) : u).slice(0, 20);
   }
-  function minText(u, q) { return u === 'cf' ? q + ' cu ft a package' : u === 'lb' ? (q == null ? 'By the lb, any amount' : 'By the lb, ' + q + ' lb steps') : u === 'yd' ? 'Per finished yard' : ''; }
+  function minText(u, q) { return u === 'loose' ? 'Any amount, by the yard' : u === 'cf' ? q + ' cu ft a package' : u === 'lb' ? (q == null ? 'By the lb, any amount' : 'By the lb, ' + q + ' lb steps') : u === 'yd' ? 'Per finished yard' : ''; }
   function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function show(v) { return v === '' || v == null ? '—' : v === true ? 'Yes' : v === false ? 'No' : String(v); }
 
@@ -71,7 +71,9 @@
     var N = { kind: kind, canCost: false, sups: [], rows: [] }, res, see;
     if (kind === 'fert') {
       res = await Promise.all([core.from('fert_items').select('*'), core.from('fert_costs').select('*'), core.from('suppliers').select('id,name,active'),
-                               core.rpc('fert_inventory'), core.rpc('can_see_costs')]);
+                               core.rpc('fert_inventory'), core.rpc('can_see_costs'), core.from('fert_reserved').select('*'), R.client.schema('mixmaker').from('customers').select('id,name')]);
+      N.custs = res[6].error ? [] : res[6].data || [];
+      var held = {}; (res[5].error ? [] : res[5].data || []).forEach(function (h) { (held[h.item_id] = held[h.item_id] || []).push(h.customer_id); });
       see = !res[4].error && res[4].data === true && !res[1].error;
       var cost = {}, inv = {};
       (see ? res[1].data : []).forEach(function (c) { cost[c.item_id] = c; });
@@ -80,8 +82,10 @@
       N.rows = must(res[0]).map(function (i) {
         var b = i.basis || '', c = cost[i.id] || {}, cf = i.package_cf != null ? Number(i.package_cf) : i.yards_per_package != null ? Math.round(Number(i.yards_per_package) * 2700) / 100 : null;
         return { id: i.id, raw: i, name: i.name, grp: i.grp || '', supplier: supName(N, i.supplier_id) || i.supplier || '', supIds: i.supplier_id ? [i.supplier_id] : [],
-                 unit: i.unit || '', pkg: i.package_lbs == null ? null : Number(i.package_lbs), minUnit: b === 'volume' ? 'cf' : b === 'weight' ? 'lb' : b === 'per_yard' ? 'yd' : '',
-                 minQty: b === 'volume' ? cf : b === 'weight' && i.min_lbs != null ? Number(i.min_lbs) : null,
+                 unit: i.unit || '', pkg: i.package_lbs == null ? null : Number(i.package_lbs), packed: i.packed_cf == null ? null : Number(i.packed_cf), yield: i.yield_cf == null ? null : Number(i.yield_cf), notes: i.notes || '',
+                 custIds: (held[i.id] || []).slice().sort(), cust: (held[i.id] || []).map(function (c) { var x = N.custs.find(function (y) { return y.id === c; }); return x ? x.name : ''; }).filter(Boolean).sort().join('; '),
+                 minUnit: b === 'volume' ? (i.package === 'yard' ? 'loose' : 'cf') : b === 'weight' ? 'lb' : b === 'per_yard' ? 'yd' : '',
+                 minQty: b === 'volume' && i.package === 'yard' ? null : b === 'volume' ? cf : b === 'weight' && i.min_lbs != null ? Number(i.min_lbs) : null,
                  owner: i.owner || 'rexius', cost: c.cost == null ? null : Number(c.cost), next: c.next_cost == null ? null : Number(c.next_cost),
                  mix_name: i.mix_name || '', org: i.organic_class || '', active: i.active !== false,
                  last: inv[i.id] && inv[i.id].on_hand != null ? Number(inv[i.id].on_hand) : null };
@@ -186,7 +190,7 @@
       if (hit.twice && (cur || kind === 'bulk')) { row.problem = 'This item is on the sheet twice (also on row ' + hit.twice + ').'; P.rows.push(row); continue; }
       row.item = it; row.isNew = !it;
       if (it) used[it.id] = g + 1;
-      var was = it || { name: '', grp: '', category: '', supplier: '', supIds: [], unit: '', minUnit: '', minQty: null, owner: 'rexius', cost: null, next: null, mix_name: '', org: '', active: true, lbs: null, mix: false };
+      var was = it || { name: '', grp: '', category: '', supplier: '', supIds: [], unit: '', minUnit: '', minQty: null, owner: 'rexius', cost: null, next: null, mix_name: '', org: '', active: true, lbs: null, mix: false, notes: '', custIds: [], cust: '', packed: null, yield: null, pkg: null };
       var want = {}, bad = function (m) { if (!row.problem) row.problem = m; };
       function put(k, label, v, from) {
         if (v === (from === undefined ? was[k] : from)) return;
@@ -207,9 +211,21 @@
         if (has('grp')) put('grp', 'Group', cell('grp'));
         if (has('unit')) put('unit', 'Counted in', cell('unit'));
         if (has('mix_name')) put('mix_name', 'Name in a recipe', cell('mix_name'));
+        if (has('notes')) put('notes', 'Notes', cell('notes'));
+        if (has('yield')) { var yt = cell('yield'), yv = yt === '' ? null : Math.round(num(yt) * 100) / 100; if (yv !== null && !(yv > 0)) bad('Makes (cu ft) has to be a number, or blank.'); else if (yv !== (was.yield == null ? null : was.yield)) { want.yield = yv; row.changes.push({ label: 'Makes', from: was.yield == null ? '—' : was.yield + ' cu ft', to: yv === null ? '—' : yv + ' cu ft' }); } }
+        if (has('cust')) {                              /* held for these Mix Maker customers only */
+          var cn = cell('cust').split(/\s*;\s*/).map(txt).filter(Boolean), cids = [], lost = '';
+          cn.forEach(function (nm) { var c = (N.custs || []).find(function (y) { return norm(y.name) === norm(nm); }); if (c) { if (cids.indexOf(c.id) === -1) cids.push(c.id); } else lost = nm; });
+          if (lost) bad('Mix Maker has no customer called "' + lost + '". Add the customer there first.');
+          else if (cids.slice().sort().join() !== (was.custIds || []).join()) { want.custIds = cids; row.changes.push({ label: 'Can be used by', from: was.cust || 'Any customer', to: cn.join('; ') || 'Any customer' }); }
+        }
         if (has('pkg')) {                               /* "50 lb bags", "2000 lb totes": pounds in one package. A volume ("4 cu ft bags") is Minimum for a mix, not this. */
-          var pt = cell('pkg'), volume = /cu\.? ?ft|cubic|\byds?\b|yard/i.test(pt) && !/\blbs?\b|pound/i.test(pt);
-          if (!volume) {
+          var pt = cell('pkg'), volume = /cu\.? ?ft|cubic|\bcf\b|\byds?\b|yard/i.test(pt) && !/\blbs?\b|pound/i.test(pt);
+          if (volume) {                                 /* the size it is bought at: "55 cu ft", "2 yd" */
+            var pk = Math.round(num(pt) * (/\byds?\b|yard/i.test(pt) && !/cu\.? ?ft|cubic f|\bcf\b/i.test(pt) ? 27 : 1) * 100) / 100;
+            if (!(pk > 0)) bad('Package size has to start with a number, like "55 cu ft".');
+            else if (pk !== was.packed && !(was.packed == null && pk === was.minQty)) { want.packed = pk; row.changes.push({ label: 'Packed size', from: was.packed == null ? '—' : was.packed + ' cu ft', to: pk + ' cu ft' }); }
+          } else {
             var pv = pt === '' ? null : Math.round(num(pt) * 100) / 100;
             if (pv !== null && !(pv > 0 && pv <= 10000)) bad('Package size has to start with a number of pounds, like "50 lb bags".');
             else if (pv !== (was.pkg == null ? null : was.pkg)) { want.pkg = pv; row.changes.push({ label: 'Pounds in one package', from: was.pkg == null ? '—' : was.pkg + ' lb', to: pv === null ? '—' : pv + ' lb' }); }
@@ -221,6 +237,7 @@
           if (q !== null && !isNaN(q)) q = Math.round(q * 100) / 100;
           var unitWord = packWord(want.unit != null ? want.unit : was.unit);
           if (u === null) bad('Minimum unit has to be cu ft, lb or per yard (or blank when it isn\'t used in mixes).');
+          else if (u === 'loose') { if (was.minUnit !== 'loose') { want.minUnit = 'loose'; want.minQty = 27; row.changes.push({ label: 'Minimum for a mix', from: minText(was.minUnit, was.minQty) || 'Not used in mixes', to: minText('loose') }); } }
           else if (u === 'cf' && !(q > 0 && q < 1000)) bad('Minimum for a mix: enter how many cubic feet are in one ' + unitWord + '.');
           else if (u === 'lb' && q !== null && !(q > 0 && q <= 5000)) bad('Minimum for a mix has to be a number of pounds, or blank for any amount.');
           else {
@@ -329,12 +346,16 @@
           if (s.owner != null) row.owner = s.owner;
           if (s.active != null) row.active = s.active;
           if (s.pkg !== undefined) row.package_lbs = s.pkg;
+          if (s.packed !== undefined) row.packed_cf = s.packed;
+          if (s.yield !== undefined) row.yield_cf = s.yield;
+          if (s.notes != null) row.notes = s.notes;
           if (ids) { row.supplier_id = ids[0] || null; row.supplier = s.supText; }
           var mu = s.minUnit !== undefined ? s.minUnit : was ? was.minUnit : '', mq = s.minUnit !== undefined ? s.minQty : was ? was.minQty : null;
           var org = s.org !== undefined ? s.org : was ? was.org : '', unit = s.unit != null ? s.unit : was ? was.unit : '';
           if (s.minUnit !== undefined || s.org !== undefined || (s.unit != null && mu === 'cf')) {
-            var basis = { cf: 'volume', lb: 'weight', yd: 'per_yard' }[mu] || null, vol = basis === 'volume';
-            row.basis = basis; row.package = vol ? packWord(unit) : null; row.package_cf = vol ? mq : null;
+            var basis = { cf: 'volume', lb: 'weight', yd: 'per_yard', loose: 'volume' }[mu] || null, vol = basis === 'volume';
+            if (mu === 'loose') mq = 27;
+            row.basis = basis; row.package = mu === 'loose' ? 'yard' : vol ? packWord(unit) : null; row.package_cf = vol ? mq : null;
             row.yards_per_package = vol ? r4(mq / 27) : null; row.min_lbs = basis === 'weight' && mq != null ? mq : null;
             row.organic_class = basis ? org || null : null;
           }
@@ -349,6 +370,10 @@
             var paid = owner !== 'customer';
             must(await core.from('fert_costs').upsert({ item_id: id, cost: paid ? (s.cost !== undefined ? s.cost : was ? was.cost : null) : null,
               next_cost: paid ? (s.next !== undefined ? s.next : was ? was.next : null) : null, needs_cost_check: false }, { onConflict: 'item_id' }));
+          }
+          if (s.custIds) {
+            if (was && was.custIds.length) must(await core.from('fert_reserved').delete().eq('item_id', id));
+            if (s.custIds.length) must(await core.from('fert_reserved').insert(s.custIds.map(function (c) { return { item_id: id, customer_id: c }; })));
           }
           if (x.count != null) lines.push({ id: id, qty: x.count });
         } else {
@@ -454,7 +479,7 @@
       var rows = [cols.map(function (c) { return c[1]; })].concat(N.rows.map(function (r) {
         return cols.map(function (c) {
           var k = c[0];
-          return k === 'cur' || k === 'name' ? r.name : k === 'count' ? '' : k === 'pkg' ? (r.pkg == null ? '' : r.pkg + ' lb') : k === 'minUnit' ? (kind === 'bulk' && r.minUnit === 'yd' ? 'yd' : UNIT[r.minUnit] || '') : k === 'org' ? (ORG[r.org] || '')
+          return k === 'cur' || k === 'name' ? r.name : k === 'count' ? '' : k === 'pkg' ? (r.pkg != null ? r.pkg + ' lb' : r.packed != null ? r.packed + ' cu ft' : '') : k === 'minUnit' ? (kind === 'bulk' && r.minUnit === 'yd' ? 'yd' : UNIT[r.minUnit] || '') : k === 'org' ? (ORG[r.org] || '')
             : k === 'owner' ? (r.owner === 'customer' ? 'Customer' : 'Rexius') : k === 'active' || k === 'mix' ? (r[k] ? 'Yes' : 'No') : r[k] == null ? '' : r[k];
         });
       }));
