@@ -235,7 +235,7 @@
       '<th class="noprint">Paid for by</th><th class="noprint">Can be used by</th>' +
       '<th class="n">On hand<span class="sub noprint">last count</span></th><th class="ponly pbox">Count</th>' +
       '<th class="noprint">Cost<span class="sub">stock on hand</span></th><th class="noprint">Incoming cost<span class="sub">stock on the way</span></th>' +
-      (setup ? '<th class="noprint">Name in a recipe / family</th><th class="noprint">Organic</th>' : '<th class="noprint"></th>') +
+      (setup ? '<th class="noprint">Name in a recipe / family</th><th class="noprint">Organic</th>' : '<th class="noprint">Notes</th><th class="noprint"></th>') +
       '</tr></thead><tbody id="f-rows"></tbody></table></div>' +
       (setup ? '<div class="countbar"><span id="s-n" class="mono"></span><span class="hint" id="s-hint" role="alert"></span><span class="sp"></span>' +
         '<button class="btn" id="s-done">Done</button><button class="btn primary" id="s-save">Save changes</button></div>' +
@@ -471,10 +471,10 @@
       '<td class="noprint">' + sups.map(supCell).join('') + '</td>' +
       '<td class="noprint" colspan="4"><span class="muted" style="font-size:.8rem">' + (fam.every(function (x) { return x.basis === 'volume'; }) ? 'One ingredient in recipes; Mix Maker fills it in whole packages from any line below.' : 'One product; each line below is counted and priced on its own.') + '</span></td>' +
       '<td class="n"><span class="mono">' + (Object.keys(units).length === 1 ? esc(qty(on)) + ' <span class="muted" style="font-size:.78rem">' + esc(Object.keys(units)[0]) + '</span>' : '<span class="muted">mixed units</span>') + '</span></td><td class="ponly pbox"></td>' +
-      '<td class="noprint" colspan="3"></td></tr>';
+      '<td class="noprint" colspan="' + (S.setup ? 3 : 4) + '"></td></tr>';
   }
   function itemRow(i, last, sub) {
-    var extra = [sub ? (i.package ? 'per ' + i.package : '') + (cfOf(i) ? ' · ' + qty(cfOf(i)) + ' cu ft' : '') : (i.mix_name ? 'in recipes as ' + i.mix_name : ''), i.organic_class ? ORG[i.organic_class] : '', i.notes]
+    var extra = [sub ? (i.package ? 'per ' + i.package : '') + (cfOf(i) ? ' · ' + qty(cfOf(i)) + ' cu ft' : '') : (i.mix_name ? 'in recipes as ' + i.mix_name : ''), i.organic_class ? ORG[i.organic_class] : '']
       .map(function (x) { return String(x || '').replace(/^ · /, ''); }).filter(Boolean);
     return '<tr class="' + (i.active ? '' : 'off') + (sub ? ' subrow' : '') + '"><td class="name">' + nameHtml(i) +
       (i.active ? '' : ' <span class="tag">Inactive</span>') +
@@ -486,6 +486,7 @@
       '<td class="noprint">' + forCell(i) + '</td>' +
       '<td class="n">' + onHandCell(i, last) + '</td><td class="ponly pbox"></td>' +
       '<td class="noprint">' + costCell(i) + '</td><td class="noprint">' + nextCell(i) + '</td>' +
+      '<td class="noprint notes">' + (i.notes ? esc(i.notes) : '<span class="muted">—</span>') + '</td>' +
       '<td class="n noprint"><button class="btn sm" data-item="' + esc(i.id) + '">' + (S.can ? 'More' : 'History') + '</button></td></tr>';
   }
   function rows() {
@@ -493,7 +494,7 @@
     var list = visible(), last = latestDate(), live = S.items.filter(function (i) { return i.active; }).length;
     $('#f-count').textContent = (list.length === live && !S.showOff ? live + ' items' : list.length + ' of ' + S.items.length + ' items') +
       (last ? ' · last count ' + day(last) : ' · no counts yet');
-    var html = '', cols = S.setup ? 12 : 11;
+    var html = '', cols = 12;
     groupsOf(list).forEach(function (g) {
       var mine = list.filter(function (i) { return (i.grp || '') === g; });
       html += '<tr class="grp"><th colspan="' + cols + '">' + esc(grpName(g)) + ' <span class="muted mono">' + mine.length + '</span></th></tr>';
