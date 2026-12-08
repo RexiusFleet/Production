@@ -3191,10 +3191,13 @@ const JOB_KINDS = {
   debris:     { label:'Yard debris return',  short:'debris',    icon:'←' }
 };
 function jobKind(o){ return o && o.kind ? o.kind : 'delivery'; }
+/** Internal departments an order can be placed for. The load still goes to an outside address (Bagger → Teufel). */
+function internalDepts(){ const l = (DB.settings||{}).internalDepts; return Array.isArray(l) && l.length ? l : ['Bagger']; }
+function deptOf(o){ return o && jobKind(o) === 'delivery' && o.dept ? String(o.dept) : ''; }
 function isInternal(o){ return jobKind(o) !== 'delivery'; }
 function jobLabel(o){
   const k = jobKind(o);
-  if(k === 'delivery') return o.customer || '—';
+  if(k === 'delivery') return deptOf(o) ? `Internal (${deptOf(o)}) → ${o.customer || '—'}` : (o.customer || '—');
   const dp = depotPoints();
   if(k === 'yard-haul') return `Retail Yard restock`;
   return o.back && o.back.label ? `${o.back.label} return` : `Debris return`;
@@ -6342,7 +6345,7 @@ function truckOfJob(o){
 /** Everything confirmed between two days (inclusive), sorted newest first, in the four groups the history shows. */
 function historyData(from, to){
   const inR = d=>!!d && d >= from && d <= to;
-  const cust = [], yard = [], debris = [], outside = [];
+  const cust = [], yard = [], debris = [], outside = [], internal = [];
   const pileName = (groundPiles()[0]||{}).name || 'Ground Debris';
   (DB.orders||[]).forEach(o=>{
     if(o.status !== 'delivered') return;
@@ -6353,13 +6356,15 @@ function historyData(from, to){
     if(isOutside(o)){
       outside.push({date, time: o.outside.time || '', hauler: o.outside.hauler,
         kind: k === 'delivery' ? 'Customer delivery' : (k === 'yard-haul' ? 'Retail Yard delivery' : 'Haul back'),
-        what: k === 'delivery' ? [o.customer || '—', o.address || ''].filter(Boolean).join(' · ') : jobLabel(o),
+        what: k === 'delivery' ? [jobLabel(o), o.address || ''].filter(Boolean).join(' · ') : jobLabel(o),
         load: k === 'debris' && o.back ? `${uTxt(o.yards)} ${o.back.label}` : `${num(o.yards)} yd${prod ? ' ' + prod.name : ''}`,
         yards: num(o.yards), debris: k === 'debris', cat: o.back ? o.back.label : ''});
       if(k === 'yard-haul') yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: o.yardBin || ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: o.outside.hauler + ' (outside)', driver: '', edit: 'yard|' + o.id});
       return;
     }
-    if(k === 'delivery'){
+    if(k === 'delivery' && deptOf(o)){
+      internal.push({date, time, dept: deptOf(o), customer: o.customer || '—', product: prod ? prod.name : '', yards: num(o.yards), address: o.address || '', truck: t.name, driver: drv});
+    } else if(k === 'delivery'){
       cust.push({date, time, customer: o.customer || '—', product: prod ? prod.name : '', yards: num(o.yards), address: o.address || '', truck: t.name, driver: drv});
     } else if(k === 'yard-haul'){
       yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: o.yardBin || ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: t.name, driver: drv, edit: 'yard|' + o.id});
@@ -6390,7 +6395,7 @@ function historyData(from, to){
       load: uTxt(x.yards), yards: num(x.yards), debris: true, cat: pl ? pl.name : pileName, loads: lg ? num(lg.loads, 1) || 1 : 1, edit: 'ext|' + x.id});
   });
   const srt = a=>a.sort((x,y)=>y.date.localeCompare(x.date) || String(x.time).localeCompare(String(y.time)));
-  return {cust: srt(cust), yard: srt(yard), debris: srt(debris), outside: srt(outside)};
+  return {cust: srt(cust), yard: srt(yard), debris: srt(debris), outside: srt(outside), internal: srt(internal)};
 }
 /** A recorded haul and every local record that points at it (debris day, haul log, outside hauler). */
 function haulRecord(src, id){
@@ -6572,11 +6577,11 @@ function renderHistory(){
   // search: every word typed has to appear somewhere on the line (any column, including the date as shown)
   const words = String(($('#dhSearch')||{}).value || '').toLowerCase().split(/\s+/).filter(Boolean);
   if(words.length){
-    const hay = r=>[prettyDate(r.date), r.date, r.customer, r.product, r.address, r.truck, r.driver, r.bin, r.what, r.how, r.hauler, r.kind, r.load, r.cat,
+    const hay = r=>[prettyDate(r.date), r.date, r.dept ? 'internal ' + r.dept : '', r.customer, r.product, r.address, r.truck, r.driver, r.bin, r.what, r.how, r.hauler, r.kind, r.load, r.cat,
                     r.yards != null ? r.yards + ' yd' : ''].filter(Boolean).join(' ').toLowerCase();
-    ['cust','yard','debris','outside'].forEach(k=>{ h[k] = h[k].filter(r=>{ const t = hay(r); return words.every(w=>t.includes(w)); }); });
+    ['cust','yard','debris','outside','internal'].forEach(k=>{ h[k] = h[k].filter(r=>{ const t = hay(r); return words.every(w=>t.includes(w)); }); });
   }
-  { const n = h.cust.length + h.yard.length + h.debris.length + h.outside.length, fd = $('#dhFound');
+  { const n = h.cust.length + h.yard.length + h.debris.length + h.outside.length + h.internal.length, fd = $('#dhFound');
     if(fd) fd.textContent = words.length ? `${n} match${n === 1 ? '' : 'es'} in these dates` : ''; }
   const none = words.length ? 'Nothing matches the search in these dates.' : null;
   const td = v=>`<td>${v ? esc(v) : '<span class="muted">—</span>'}</td>`, day = r=>`<td style="white-space:nowrap">${esc(prettyDate(r.date))}</td>`;
@@ -6585,6 +6590,10 @@ function renderHistory(){
       histTable(['Date','Customer','Product and volume','Address','Truck','Driver'],
         h.cust.map(r=>`<tr>${day(r)}${td(r.customer)}<td>${r.yards} yd${r.product ? ' ' + esc(r.product) : ''}</td>${td(r.address)}${td(r.truck)}${td(r.driver)}</tr>`),
         none || 'No customer deliveries confirmed in these dates.')) +
+    histCard('Internal department deliveries', `${h.internal.length} deliver${h.internal.length === 1 ? 'y' : 'ies'} · ${sum(h.internal)} yd`,
+      histTable(['Date','Department','Delivered to','Product and volume','Address','Truck','Driver'],
+        h.internal.map(r=>`<tr>${day(r)}${td(r.dept)}${td(r.customer)}<td>${r.yards} yd${r.product ? ' ' + esc(r.product) : ''}</td>${td(r.address)}${td(r.truck)}${td(r.driver)}</tr>`),
+        none || 'No internal department deliveries confirmed in these dates.')) +
     `<h3 style="margin:18px 0 8px">Hauls to and from Retail Yard</h3>` +
     histCard('Product delivered to Retail Yard', `${h.yard.length} load${h.yard.length === 1 ? '' : 's'} · ${sum(h.yard)} yd`,
       histTable(['Date','Product','Volume','Bin','Truck','Driver',''],
@@ -6632,7 +6641,9 @@ function renderMonthEnd(){
     histCard('Food Waste hauls by truck', 'Hauled back from Retail Yard', table('Truck', group(food, 'truck'), true, 'hauled')) +
     otherNames.map(n=>histCard(`${n} hauls by truck`, 'Hauled back from Retail Yard', table('Truck', group(other.filter(r=>r.what === n), 'truck'), true, 'hauled'))).join('') +
     histCard('Product taken to Retail Yard by truck', 'Confirmed deliveries', table('Truck', group(h.yard, 'truck'), false, 'delivered')) +
-    histCard('Product taken to Retail Yard by product', 'Same loads, split by product', table('Product', group(h.yard, 'product'), false, 'delivered'));
+    histCard('Product taken to Retail Yard by product', 'Same loads, split by product', table('Product', group(h.yard, 'product'), false, 'delivered')) +
+    histCard('Internal department deliveries', 'For an internal department, delivered to an outside company',
+      table('Department · product · delivered to', group(h.internal.map(r=>({...r, line:`${r.dept} · ${r.product || 'product not set'} · ${r.customer}`})), 'line'), false, 'delivered'));
 }
 function wireHistory(){
   const f = $('#dhFrom'), t = $('#dhTo'); if(!f || !t) return;
@@ -8344,8 +8355,11 @@ function editOrder(id, prefill){
   const advanced = kind !== 'delivery' || !!o.slotTime || !!o.pinTruck;
   const body = `
     <div id="customerFields" ${kind==='delivery'?'':'hidden'}>
+      <label class="field" style="max-width:340px">This order is for
+        <select name="dept"><option value="">A customer</option>${internalDepts().map(d=>`<option value="${esc(d)}" ${o.dept === d ? 'selected' : ''}>Internal — ${esc(d)}</option>`).join('')}</select></label>
+      <div class="small muted" id="deptNote" style="margin:-2px 0 8px" ${o.dept ? '' : 'hidden'}>An internal order: enter the company the load is delivered to and its address. It is reported under Internal department deliveries, not customer deliveries.</div>
       <div class="two">
-        <label class="field">Customer<input type="text" name="customer" value="${esc(o.customer)}"></label>
+        <label class="field"><span id="custLabel">${o.dept ? 'Delivered to (company)' : 'Customer'}</span><input type="text" name="customer" value="${esc(o.customer)}"></label>
         <label class="field">Phone<input type="text" name="phone" value="${esc(o.phone)}"></label>
       </div>
       <div class="field addrwrap">
@@ -8487,6 +8501,7 @@ function editOrder(id, prefill){
         destDepot:  k==='delivery' ? null : val(m,'destDepot'),
         customer: k==='delivery' ? (val(m,'customer').trim() || 'Unnamed')
                                  : JOB_KINDS[k].label,
+        dept: k==='delivery' ? val(m,'dept') : '',
         phone: val(m,'phone').trim(),
         address: val(m,'address').trim(),
         zip: zipOf(val(m,'address')) || val(m,'zip') || '',
@@ -8722,6 +8737,9 @@ function editOrder(id, prefill){
   }
   const kEl = m.querySelector('[name="kind"]');
   if(kEl) kEl.onchange = ()=>{ refreshKind(); refreshFit(); };
+  { const dEl = m.querySelector('[name="dept"]');
+    if(dEl) dEl.onchange = ()=>{ const lb = m.querySelector('#custLabel'), nt = m.querySelector('#deptNote');
+      if(lb) lb.textContent = dEl.value ? 'Delivered to (company)' : 'Customer'; if(nt) nt.hidden = !dEl.value; }; }
   wireAddressField(m, o);
   refreshKind(); refreshSizes(); refreshFit();
   if(m.__refreshPicker) m.__refreshPicker(true);
