@@ -1719,10 +1719,10 @@
   }
 
   /* ================= dialogs ================= */
+  /* A click outside a pop-up does nothing: it closes with its own buttons or Esc, so a stray click never loses work. */
   function openModal(html) {
     modalRoot.innerHTML = '<div class="scrim"><div class="modal" role="dialog" aria-modal="true">' + html + '</div></div>';
     var scrim = $('.scrim', modalRoot);
-    scrim.addEventListener('mousedown', function (e) { if (e.target === scrim) closeModal(); });
     document.addEventListener('keydown', escClose);
     return $('.modal', modalRoot);
   }
