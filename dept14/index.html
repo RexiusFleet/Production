@@ -2771,7 +2771,7 @@ function calHTML(k){
   const C=CAL[k],ym=calMonth(k),[y,m]=ym.split('-').map(Number),rows=C.rows();
   const by={};rows.forEach(r=>{(by[r.date]=by[r.date]||[]).push(r)});
   const first=rows.reduce((a,r)=>!a||r.date<a?r.date:a,''),today=iso(TODAY);
-  const ords={};if(k==='bio'||k==='dryer')(DB.orders||[]).filter(o=>o.line===C.line).forEach(o=>{(ords[o.date]=ords[o.date]||[]).push(o)});
+  const ords={};if(k==='dryer')(DB.orders||[]).filter(o=>o.line===C.line).forEach(o=>{(ords[o.date]=ords[o.date]||[]).push(o)});
   const start=new Date(y,m-1,1,12);start.setDate(1-start.getDay());
   let cells='';
   for(let i=0;i<42;i++){const d=new Date(start);d.setDate(start.getDate()+i);const ds=iso(d),inM=d.getMonth()===m-1;
@@ -2915,7 +2915,7 @@ function openOrcDay(ds){
 function openCalDay(k,ds){
   if(k==='orc')return openOrcDay(ds);
   const rs=CAL[k].rows().filter(r=>r.date===ds);
-  const os=(k==='bio'||k==='dryer')?(DB.orders||[]).filter(o=>o.line===CAL[k].line&&o.date===ds):[];
+  const os=k==='dryer'?(DB.orders||[]).filter(o=>o.line===CAL[k].line&&o.date===ds):[]; // biochar orders stay off the production calendar
   const title=dOf(ds).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});
   const head={bio:['Job','Used','Made','Hours','Crew'],dryer:['Product','In','Out','Went to','Hours','Crew'],pick:['Material','Grates','Units','Yards','Hours'],bag:['Bagged from','Yards','Pallets','Hours']}[k];
   const row=r=>({bio:()=>[jobPill(r.job),esc(summary(r,'in')),esc(summary(r,'out')),fmtN(r.hours,1),esc((r.crew||[]).join(', '))],
