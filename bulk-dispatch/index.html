@@ -6363,9 +6363,9 @@ function historyData(from, to){
       return;
     }
     if(k === 'delivery' && deptOf(o)){
-      internal.push({date, time, dept: deptOf(o), customer: o.customer || '—', product: prod ? prod.name : '', yards: num(o.yards), address: o.address || '', truck: t.name, driver: drv});
+      internal.push({id:o.id, date, time, dept: deptOf(o), customer: o.customer || '—', product: prod ? prod.name : '', yards: num(o.yards), address: o.address || '', truck: t.name, driver: drv});
     } else if(k === 'delivery'){
-      cust.push({date, time, customer: o.customer || '—', product: prod ? prod.name : '', yards: num(o.yards), address: o.address || '', truck: t.name, driver: drv});
+      cust.push({id:o.id, date, time, customer: o.customer || '—', product: prod ? prod.name : '', yards: num(o.yards), address: o.address || '', truck: t.name, driver: drv});
     } else if(k === 'yard-haul'){
       yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: o.yardBin || ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: t.name, driver: drv, edit: 'yard|' + o.id});
       if(o.back && num(o.back.yards, 0) > 0) debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards), loads: 1, truck: t.name, driver: drv, how: 'On the way back from a product load'});
@@ -6478,6 +6478,17 @@ function openEditYardLoad(orderId){
     <div class="small muted" style="margin-top:6px">Type the volume in yards or units — the other one follows (1 unit = ${unitYd()} yd). ${linked ? 'The bin at Retail Yard is corrected to match.' : 'This load is not linked to a Retail Yard request, so only the record here changes.'}${
       back ? ' Enter 0 if no debris came back.' : ''} The product itself can’t be changed here — if the wrong product was delivered, mark this load not delivered and book the right one.</div>
     <div class="small" id="eyHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
+    {label:'Delete this load', cls:'danger', onClick: m=>{
+      const hint = $('#eyHint'), btn = [...m.querySelectorAll('footer .btn')].find(b=>/delete/i.test(b.textContent));
+      if(btn.dataset.sure !== '1'){ btn.dataset.sure = '1'; btn.textContent = 'Delete — are you sure?';
+        hint.textContent = 'This removes the load for good: it comes out of the bin at Retail Yard and off the history, as if it was never hauled. Use it for a load entered twice or by mistake.'; return; }
+      const link = r && r.yardHauls ? r.yardHauls[o.id] : null;
+      if(link) link.drop = true;                         // tells the Retail Yard sync to take a delivered load back out
+      if(o.back) delete o.back;                          // any debris brought back on it goes too
+      o.status = 'cancelled'; o.deliveredAt = null;
+      logActivity('cancelled', o, 'delivered load deleted — entered by mistake');
+      yardLoadSaved(o, 'Load deleted');
+    }},
     {label:'Mark as not delivered', cls:'ghost', onClick: m=>{
       const hint = $('#eyHint'), btn = [...m.querySelectorAll('footer .btn')].find(b=>/not delivered/i.test(b.textContent));
       if(btn.dataset.sure !== '1'){ btn.dataset.sure = '1'; btn.textContent = 'Not delivered — are you sure?';
@@ -6584,15 +6595,16 @@ function renderHistory(){
   { const n = h.cust.length + h.yard.length + h.debris.length + h.outside.length + h.internal.length, fd = $('#dhFound');
     if(fd) fd.textContent = words.length ? `${n} match${n === 1 ? '' : 'es'} in these dates` : ''; }
   const none = words.length ? 'Nothing matches the search in these dates.' : null;
+  const delBtn = r=>`<td style="text-align:right">${r.id ? `<button class="btn sm" data-histdel="${esc(r.id)}">Delete</button>` : ''}</td>`;
   const td = v=>`<td>${v ? esc(v) : '<span class="muted">—</span>'}</td>`, day = r=>`<td style="white-space:nowrap">${esc(prettyDate(r.date))}</td>`;
   box.innerHTML =
     histCard('Deliveries to customers', `${h.cust.length} deliver${h.cust.length === 1 ? 'y' : 'ies'} · ${sum(h.cust)} yd`,
-      histTable(['Date','Customer','Product and volume','Address','Truck','Driver'],
-        h.cust.map(r=>`<tr>${day(r)}${td(r.customer)}<td>${r.yards} yd${r.product ? ' ' + esc(r.product) : ''}</td>${td(r.address)}${td(r.truck)}${td(r.driver)}</tr>`),
+      histTable(['Date','Customer','Product and volume','Address','Truck','Driver',''],
+        h.cust.map(r=>`<tr>${day(r)}${td(r.customer)}<td>${r.yards} yd${r.product ? ' ' + esc(r.product) : ''}</td>${td(r.address)}${td(r.truck)}${td(r.driver)}${delBtn(r)}</tr>`),
         none || 'No customer deliveries confirmed in these dates.')) +
     histCard('Internal department deliveries', `${h.internal.length} deliver${h.internal.length === 1 ? 'y' : 'ies'} · ${sum(h.internal)} yd`,
-      histTable(['Date','Department','Delivered to','Product and volume','Address','Truck','Driver'],
-        h.internal.map(r=>`<tr>${day(r)}${td(r.dept)}${td(r.customer)}<td>${r.yards} yd${r.product ? ' ' + esc(r.product) : ''}</td>${td(r.address)}${td(r.truck)}${td(r.driver)}</tr>`),
+      histTable(['Date','Department','Delivered to','Product and volume','Address','Truck','Driver',''],
+        h.internal.map(r=>`<tr>${day(r)}${td(r.dept)}${td(r.customer)}<td>${r.yards} yd${r.product ? ' ' + esc(r.product) : ''}</td>${td(r.address)}${td(r.truck)}${td(r.driver)}${delBtn(r)}</tr>`),
         none || 'No internal department deliveries confirmed in these dates.')) +
     `<h3 style="margin:18px 0 8px">Hauls to and from Retail Yard</h3>` +
     histCard('Product delivered to Retail Yard', `${h.yard.length} load${h.yard.length === 1 ? '' : 's'} · ${sum(h.yard)} yd`,
@@ -6609,6 +6621,13 @@ function renderHistory(){
         h.outside.map(r=>`<tr>${day(r)}${td(r.hauler)}<td><span class="chip kind">${esc(r.kind)}</span></td>${td(r.what)}${td(r.load)}<td style="text-align:right">${r.edit ? `<button class="btn sm" data-hauledit="${esc(r.edit)}">Edit</button>` : ''}</td></tr>`),
         none || 'No outside hauls confirmed in these dates.'));
   $$('#dhBody [data-hauledit]').forEach(b=>{ b.onclick = ()=>{ const [src, id] = b.dataset.hauledit.split('|'); src === 'yard' ? openEditYardLoad(id) : openEditHaul(src, id); }; });
+  $$('#dhBody [data-histdel]').forEach(b=>{ b.onclick = ()=>{
+    const o = orderById(b.dataset.histdel); if(!o) return;
+    openModal('Delete this delivery?', `<p style="margin:0 0 8px"><b>${esc(jobLabel(o))}</b> · ${esc(prettyDate(o.schedDate))} · ${num(o.yards)} yd ${esc((productOf(o)||{}).name || '')}</p>
+      <p class="small muted" style="margin:0">Use this for a delivery that was entered twice or by mistake. It comes off the history and the month-end counts. To move it to another day, cancel this and change the order from the Orders tab instead.</p>`, [
+      {label:'Keep it', cls:'ghost', onClick:closeModal},
+      {label:'Delete delivery', cls:'danger', onClick:()=>{ o.status = 'cancelled'; o.deliveredAt = null; logActivity('cancelled', o, 'delivered order deleted — entered by mistake');
+        Store.save(); closeModal(); renderSchedule(); renderHistory(); try{ renderMonthEnd(); }catch(e){} toast('Delivery deleted'); }}]); }; });
 }
 /** Month to date, by truck: debris hauls and product taken to Retail Yard. */
 function renderMonthEnd(){
@@ -11877,7 +11896,7 @@ const YardHauls = {
     return Object.keys(w).some(k=>!have[k]
              || (!this._locked(r, have[k]) && (have[k].sig !== this.sig(w[k]) || !!w[k].sent !== !!have[k].sent)))
         // a trip that is gone: its haul is cancelled, unless it was already delivered (that stays in the bin)
-        || Object.keys(have).some(k=>!w[k] && !have[k].sent && !this._locked(r, have[k]));
+        || Object.keys(have).some(k=>!w[k] && (!have[k].sent || have[k].drop) && !this._locked(r, have[k]));
   },
   /** quiet=true skips requests whose last attempt just failed, so a render never hammers the server. */
   pending(quiet){
@@ -11919,7 +11938,7 @@ const YardHauls = {
     for(const k of Object.keys(r.yardHauls)){
       const have = r.yardHauls[k];
       if(this._locked(r, have)) continue;
-      if(!w[k] && have.sent) continue;              // delivered, and the trip was later removed here: it stays delivered
+      if(!w[k] && have.sent && !have.drop) continue;   // delivered, and the trip was later removed here: it stays delivered (unless Kevin deleted the load outright)
       if(!w[k] || have.sig !== this.sig(w[k])){
         if(have.sent){ await this._undeliver(r, have); Store.saveLocal(); }   // a delivered load being corrected: back it out, then rewrite it
         await this._cancel(have.haulId);
