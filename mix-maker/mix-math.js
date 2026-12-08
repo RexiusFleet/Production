@@ -381,13 +381,13 @@ var MixMath = (function () {
       row.exact = f.exact; row.asked = asked; row.used = f.exact ? 'exact' : part ? 'partial' : use; row.cf = part ? round(target, 2) : chosen.cf;
       if (part) {
         row.partial = true; row.fit = fitOf('cf', target, f.down.cf, f.up.cf, function (cf) { return pctFor(cf / CF_PER_YARD); });
-        finish(row.fit, f, fewC, function (x) { return x.parts.map(function (p) { return { count: p.count, package: items[p.index].package, cf: p.cf }; }); });
+        finish(row.fit, f, fewC, function (x) { return x.parts.map(function (p) { return { count: p.count, package: items[p.index].package, cf: p.cf, packed: items[p.index].packedCf || null }; }); });
       }
       row.options = { down: describe(f.down), up: describe(f.up) };
       row.short = [];
       chosen.parts.forEach(function (p) {
         var i = items[p.index], total = p.count * B, c = n(i.cost), w = n(i.lbs_per_yard);
-        row.parts.push({ item_id: i.id, name: i.stockName || i.name, supplier: i.supplier || '', package: i.package, cf: p.cf, perBatch: p.count, total: total });
+        row.parts.push({ item_id: i.id, name: i.stockName || i.name, supplier: i.supplier || '', package: i.package, cf: p.cf, packed: i.packedCf || null, perBatch: p.count, total: total });
         if (ok(c)) cost += total * c * scale; else costKnown = false;
         if (i.needs_cost_check) out.unchecked = true;
         if (ok(w) && w > 0) lbs += total * p.cf / CF_PER_YARD * w * scale; else lbsKnown = false;

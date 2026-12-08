@@ -83,7 +83,12 @@
              name: l.name || '', supplier: l.supplier || '', round: l.round === 'down' || l.round === 'up' ? l.round : 'nearest',
              costs: Object.assign({}, l.costs || {}) };
   }
-  function packName(pkg, cf, count) { return qty(cf) + ' cu ft ' + plural(pkg, count == null ? 1 : count); }
+  /* "99 cu ft bale"; for a compressed bale, the size it is sold as first: "55 cu ft bale (99 cu ft expanded)". */
+  function packName(pkg, cf, count, packed) {
+    var n = count == null ? 1 : count, pk = Number(packed);
+    if (pk > 0 && Math.abs(pk - Number(cf)) > 0.005) return qty(pk) + ' cu ft ' + plural(pkg, n) + ' (' + qty(cf) + ' cu ft expanded' + (n > 1 ? ' each' : '') + ')';
+    return qty(cf) + ' cu ft ' + plural(pkg, n);
+  }
   function custName(id) { var c = S.customers.find(function (x) { return x.id === id; }); return c ? c.name : ''; }
   function mixById(id) { return S.mixes.find(function (m) { return m.id === id; }); }
   function linesOf(mixId) { return S.lines.filter(function (l) { return l.mix_id === mixId; }); }
@@ -204,7 +209,7 @@
     if (r.kind === 'weighed') return { share: share, total: whole(r.totalLbs) + ' lb (' + qty(r.yards) + ' yd)', perBatch: whole(r.perBatchLbs) + ' lb' };
     if (r.kind === 'split' || r.kind === 'package') return { share: share, total: parts('total') || '—', perBatch: parts('perBatch') || '—' };
     if (r.kind === 'fit') {                              /* one package size to a line: "1 × 3 cu ft bale" */
-      var sized = function (key) { return (r.parts || []).map(function (x) { return whole(x[key]) + ' × ' + packName(x.package, x.cf, x[key]); }).join('\n'); };
+      var sized = function (key) { return (r.parts || []).map(function (x) { return whole(x[key]) + ' × ' + packName(x.package, x.cf, x[key], x.packed); }).join('\n'); };
       if (r.partial) return { share: share, total: qty(r.cf * batches) + ' cu ft\nfrom ' + sized('total'), perBatch: qty(r.cf) + ' cu ft\nfrom ' + sized('perBatch') };
       return { share: share, total: sized('total') || '—', perBatch: sized('perBatch') || '—' };
     }
@@ -253,7 +258,7 @@
     function show(q) { return vol ? qty(f.unit === 'cf' ? q / 27 : q) + ' yd' : qty(q) + ' lb'; }
     var sides = [f.down, f.up, f.few].filter(Boolean);
     function packsText(x) {
-      return (x.packs || []).map(function (q) { return whole(q.count) + ' × ' + (q.name ? q.name + ' (' + qty(q.lbs) + ' lb)' : packName(q.package, q.cf, q.count)); }).join(' + ');
+      return (x.packs || []).map(function (q) { return whole(q.count) + ' × ' + (q.name ? q.name + ' (' + qty(q.lbs) + ' lb)' : packName(q.package, q.cf, q.count, q.packed)); }).join(' + ');
     }
     return sides.map(function (x, k) {
       var trial = Object.assign({}, rec, { lines: rec.lines.map(function (y) { return y.ingredient_id === l.ingredient_id ? Object.assign({}, y, { amount: x.amount }) : y; }) });
@@ -320,7 +325,7 @@
                  nextCost: mine || c.next_cost == null ? null : Number(c.next_cost),
                  cost: mine ? 0 : c.cost, needs_cost_check: !mine && !!c.needs_cost_check, lbs_per_yard: m.lbs_per_yard,
                  organic_class: m.organic_class || null, active: !!f.active, notes: mine ? 'Customer-supplied' : '',
-                 reserved: rs[f.id] || [], customerSupplied: mine, onHand: f.on_hand, unit: f.unit || '', packageLbs: m.package_lbs == null ? null : Number(m.package_lbs), yieldCf: m.yield_cf == null ? null : Number(m.yield_cf) });
+                 reserved: rs[f.id] || [], customerSupplied: mine, onHand: f.on_hand, unit: f.unit || '', packedCf: m.packed_cf == null ? null : Number(m.packed_cf), packageLbs: m.package_lbs == null ? null : Number(m.package_lbs), yieldCf: m.yield_cf == null ? null : Number(m.yield_cf) });
     });
     return out.sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
@@ -336,7 +341,7 @@
       db.from('orders').select('*').order('number', { ascending: false }),
       core.from('bulk_inventory').select('*'),
       core.rpc('fert_inventory'),
-      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf'),
+      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf'),
       core.from('fert_costs').select('*'),
       core.from('fert_reserved').select('*'),
       db.rpc('my_approvals')
@@ -774,7 +779,7 @@
   /* Just the ingredient lists, after one was added from here. */
   async function reloadIngredients() {
     var res = await Promise.all([core.from('products').select('id,name,category,lbs_per_yard,active').order('name'), core.from('bulk_inventory').select('*'), core.rpc('fert_inventory'),
-      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf'),
+      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf'),
       core.from('fert_costs').select('*'), core.from('fert_reserved').select('*')]);
     S.ingredients = buildIngredients(must(res[0]), must(res[1]), must(res[2]) || [], must(res[3]), must(res[4]), must(res[5]));
   }
@@ -1137,7 +1142,7 @@
      whole packages can't hit the recipe, the amount under it and the amount over it to choose
      between. Right, folded away: every size it may draw on and what was on hand. */
   function chips(parts, key) {
-    return parts.map(function (x) { return '<span class="pk"><b>' + esc(whole(x[key])) + '</b> × ' + esc(packName(x.package, x.cf, x[key])) + '</span>'; }).join('');
+    return parts.map(function (x) { return '<span class="pk"><b>' + esc(whole(x[key])) + '</b> × ' + esc(packName(x.package, x.cf, x[key], x.packed)) + '</span>'; }).join('');
   }
   function drawFit(l, ing, r, Y, batches) {
     var id = l.ingredient_id, box = $('[data-fit="' + id + '"]');
@@ -1153,7 +1158,7 @@
       html += '<div class="gcol"><span class="glabel">' + (r.partial ? 'Each batch uses ' + esc(qty(r.cf)) + ' cu ft. Open' : 'Each batch') + '</span><div class="packs">' + chips(r.parts, 'perBatch') +
         (r.partial ? '' : '<span class="pkeq">' + esc(qty(r.cf)) + ' cu ft</span>') + '</div>' +
         (batches > 1 ? '<span class="gsub">All ' + esc(whole(batches)) + ' batches: ' +
-          esc(r.parts.map(function (x) { return whole(x.total) + ' × ' + packName(x.package, x.cf, x.total); }).join(', ')) + '</span>' : '') + '</div>';
+          esc(r.parts.map(function (x) { return whole(x.total) + ' × ' + packName(x.package, x.cf, x.total, x.packed); }).join(', ')) + '</span>' : '') + '</div>';
       if (r.exact) html += '<div class="gcol"><span class="glabel">Recipe</span><div><span class="tag ok">Whole packages</span></div></div>';
       else if (r.partial) html += '<div class="gcol"><span class="glabel">Recipe</span><div><span class="tag bad">Partial package</span></div><span class="gsub">Suggested fixes are in the rows above.</span></div>';
       else html += '<div class="gcol"><span class="glabel">Recipe calls for ' + esc(qty(r.targetCf)) + ' cu ft</span>' +
@@ -1163,7 +1168,7 @@
     var inUse = {}; ((r && r.parts) || []).forEach(function (x) { inUse[x.item_id] = x; });
     html += '<table class="gstock"><thead><tr><th>Size</th><th>From stock</th><th class="n">On hand</th><th class="n">Cost each</th></tr></thead><tbody>' +
       items.map(function (x) {
-        return '<tr class="' + (inUse[x.id] ? 'using' : '') + '"><td class="mono">' + esc(packName(x.package, M.packCf(x))) + '</td><td>' + esc(x.stockName) +
+        return '<tr class="' + (inUse[x.id] ? 'using' : '') + '"><td class="mono">' + esc(packName(x.package, M.packCf(x), 1, x.packedCf)) + '</td><td>' + esc(x.stockName) +
           (x.reserved.length ? ' <span class="tag">Held for this customer</span>' : '') + '</td>' +
           '<td class="n">' + onHandText(x) + '</td><td class="n">' + costBox(l, x) + '</td></tr>';
       }).join('') + '</tbody></table>';
