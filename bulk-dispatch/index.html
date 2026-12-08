@@ -3257,7 +3257,14 @@ function sinceLabel(ts){
    ========================================================================== */
 
 function activeTrucks(){ return DB.trucks.filter(t=>t.active!==false); }
-function productOf(o){ return byId(DB.products, o.productId); }
+/* "Other" is a built-in product for a one-off load that is not on the list. The order carries a typed note
+   saying what it is, and that note is what the schedule, manifest and history show. */
+const OTHER_PRODUCT = {id:'pother', name:'Other', category:'Other', lbsPerYard:0, maxYardsPerLoad:0, depots:['home','reload'], active:true};
+function ensureOtherProduct(){ if(Array.isArray(DB.products) && !byId(DB.products, 'pother')){ DB.products.push({...OTHER_PRODUCT}); return true; } return false; }
+function productOf(o){
+  const p = byId(DB.products, o.productId);
+  return p && p.id === 'pother' && o.productNote ? {...p, name:'Other: ' + o.productNote, short:String(o.productNote)} : p;
+}
 /* Products are grouped in every picker so a rep finds the right one fast. A product keeps the
  * category set on it in the Products tab; one with none is sorted by its name. */
 const PRODUCT_CATS = ['Bark & Mulch', 'Soil & Planting Mixes', 'Compost & Amendments', 'Rock, Gravel & Sand', 'Other'];
@@ -8369,6 +8376,7 @@ function editOrder(id, prefill){
   const dp = depotPoints();
   const depotOpts = (sel)=>['home','reload'].map(id=>
     `<option value="${id}" ${sel===id?'selected':''}>${esc(dp[id].name)}</option>`).join('');
+  ensureOtherProduct();
   const prodOpts = (o.productId ? '' : '<option value="" selected disabled>Choose a product…</option>') + productOptions(o.productId, p=>p.active!==false);
   const truckOpts = `<option value="">— optimizer decides —</option>` + DB.trucks
     .map(t=>`<option value="${esc(t.id)}" ${t.id===o.pinTruck?'selected':''}>${esc(t.name)}</option>`).join('');
@@ -8415,7 +8423,8 @@ function editOrder(id, prefill){
     </div>
 
     <div class="two">
-      <label class="field">Product<select name="productId">${prodOpts}</select></label>
+      <label class="field">Product<select name="productId">${prodOpts}</select>
+        <input type="text" name="productNote" maxlength="80" value="${esc(o.productNote||'')}" placeholder="What is it? e.g. screened fill, customer's own material" style="margin-top:6px" ${o.productId === 'pother' ? '' : 'hidden'}></label>
       <label class="field">How much (yards)<input type="number" step="0.5" name="yards"
         value="${esc(o.yards)}" list="sizeList"><datalist id="sizeList"></datalist></label>
     </div>
@@ -8521,6 +8530,10 @@ function editOrder(id, prefill){
         const ps = m.querySelector('[name="productId"]'); ps.style.borderColor = 'var(--crit)'; ps.focus();
         toast('Choose a product first'); return;
       }
+      if(val(m,'productId') === 'pother' && !val(m,'productNote').trim()){
+        const pn = m.querySelector('[name="productNote"]'); pn.hidden = false; pn.style.borderColor = 'var(--crit)'; pn.focus();
+        toast('Type what the product is'); return;
+      }
       const rec = {
         // keep everything the form does not show — wave booking, commitment,
         // seniority, the yard-request link, channel, delivery timestamps
@@ -8532,6 +8545,7 @@ function editOrder(id, prefill){
         customer: k==='delivery' ? (val(m,'customer').trim() || 'Unnamed')
                                  : JOB_KINDS[k].label,
         dept: k==='delivery' ? val(m,'dept') : '',
+        productNote: val(m,'productId') === 'pother' ? val(m,'productNote').trim() : '',
         phone: val(m,'phone').trim(),
         address: val(m,'address').trim(),
         zip: zipOf(val(m,'address')) || val(m,'zip') || '',
@@ -8765,6 +8779,8 @@ function editOrder(id, prefill){
       fillFull();
     }
   }
+  { const pSel = m.querySelector('[name="productId"]'), pn = m.querySelector('[name="productNote"]');
+    if(pSel && pn) pSel.addEventListener('change', ()=>{ pn.hidden = pSel.value !== 'pother'; if(!pn.hidden) pn.focus(); }); }
   const kEl = m.querySelector('[name="kind"]');
   if(kEl) kEl.onchange = ()=>{ refreshKind(); refreshFit(); };
   { const dEl = m.querySelector('[name="dept"]');
@@ -11239,7 +11255,7 @@ const Updater = {
  * read from the Products app (core.products), for the products ticked there for Bulk Dispatch.
  * Orders keep pointing at the same product: each one here is linked to its master record once. */
 const MasterProducts = {
-  SYSTEM:['pdebris'],
+  SYSTEM:['pdebris','pother'],
   norm(t){ return String(t||'').toLowerCase().replace(/[™®©]/g,'').replace(/\b1\s+1\/2\b/g,'1.5').replace(/[^a-z0-9.]+/g,''); },
   async _get(path){
     if(Auth.required) await Auth.ensureFresh(120);
