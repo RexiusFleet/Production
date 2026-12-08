@@ -3310,6 +3310,8 @@ function productOptions(selId, filter){
 
 /** Biggest single drop a truck can make, and which limit bound it. */
 function effCapacity(t, prod, opts){
+  // a stand-in lane (the "Alternative truck"): no weight, volume or per-drop limit is applied to it
+  if(t && t.noLimits) return { cap: 1000, limit: 'no limit on this lane' };
   if(opts && opts.internal){
     const y = yardLoad(t, prod);
     if(y > 0) return { cap: y, limit: 'Retail Yard load size, ' + yardConditions() };
