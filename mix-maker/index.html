@@ -244,9 +244,12 @@ tr.haspart>td{border-bottom:0}
 /* column titles of the recipe tables stay in view while scrolling down a long recipe */
 @media (min-width:1000px){
   .recipe .scroll{overflow:visible}
-  .recipe .scroll>table>thead th{position:sticky;top:0;z-index:5;box-shadow:0 1px 0 var(--line)}
+  .recipe .scroll>table>thead th{position:sticky;top:38px;z-index:5;box-shadow:0 1px 0 var(--line)}
   .recipe .scroll>table>thead th:first-child{border-top-left-radius:var(--r)}.recipe .scroll>table>thead th:last-child{border-top-right-radius:var(--r)}
 }
+.batchbar{position:sticky;top:0;z-index:6;display:flex;gap:6px 22px;align-items:center;height:38px;padding:0 18px;overflow:hidden;white-space:nowrap;
+  background:var(--bar);color:var(--bar-ink);font-size:.88rem;border-radius:var(--r) var(--r) 0 0}
+.batchbar b{font-family:var(--f-mono);font-size:1rem}.batchbar .muted{color:inherit;opacity:.7}.batchbar .badtext{color:#F3B0A8}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -304,7 +307,7 @@ tr.haspart>td{border-bottom:0}
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="mix-math.js?v=14"></script>
-<script src="mix-maker.js?v=41"></script>
+<script src="mix-math.js?v=15"></script>
+<script src="mix-maker.js?v=43"></script>
 </body>
 </html>

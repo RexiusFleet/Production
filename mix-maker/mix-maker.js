@@ -610,8 +610,12 @@
       '<div class="grid2"><label class="field">Finished yards<input id="yards" inputmode="decimal" autocomplete="off" placeholder="e.g. 40"></label>' +
       '<div class="field">At this size<div class="readout" id="sizeOut"></div><small id="sizeNote"></small></div></div></div>' +
 
+      '<div class="panel" data-sec="prod"><div class="sect"><h2>Production</h2><span class="muted">How the mix is made, and where it can be made.</span></div>' +
+      '<div class="grid2"><fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset>' +
+      '<fieldset class="choices"><legend>Organic</legend><div id="orgList"></div><small id="orgNote"></small></fieldset></div></div>' +
+
       /* Bulk materials and additives: two parts of one recipe, in one frame. */
-      '<div class="panel recipe"><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
+      '<div class="panel recipe"><div class="batchbar" id="batchBar" aria-live="polite"></div><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
       '<span class="muted">Type each material\'s percent. Typing its total or per-batch yards instead changes that line\'s loss factor to match. Bags, bales and totes are worked out in whole packages per batch. Cost each starts at the on-hand cost; type over it to price this mix differently.</span>' +
       '<span class="sp"></span><span class="mono" id="pctTotal"></span></div>' +
       '<div class="lfbar"><label class="lfbox">Volume Loss Factor, applied <input class="numin" id="mult" inputmode="decimal" autocomplete="off">' +
@@ -634,10 +638,6 @@
       '<div class="addrow"><button type="button" class="btn primary addbtn" id="addAdd">+ Add additives</button><button type="button" class="btn" data-custom="lb" title="For something that is not on the list yet. It is added to the Products tool as well.">+ New ingredient not on the list</button></div>' +
       '<small class="from">Additives come from <a href="../products/#fertilizer">Fertilizers</a> in the Products tool.</small></div>' +
       '<div class="recipefoot"><span>All ingredients</span><span class="mono" id="rCost"></span></div></div>' +
-
-      '<div class="panel" data-sec="prod"><div class="sect"><h2>Production</h2><span class="muted">How the mix is made, and where it can be made.</span></div>' +
-      '<div class="grid2"><fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset>' +
-      '<fieldset class="choices"><legend>Organic</legend><div id="orgList"></div><small id="orgNote"></small></fieldset></div></div>' +
 
       '<div class="panel" data-sec="price"><div class="sect"><h2>Pricing</h2></div><div class="costbasis" id="mEdits"></div><div class="grid2">' +
       '<div class="stack"><label class="field">Target margin, %<input id="margin" inputmode="decimal" autocomplete="off">' +
@@ -1121,6 +1121,15 @@
     if (!Y) $('#mBreak').innerHTML = '<dt class="muted">Enter a mix size to price this mix.</dt><dd></dd>';
     drawVessels(w, Y);
     drawAppr(w, Y);
+    /* Stays in view while the recipe scrolls: how many batches, and how big each is. */
+    var bb = $('#batchBar');
+    if (bb) bb.innerHTML = !Y ? '<span class="muted">Enter a mix size to see the batches.</span>'
+      : '<span><b>' + esc(whole(w.batches)) + '</b> ' + esc(plural('batch', w.batches)) + '</span>' +
+        '<span><b>' + esc(qty(w.man.rawPerBatch)) + ' yd</b> per batch</span>' +
+        '<span><b>' + esc(qty(w.man.rawYards)) + ' yd</b> of bulk material</span>' +
+        '<span>' + esc(qty(Y)) + ' yd finished</span>' +
+        (bulk.n && !good ? '<span class="badtext">Recipe is at ' + esc(qty(w.man.pct, 2)) + '%. Batches assume 100%.</span>' : '') +
+        '<span class="' + (w.screen.set ? 'muted' : 'badtext') + '">' + esc(w.screen.set ? w.screen.name + ', up to ' + qty(w.screen.maxYards) + ' yd a batch' : 'No organic choice yet: smaller screen, up to ' + qty(w.screen.maxYards) + ' yd a batch') + '</span>';
   }
   /* Where the mix stands with its two approvals, and the partial packages being signed off. */
   function drawAppr(w, Y) {
