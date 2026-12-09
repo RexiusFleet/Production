@@ -241,6 +241,12 @@ tr.haspart>td{border-bottom:0}
 .recipe table [data-rm]{padding:3px 8px;color:var(--muted)}.recipe table [data-rm]:hover{color:var(--bad);border-color:var(--bad)}
 .gstock{max-width:100%}.gstock td{white-space:normal}.gstock td .sub{max-width:190px;margin-left:auto}
 .gstock td:first-child,.gstock td .costin{white-space:nowrap}
+/* column titles of the recipe tables stay in view while scrolling down a long recipe */
+@media (min-width:1000px){
+  .recipe .scroll{overflow:visible}
+  .recipe .scroll>table>thead th{position:sticky;top:0;z-index:5;box-shadow:0 1px 0 var(--line)}
+  .recipe .scroll>table>thead th:first-child{border-top-left-radius:var(--r)}.recipe .scroll>table>thead th:last-child{border-top-right-radius:var(--r)}
+}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -299,6 +305,6 @@ tr.haspart>td{border-bottom:0}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=14"></script>
-<script src="mix-maker.js?v=39"></script>
+<script src="mix-maker.js?v=41"></script>
 </body>
 </html>
