@@ -233,7 +233,7 @@
   function volumeLine(w) {
     var m = w.man;
     if (!(m.finishedYards > 0)) return '';
-    var lead = (w.screen && w.screen.set ? w.screen.name + ' · ' : '') + m.batches + ' ' + plural('batch', m.batches) + ' × ' + qty(m.rawPerBatch) + ' yd = ' + qty(m.rawYards) + ' yd';
+    var lead = (w.screen && w.screen.set ? w.screen.name + ' · ' : w.screen ? 'No organic choice yet, so planned at the smaller screen\'s ' + qty(w.screen.maxYards) + ' yd a batch · ' : '') + m.batches + ' ' + plural('batch', m.batches) + ' × ' + qty(m.rawPerBatch) + ' yd = ' + qty(m.rawYards) + ' yd';
     return (m.actualMultiplier || m.multiplier) !== 1 ? lead + ' raw blend · ' + qty(m.finishedYards) + ' yd finished' : lead;
   }
   function weightNote(m, screen) {
