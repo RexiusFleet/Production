@@ -945,7 +945,7 @@
       return '<tr class="grow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-fitnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) +
         '" aria-label="' + esc('Percent of ' + i.name) + '"></td>' +
-        '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + id + '" aria-label="' + esc('Loss factor for ' + i.name) + '"></td>' +
+        '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + id + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="sub badtext" data-lfnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span data-tot="' + id + '" hidden></span></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span data-pb="' + id + '" hidden></span></td>' +
         '<td class="n muted" title="Each size is listed underneath">by size</td><td class="n muted" title="Each size is listed underneath">by size</td>' +
@@ -969,7 +969,7 @@
         '<td class="n">' + (i.basis === 'per_yard' ? '<span class="muted">Applied</span>'
           : '<input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + esc(i.id) +
             '" value="' + esc(l.amount) + '" aria-label="' + esc((i.basis === 'volume' ? 'Percent of ' : 'Pounds per yard of ') + i.name) + '">') + '</td>' +
-        (i.basis === 'volume' ? '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + esc(i.id) + '" aria-label="' + esc('Loss factor for ' + i.name) + '"></td>' : '') +
+        (i.basis === 'volume' ? '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + esc(i.id) + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="sub badtext" data-lfnote="' + esc(i.id) + '"></span></td>' : '') +
         (i.basis === 'per_yard'
           ? '<td class="n mono" data-tot="' + esc(i.id) + '"></td><td class="n mono" data-pb="' + esc(i.id) + '"></td>'
           : '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' total') + '"><span class="sub mono" data-tot="' + esc(i.id) + '"></span></td>' +
@@ -1042,7 +1042,12 @@
           if (lfIn !== document.activeElement) { lfIn.value = badLf ? rawLf : qty(lf, 4); lfIn.classList.toggle('err', badLf); }
           lfIn.classList.toggle('changed', lf !== applied); lfIn.title = lf !== applied ? 'Set apart from the applied factor of ' + qty(applied, 3) + '. Clear the box to follow it again.' : 'Follows the applied factor';
         }
-        var a = num(l.amount), total = a > 0 && Y ? (ing.basis === 'volume' ? Y * lf * a / 100 : Y * a) : null;
+        /* A factor outside 0.5 to 3 (usually from yards typed for the line) cannot be used, but the boxes
+           still show the yards it stands for, so total and per batch agree with what was typed. */
+        var lfRaw = String(l.factor || '').trim(), lfBad = lfRaw !== '' && !(num(lfRaw) >= 0.5 && num(lfRaw) <= 3), lfShow = lfBad && num(lfRaw) > 0 ? num(lfRaw) : lf;
+        var lfNote = $('[data-lfnote="' + l.ingredient_id + '"]');
+        if (lfNote) lfNote.textContent = lfBad ? 'Has to be 0.5 to 3. Change the percent instead.' : '';
+        var a = num(l.amount), total = a > 0 && Y ? (ing.basis === 'volume' ? Y * lfShow * a / 100 : Y * a) : null;
         fill('[data-pbin="' + l.ingredient_id + '"]', total == null ? null : total / w.batches);
         fill('[data-totin="' + l.ingredient_id + '"]', total);
         /* Under the yards: what that is in whole packages, units or pounds. */
