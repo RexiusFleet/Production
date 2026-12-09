@@ -22,7 +22,8 @@
       '<label class="field"><span>Password</span><input id="si-pass" type="password" required autocomplete="current-password" maxlength="128"></label>' +
       '<div><button class="btn primary" id="si-btn">Sign in</button></div>' +
       '<div class="hint" id="si-hint" role="alert"></div></form>' +
-      '<p class="muted" style="margin:0;font-size:.85rem">Forgot your password or don\'t have one? Ask an admin to set one for you.</p></div>';
+      '<p class="muted" style="margin:0;font-size:.85rem"><a href="#" id="si-forgot">Forgot your password, or don\'t have one yet?</a></p></div>';
+    $('#si-forgot').addEventListener('click', function (e) { e.preventDefault(); resetScreen($('#si-email').value.trim()); });
     $('#si').addEventListener('submit', async function (e) {
       e.preventDefault();
       var email = $('#si-email').value.trim(), pass = $('#si-pass').value, btn = $('#si-btn'), hint = $('#si-hint');
@@ -32,6 +33,62 @@
       catch (err) { hint.textContent = R.friendly(err); btn.disabled = false; }
     });
     $('#si-email').focus();
+  }
+
+  /* ---------- forgot password: emailed code, typed in here ---------- */
+  function resetScreen(prefill) {
+    who.hidden = true;
+    app.innerHTML =
+      '<div class="panel signin"><h1>Reset your password</h1>' +
+      '<p class="muted" style="margin:0">Enter your Rexius email and we\'ll send you a code.</p>' +
+      '<form id="rs" novalidate style="display:grid;gap:12px">' +
+      '<label class="field"><span>Email</span><input id="rs-email" type="email" required autocomplete="username" maxlength="254"></label>' +
+      '<div><button class="btn primary" id="rs-btn">Email me a code</button> <button class="btn" type="button" id="rs-back">Back to sign in</button></div>' +
+      '<div class="hint" id="rs-hint" role="alert"></div></form></div>';
+    $('#rs-email').value = prefill || '';
+    $('#rs-back').addEventListener('click', signInScreen);
+    $('#rs').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var email = $('#rs-email').value.trim(), btn = $('#rs-btn'), hint = $('#rs-hint');
+      if (!/^\S+@\S+\.\S+$/.test(email)) { hint.textContent = 'Enter your email address.'; return; }
+      btn.disabled = true; hint.textContent = '';
+      try { await R.sendResetCode(email); codeScreen(email); }
+      catch (err) { hint.textContent = R.friendly(err); btn.disabled = false; }
+    });
+    $('#rs-email').focus();
+  }
+
+  function codeScreen(email) {
+    var verified = false;
+    app.innerHTML =
+      '<div class="panel signin"><h1>Check your email</h1>' +
+      '<p class="muted" style="margin:0">If <strong>' + esc(email) + '</strong> has an account, a code is on its way. ' +
+      'Type the code here and choose a new password. Don\'t click any link in the email.</p>' +
+      '<form id="cd" novalidate style="display:grid;gap:12px">' +
+      '<label class="field"><span>Code from the email</span><input id="cd-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required></label>' +
+      '<label class="field"><span>New password</span><input id="cd-p1" type="password" autocomplete="new-password" maxlength="128" required></label>' +
+      '<label class="field"><span>New password again</span><input id="cd-p2" type="password" autocomplete="new-password" maxlength="128" required></label>' +
+      '<div><button class="btn primary" id="cd-btn">Save new password</button> <button class="btn" type="button" id="cd-again">Send a new code</button></div>' +
+      '<div class="hint" id="cd-hint" role="alert"></div></form></div>';
+    $('#cd-again').addEventListener('click', function () { resetScreen(email); });
+    $('#cd').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var code = $('#cd-code').value.replace(/\D/g, ''), p1 = $('#cd-p1').value, p2 = $('#cd-p2').value;
+      var btn = $('#cd-btn'), hint = $('#cd-hint');
+      if (!verified && (code.length < 6 || code.length > 10)) { hint.textContent = 'Enter the code from the email.'; return; }
+      if (p1.length < 8) { hint.textContent = 'Use at least 8 characters for the new password.'; return; }
+      if (p1 !== p2) { hint.textContent = 'The two passwords don\'t match.'; return; }
+      btn.disabled = true; hint.textContent = '';
+      try {
+        if (!verified) {                       /* a code only works once */
+          await R.checkResetCode(email, code);
+          verified = true; $('#cd-code').disabled = true; $('#cd-again').hidden = true;
+        }
+        await R.setPassword(p1);
+        await home();
+      } catch (err) { hint.textContent = R.friendly(err); btn.disabled = false; }
+    });
+    $('#cd-code').focus();
   }
 
   /* ---------- setup not finished ---------- */

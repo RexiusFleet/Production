@@ -13,6 +13,9 @@
      RexiusCore.session()       the current session, or null
      RexiusCore.signIn(e, p)    email + password
      RexiusCore.signOut()
+     RexiusCore.sendResetCode(e)        emails a one-time code (no link to click)
+     RexiusCore.checkResetCode(e, c)    checks the code; signs the person in
+     RexiusCore.setPassword(p)          sets a new password for whoever is signed in
      RexiusCore.myHub()         { me, apps } from core.my_hub()
      RexiusCore.mountBar(opts)  slim "All apps" bar for the top of an app
      RexiusCore.friendly(err)   plain-language error text
@@ -42,7 +45,10 @@
   function friendly(err) {
     var m = String((err && (err.message || err.msg)) || err || '');
     var code = err && err.code, st = err && err.status;
-    if (st === 429 || /rate limit|too many/i.test(m)) return 'Too many sign-in attempts. Wait a few minutes and try again.';
+    if (st === 429 || /rate limit|too many|only request this after/i.test(m)) return 'Too many attempts. Wait a few minutes and try again.';
+    if (code === 'otp_expired' || /token has expired|otp.*(expired|invalid)|invalid.*otp/i.test(m)) return 'That code is wrong or has expired. Check it, or send a new one.';
+    if (code === 'same_password' || /different from the old password/i.test(m)) return 'The new password has to be different from the old one.';
+    if (code === 'weak_password' || /password should/i.test(m)) return 'That password is too weak. ' + m;
     if (/invalid login|invalid credentials|invalid grant/i.test(m)) return 'Email or password is incorrect.';
     if (/email not confirmed/i.test(m)) return 'That account still has to confirm its email address.';
     if (code === 'PGRST106' || /schema must be one of|invalid schema/i.test(m)) return 'SETUP: the core schema is not exposed yet.';
@@ -62,6 +68,21 @@
     if (r.error) throw r.error;
   }
   async function signOut() { if (client) await client.auth.signOut(); }
+
+  /* Password reset by emailed code. A code is typed in on this site, so it
+     still works when a mail filter opens the links in the email first.      */
+  async function sendResetCode(email) {
+    var r = await client.auth.resetPasswordForEmail(email);
+    if (r.error) throw r.error;
+  }
+  async function checkResetCode(email, code) {
+    var r = await client.auth.verifyOtp({ email: email, token: code, type: 'recovery' });
+    if (r.error) throw r.error;
+  }
+  async function setPassword(password) {
+    var r = await client.auth.updateUser({ password: password });
+    if (r.error) throw r.error;
+  }
 
   async function myHub() {
     var r = await client.schema('core').rpc('my_hub');
@@ -90,6 +111,7 @@
 
   window.RexiusCore = Object.freeze({
     client: client, problem: problem, esc: esc, safePath: safePath, friendly: friendly,
-    session: session, signIn: signIn, signOut: signOut, myHub: myHub, mountBar: mountBar
+    session: session, signIn: signIn, signOut: signOut,
+    sendResetCode: sendResetCode, checkResetCode: checkResetCode, setPassword: setPassword, myHub: myHub, mountBar: mountBar
   });
 })();
