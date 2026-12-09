@@ -413,7 +413,10 @@ var MixMath = (function () {
     var shareSum = 0, weighted = 0;
     out.rows.forEach(function (r) { if (r.basis === 'volume' && r.amount > 0 && r.factor) { shareSum += r.amount; weighted += r.amount * r.factor; } });
     out.actualMultiplier = shareSum > 0 ? round(weighted / shareSum, 4) : m;
-    out.rawYards = round(Y * out.actualMultiplier, 4); out.rawPerBatch = round(Y * out.actualMultiplier / B, 4);
+    /* The raw blend is what the bulk lines really add up to, so every change to a percent, a total or
+       a loss factor shows in the batches. At 100% this is finished yards × the actual factor. */
+    var rawNow = shareSum > 0 ? Y * weighted / 100 : Y * m;
+    out.rawYards = round(rawNow, 4); out.rawPerBatch = round(rawNow / B, 4);
     out.partials = out.rows.filter(function (r) { return r.partial; }).map(function (r) { return r.ingredient_id; });
     out.pct = round(out.pct, 3); out.cost = money(out.cost);
     out.lbs = Math.round(out.lbs); out.lbsPerBatch = Math.round(out.lbs / B);

@@ -267,6 +267,7 @@
       var trial = Object.assign({}, rec, { lines: rec.lines.map(function (y) { return y.ingredient_id === l.ingredient_id ? Object.assign({}, y, { amount: x.amount }) : y; }) });
       var tw = work(trial, Y), tr = tw.man.rows.find(function (y) { return y.ingredient_id === l.ingredient_id; });
       return '<tr class="fixrow" data-for="' + esc(l.ingredient_id) + '"><td><span class="fixopt">&#8627; Whole-package option' + (sides.length > 1 ? ' ' + (k + 1) : '') + '</span> ' +
+          (tw.batches !== w.batches ? '<span class="tag warn" title="This option changes the total enough to change the number of batches, so its per-batch amount would no longer be a whole package.">would make it ' + esc(whole(tw.batches)) + ' ' + esc(plural('batch', tw.batches)) + '</span> ' : '') +
           '<b>' + esc(packsText(x) || fitQty(f, x.qty) + ' a batch').replace(/(\([^)]*expanded[^)]*\))/g, '<span class="muted fixexp">$1</span>') + '</b></td>' +
         '<td class="n mono">' + esc(qty(x.amount, 4)) + (vol ? '%' : ' lb/yd') + '</td>' + (vol ? '<td></td>' : '') +
         '<td class="n mono">' + esc(show(x.qty * tw.batches)) + '</td>' +
