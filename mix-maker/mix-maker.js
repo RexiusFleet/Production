@@ -929,7 +929,7 @@
         '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span class="sub mono" data-tot="' + id + '"></span></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="sub mono" data-pb="' + id + '"></span></td>' +
         '<td class="n" data-oh="' + id + '"></td><td class="n" data-ucbox="' + id + '"></td><td class="n mono" data-cost="' + id + '"></td>' +
-        '<td class="n"><button class="btn sm" data-rm="' + id + '" aria-label="Remove ' + esc(i.name) + '">Remove</button></td></tr>';
+        '<td class="n"><button class="btn sm" data-rm="' + id + '" aria-label="Remove ' + esc(i.name) + '" title="Remove">&#10005;</button></td></tr>';
     }
     function groupRow(l, i) {
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
@@ -941,7 +941,7 @@
         '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span data-pb="' + id + '" hidden></span></td>' +
         '<td class="n muted" title="Each size is listed underneath">by size</td><td class="n muted" title="Each size is listed underneath">by size</td>' +
         '<td class="n mono" data-cost="' + id + '"></td>' +
-        '<td class="n"><button class="btn sm" data-rm="' + id + '" aria-label="Remove ' + esc(i.name) + '">Remove</button></td></tr>' +
+        '<td class="n"><button class="btn sm" data-rm="' + id + '" aria-label="Remove ' + esc(i.name) + '" title="Remove">&#10005;</button></td></tr>' +
         '<tr class="gdetail"><td colspan="9"><div class="gband" data-fit="' + id + '"></div></td></tr>';
     }
     function row(l) {
@@ -967,7 +967,7 @@
             '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="sub mono" data-pb="' + esc(i.id) + '"></span></td>') +
         '<td class="n">' + onHandText(i) + '</td><td class="n" data-ucbox="' + esc(i.id) + '">' + (f ? '<span class="muted">—</span>' : '') + '</td>' +
         '<td class="n mono" data-cost="' + esc(i.id) + '"></td>' +
-        '<td class="n"><button class="btn sm" data-rm="' + esc(i.id) + '" aria-label="Remove ' + esc(i.name) + '">Remove</button></td></tr>';
+        '<td class="n"><button class="btn sm" data-rm="' + esc(i.id) + '" aria-label="Remove ' + esc(i.name) + '" title="Remove">&#10005;</button></td></tr>';
     }
     var bulk = E.lines.filter(function (l) { var i = ingOf(l, byId); return i && i.basis === 'volume'; });
     var adds = E.lines.filter(function (l) { var i = ingOf(l, byId); return i && i.basis !== 'volume'; });

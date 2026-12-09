@@ -232,6 +232,15 @@ tr.haspart>td{border-bottom:0}
 .lfbox{display:flex;flex-direction:column;gap:4px;font-weight:600}.lfbox small{font-weight:400}.lfbox .numin,.lfbox .readout{max-width:140px}
 .lfin{max-width:84px}.lfin.changed{border-color:var(--warn,#b7791f);background:rgba(183,121,31,.08);font-weight:700}
 @media (max-width:700px){.lfbar{grid-template-columns:1fr}}
+/* the recipe tables carry nine columns: keep them inside the page instead of running off the right */
+.recipe .scroll>table>*>tr>th,.recipe .scroll>table>*>tr>td{padding:7px 6px}
+.recipe .scroll>table>*>tr>th:first-child,.recipe .scroll>table>*>tr>td:first-child{padding-left:12px}
+.recipe .scroll>table>*>tr>td:last-child{padding-right:8px;width:1%}
+.recipe table .numin{width:76px}.recipe table .lfin{width:58px}.recipe table .costin .numin{width:78px}
+.recipe tfoot td{white-space:nowrap}
+.recipe table [data-rm]{padding:3px 8px;color:var(--muted)}.recipe table [data-rm]:hover{color:var(--bad);border-color:var(--bad)}
+.gstock{max-width:100%}.gstock td{white-space:normal}.gstock td .sub{max-width:190px;margin-left:auto}
+.gstock td:first-child,.gstock td .costin{white-space:nowrap}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -290,6 +299,6 @@ tr.haspart>td{border-bottom:0}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=14"></script>
-<script src="mix-maker.js?v=38"></script>
+<script src="mix-maker.js?v=39"></script>
 </body>
 </html>
