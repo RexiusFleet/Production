@@ -1166,10 +1166,29 @@
         ' · <button type="button" class="linkbtn" data-round="nearest" data-line="' + esc(id) + '">use the recipe amount</button></span></div>';
     } else html += '<div class="gcol"><span class="gsub">Enter an amount and a mix size to see the packages in each batch.</span></div>';
     var inUse = {}; ((r && r.parts) || []).forEach(function (x) { inUse[x.item_id] = x; });
-    html += '<table class="gstock"><thead><tr><th>Size</th><th>From stock</th><th class="n">On hand</th><th class="n">Cost each</th></tr></thead><tbody>' +
+    /* How much of each size this mix uses. When the amount is a partial, the opened packages hold more
+       than the batch takes: the shortfall comes out of the smallest size opened, and that row says so. */
+    var showUse = !!(r && Y && !r.missing && num(l.amount) > 0), partId = null, partUsed = 0, partOf = 0;
+    if (showUse && r.partial && r.parts.length) {
+      var opened = r.parts.reduce(function (t, x) { return t + x.perBatch * x.cf; }, 0);
+      var last = r.parts.reduce(function (m, x) { return !m || x.cf < m.cf ? x : m; }, null);
+      partId = last.item_id; partOf = last.perBatch * last.cf; partUsed = Math.max(0, partOf - (opened - r.cf));
+    }
+    function useCell(x, all) {
+      var u = inUse[x.id]; if (!showUse) return '<span class="muted">—</span>';
+      if (!u) return '<span class="muted">not used</span>';
+      var n = all ? u.total : u.perBatch, k = all ? batches : 1;
+      return '<b>' + esc(whole(n)) + '</b> ' + esc(plural(u.package, n)) +
+        (x.id === partId ? ' <span class="tag bad">Partial</span><span class="sub">uses ' + esc(qty(partUsed * k)) + ' of ' + esc(qty(partOf * k)) + ' cu ft' +
+          (u.perBatch > 1 ? ', the last ' + esc(u.package) + (all ? ' of each batch' : '') + ' part used' : '') + '</span>'
+          : '<span class="sub">' + esc(qty(n * u.cf)) + ' cu ft, whole</span>');
+    }
+    html += '<table class="gstock"><thead><tr><th>Size</th><th>From stock</th><th class="n">Used each batch</th>' + (batches > 1 ? '<th class="n">All ' + esc(whole(batches)) + ' batches</th>' : '') +
+      '<th class="n">On hand</th><th class="n">Cost each</th></tr></thead><tbody>' +
       items.map(function (x) {
         return '<tr class="' + (inUse[x.id] ? 'using' : '') + '"><td class="mono">' + esc(packName(x.package, M.packCf(x), 1, x.packedCf)) + '</td><td>' + esc(x.stockName) +
           (x.reserved.length ? ' <span class="tag">Held for this customer</span>' : '') + '</td>' +
+          '<td class="n">' + useCell(x, false) + '</td>' + (batches > 1 ? '<td class="n">' + useCell(x, true) + '</td>' : '') +
           '<td class="n">' + onHandText(x) + '</td><td class="n">' + costBox(l, x) + '</td></tr>';
       }).join('') + '</tbody></table>';
     (r && r.short || []).forEach(function (x) {
