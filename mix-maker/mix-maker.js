@@ -1132,7 +1132,7 @@
       : '<span><b>' + esc(whole(w.batches)) + '</b> ' + esc(plural('batch', w.batches)) + '</span>' +
         '<span><b>' + esc(qty(w.man.rawPerBatch)) + ' yd</b> per batch</span>' +
         '<span><b>' + esc(qty(w.man.rawYards)) + ' yd</b> of bulk material</span>' +
-        '<span>' + esc(qty(Y)) + ' yd finished</span>' +
+        '<span><b>' + esc(qty(Y)) + ' yd</b> finished</span>' +
         '<span>Loss factor, actual <b>' + esc(bulk.n ? qty(w.man.actualMultiplier, 3) : '—') + '</b></span>' +
         '<span><b>' + esc(w.man.rows.length ? money(w.man.cost / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard</span>';
   }
