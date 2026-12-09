@@ -274,7 +274,10 @@
   }
   /* On the ingredient's own line: that it is a partial, in a few words. */
   function partialTag(r) {
-    return '<span class="tag bad">Partial package</span> <span class="muted">' + esc(fitQty(r.fit, r.fit.per)) + ' a batch · needs ' + esc(STEP.second) + '\'s approval</span>';
+    var from = r.kind === 'fit' && r.parts && r.parts.length
+      ? ' from ' + r.parts.map(function (x) { return whole(x.perBatch) + ' × ' + packName(x.package, x.cf, x.perBatch, x.packed); }).join(' + ') : '';
+    return '<span class="tag bad">Partial package</span> <span class="muted">Each batch uses <b>' + esc(fitQty(r.fit, r.fit.per)) + '</b>' + esc(from) +
+      ' · needs ' + esc(STEP.second) + '\'s approval</span>';
   }
   function when(ts) { return ts ? fmtDate(String(ts).slice(0, 10)) : ''; }
 
@@ -1161,7 +1164,8 @@
         '. Give the item this recipe name, a package size' + (l.supplier ? ' and this supplier' : '') + ' in the Products tool.</span>';
       return;
     }
-    if (r && Y && !r.missing && num(l.amount) > 0) {
+    if (r && Y && !r.missing && num(l.amount) > 0 && r.partial) html += '';   /* said on the ingredient's line; the table below has the detail */
+    else if (r && Y && !r.missing && num(l.amount) > 0) {
       html += '<div class="gcol"><span class="glabel">' + (r.partial ? 'Each batch uses ' + esc(qty(r.cf)) + ' cu ft. Open' : 'Each batch') + '</span><div class="packs">' + chips(r.parts, 'perBatch') +
         (r.partial ? '' : '<span class="pkeq">' + esc(qty(r.cf)) + ' cu ft</span>') + '</div>' +
         (batches > 1 ? '<span class="gsub">All ' + esc(whole(batches)) + ' batches: ' +
