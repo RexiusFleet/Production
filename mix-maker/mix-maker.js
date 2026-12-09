@@ -263,15 +263,18 @@
     return sides.map(function (x, k) {
       var trial = Object.assign({}, rec, { lines: rec.lines.map(function (y) { return y.ingredient_id === l.ingredient_id ? Object.assign({}, y, { amount: x.amount }) : y; }) });
       var tw = work(trial, Y), tr = tw.man.rows.find(function (y) { return y.ingredient_id === l.ingredient_id; });
-      return '<tr class="fixrow" data-for="' + esc(l.ingredient_id) + '"><td>' + (k === 0 ? '<b class="badtext">Partial package</b> <span class="muted">' + esc(fitQty(f, f.per)) +
-          ' a batch is not a whole number of packages. Left as it is, ' + esc(STEP.second) + ' is asked to approve it. Or change the recipe to one of these:</span>' : '') + '<span class="fixlabel">Suggested fix' + (sides.length > 1 ? ' ' + (k + 1) : '') + '</span>' +
-          (packsText(x) ? '<span class="fixpacks">Whole packages: <b>' + esc(packsText(x)) + '</b></span>' : '') + '</td>' +
+      return '<tr class="fixrow" data-for="' + esc(l.ingredient_id) + '"><td><span class="fixopt">&#8627; Whole-package option' + (sides.length > 1 ? ' ' + (k + 1) : '') + '</span> ' +
+          '<b>' + esc(packsText(x) || fitQty(f, x.qty) + ' a batch').replace(/(\([^)]*expanded[^)]*\))/g, '<span class="muted fixexp">$1</span>') + '</b></td>' +
         '<td class="n mono">' + esc(qty(x.amount, 4)) + (vol ? '%' : ' lb/yd') + '</td>' +
         '<td class="n mono">' + esc(show(x.qty * tw.batches)) + '</td>' +
         '<td class="n mono">' + esc(show(x.qty)) + (f.unit === 'cf' ? '<span class="sub">' + esc(qty(x.qty)) + ' cu ft</span>' : '') + '</td>' +
         '<td></td><td></td><td class="n mono">' + (tr && tr.cost != null ? esc(money(tr.cost)) : '—') + '</td>' +
-        '<td class="n"><button type="button" class="btn sm addbtn" data-fitset="' + esc(l.ingredient_id) + '" data-val="' + esc(x.amount) + '">Use</button></td></tr>';
+        '<td class="n"><button type="button" class="btn sm" data-fitset="' + esc(l.ingredient_id) + '" data-val="' + esc(x.amount) + '">Use</button></td></tr>';
     }).join('');
+  }
+  /* On the ingredient's own line: that it is a partial, in a few words. */
+  function partialTag(r) {
+    return '<span class="tag bad">Partial package</span> <span class="muted">' + esc(fitQty(r.fit, r.fit.per)) + ' a batch · needs ' + esc(STEP.second) + '\'s approval</span>';
   }
   function when(ts) { return ts ? fmtDate(String(ts).slice(0, 10)) : ''; }
 
@@ -916,7 +919,7 @@
     }
     function groupRow(l, i) {
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
-      return '<tr class="grow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div></td>' +
+      return '<tr class="grow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-fitnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) +
         '" aria-label="' + esc('Percent of ' + i.name) + '"></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span data-tot="' + id + '" hidden></span></td>' +
@@ -1026,7 +1029,11 @@
         }
       }
       [].slice.call(document.querySelectorAll('tr.fixrow[data-for="' + l.ingredient_id + '"]')).forEach(function (x) { x.remove(); });
-      var mainTr = pb.closest('tr'); if (mainTr && r && Y && r.partial && r.fit) mainTr.insertAdjacentHTML('afterend', fixRows(l, r, w, Y));
+      var mainTr = pb.closest('tr'), isPart = !!(r && Y && r.partial && r.fit);
+      if (mainTr && isPart) mainTr.insertAdjacentHTML('afterend', fixRows(l, r, w, Y));
+      if (mainTr) mainTr.classList.toggle('haspart', isPart);
+      var fnote = $('[data-fitnote="' + l.ingredient_id + '"]'); if (fnote) fnote.innerHTML = isPart ? partialTag(r) : '';
+      var bandEl = $('[data-fit="' + l.ingredient_id + '"]'); if (bandEl) bandEl.closest('tr').classList.toggle('partband', isPart);
       if (ing.source === 'group') drawFit(l, ing, r, Y, w.batches);
       var stock = ing;                                   /* the line of stock a by-name additive draws on */
       if (ing.source === 'pick') {
@@ -1160,7 +1167,7 @@
         (batches > 1 ? '<span class="gsub">All ' + esc(whole(batches)) + ' batches: ' +
           esc(r.parts.map(function (x) { return whole(x.total) + ' × ' + packName(x.package, x.cf, x.total, x.packed); }).join(', ')) + '</span>' : '') + '</div>';
       if (r.exact) html += '<div class="gcol"><span class="glabel">Recipe</span><div><span class="tag ok">Whole packages</span></div></div>';
-      else if (r.partial) html += '<div class="gcol"><span class="glabel">Recipe</span><div><span class="tag bad">Partial package</span></div><span class="gsub">Suggested fixes are in the rows above.</span></div>';
+      else if (r.partial) html += '';
       else html += '<div class="gcol"><span class="glabel">Recipe calls for ' + esc(qty(r.targetCf)) + ' cu ft</span>' +
         '<span class="gsub">Rounded ' + esc(r.used) + ' to whole packages' + (r.actualPct != null ? ', ' + esc(qty(r.actualPct, 2)) + '% of the mix' : '') +
         ' · <button type="button" class="linkbtn" data-round="nearest" data-line="' + esc(id) + '">use the recipe amount</button></span></div>';
