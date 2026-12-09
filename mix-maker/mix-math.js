@@ -218,6 +218,9 @@ var MixMath = (function () {
     input.ingredients.forEach(function (i) { byId[i.id] = i; });
     var Y = Number(input.yards) || 0, m = Number(input.multiplier) || 1, B = Math.max(1, Math.round(Number(input.batches) || 1));
     var over = input.overrides || {}, raw = rawYards(Y, m);
+    /* A bulk line may carry its own loss factor (line.factor, 0.5 to 3); otherwise it takes the mix's. */
+    function fOf(l) { var f = Number(l.factor); return f >= 0.5 && f <= 3 ? f : m; }
+    function rawOf(l) { return Y * fOf(l); }
     /* input.exact: the recipe is used as written. Where an amount does not come to whole packages
        (or whole steps) the row is marked partial and carries the whole-package amounts either side
        as row.fit, each with the recipe amount that would give it. A line set to round 'down' or
@@ -239,7 +242,7 @@ var MixMath = (function () {
       if (few && Math.abs(few.cf - f.up.cf) > 0.005) { ft.few = ft.side(few.cf); ft.few.packs = packs(few); }
       delete ft.side;
     }
-    function pctFor(ydPerBatch) { return raw > 0 ? ydPerBatch * B / raw * 100 : 0; }
+    function pctFor(l) { var rw = rawOf(l); return function (ydPerBatch) { return rw > 0 ? ydPerBatch * B / rw * 100 : 0; }; }
     function doseFor(lbPerBatch) { return Y > 0 ? lbPerBatch * B / Y : 0; }
     /* a quantity taken in steps: the step under, the step over, and which one to use */
     function stepped(per, step, mode) {
@@ -266,7 +269,7 @@ var MixMath = (function () {
         row.cost = ok(cost) ? Y * cost : null;
       } else {
         out.pct += amount;
-        var yards = raw * amount / 100, f = fam[ing.id];
+        var yards = rawOf(l) * amount / 100, f = fam[ing.id]; row.factor = fOf(l);
         var split = f && l.use_large !== false, pkgIng = f && !split ? f.small : ing;
         if (split) {                                     /* whole large packages, then whole small ones */
           var L = f.large, S = f.small, d = decompose(yards * CF_PER_YARD / B, n(L.yards_per_package) * CF_PER_YARD, n(S.yards_per_package) * CF_PER_YARD);
@@ -291,7 +294,7 @@ var MixMath = (function () {
           if (ok(stepY) && stepY > 0 && perY > 0) {
             var sy = stepped(perY, stepY, modeOf(l)), eachY = sy.each;
             row.minYards = stepY; row.targetYards = round(perY, 4); row.rounded = !!sy.rounded && Math.abs(eachY - perY) > 0.0005;
-            if (!sy.on && !sy.rounded && Math.min(perY - sy.down, sy.up - perY) > 0.0005) { row.partial = true; row.fit = fitOf('yd', perY, sy.down, sy.up, pctFor); delete row.fit.side; }
+            if (!sy.on && !sy.rounded && Math.min(perY - sy.down, sy.up - perY) > 0.0005) { row.partial = true; row.fit = fitOf('yd', perY, sy.down, sy.up, pctFor(l)); delete row.fit.side; }
             yards = eachY * B;
           }
           row.kind = 'yards'; row.yards = round(yards, 4); row.perBatchYards = round(yards / B, 4);
@@ -363,9 +366,9 @@ var MixMath = (function () {
     /* A packaged material picked by name: whole packages per batch, closest to the recipe. */
     function groupRow(l) {
       if (grp[l.ingredient_id] && grp[l.ingredient_id].basis === 'weight') return poundGroupRow(l, grp[l.ingredient_id]);
-      var g = grp[l.ingredient_id], amount = Number(l.amount), yards = raw * amount / 100, target = yards * CF_PER_YARD / B;
+      var g = grp[l.ingredient_id], amount = Number(l.amount), yards = rawOf(l) * amount / 100, target = yards * CF_PER_YARD / B;
       var row = { ingredient_id: l.ingredient_id, name: l.name || (g ? g.name : ''), basis: 'volume', kind: 'fit', amount: amount,
-                  supplier: String(l.supplier || '').trim(), parts: [], cost: null, note: '', targetCf: round(target, 2) };
+                  supplier: String(l.supplier || '').trim(), parts: [], cost: null, note: '', targetCf: round(target, 2), factor: fOf(l) };
       out.pct += amount;
       var items = g ? eligible(g.items, row.supplier, input.customerId) : [];
       var f = items.length ? fit(target, items.map(function (i) { return { cf: packCf(i) }; })) : null;
@@ -380,7 +383,7 @@ var MixMath = (function () {
       function describe(x) { return { cf: x.cf, parts: x.parts.map(function (p) { return { package: items[p.index].package, cf: p.cf, perBatch: p.count }; }) }; }
       row.exact = f.exact; row.asked = asked; row.used = f.exact ? 'exact' : part ? 'partial' : use; row.cf = part ? round(target, 2) : chosen.cf;
       if (part) {
-        row.partial = true; row.fit = fitOf('cf', target, f.down.cf, f.up.cf, function (cf) { return pctFor(cf / CF_PER_YARD); });
+        row.partial = true; row.fit = fitOf('cf', target, f.down.cf, f.up.cf, function (cf) { return pctFor(l)(cf / CF_PER_YARD); });
         finish(row.fit, f, fewC, function (x) { return x.parts.map(function (p) { return { count: p.count, package: items[p.index].package, cf: p.cf, packed: items[p.index].packedCf || null }; }); });
       }
       row.options = { down: describe(f.down), up: describe(f.up) };
@@ -396,7 +399,7 @@ var MixMath = (function () {
           row.short.push({ name: i.stockName || i.name, need: total, have: n(i.onHand) });
       });
       row.yards = round(B * (part ? target : chosen.cf) / CF_PER_YARD, 4);
-      row.actualPct = raw > 0 ? round(row.yards / raw * 100, 2) : null;
+      row.actualPct = rawOf(l) > 0 ? round(row.yards / rawOf(l) * 100, 2) : null;
       var names = [];
       row.parts.forEach(function (p) { if (names.indexOf(p.name) === -1) names.push(p.name); });
       var lead = row.supplier ? row.supplier + ' only' : suppliersOf(g).length > 1 ? 'Any supplier' : '';
@@ -406,6 +409,11 @@ var MixMath = (function () {
       out.rows.push(row);
     }
     function qty2(v) { return String(round(v, 2)); }
+    /* The loss factor the mix really has: each bulk line's factor weighted by its share. */
+    var shareSum = 0, weighted = 0;
+    out.rows.forEach(function (r) { if (r.basis === 'volume' && r.amount > 0 && r.factor) { shareSum += r.amount; weighted += r.amount * r.factor; } });
+    out.actualMultiplier = shareSum > 0 ? round(weighted / shareSum, 4) : m;
+    out.rawYards = round(Y * out.actualMultiplier, 4); out.rawPerBatch = round(Y * out.actualMultiplier / B, 4);
     out.partials = out.rows.filter(function (r) { return r.partial; }).map(function (r) { return r.ingredient_id; });
     out.pct = round(out.pct, 3); out.cost = money(out.cost);
     out.lbs = Math.round(out.lbs); out.lbsPerBatch = Math.round(out.lbs / B);

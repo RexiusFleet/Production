@@ -228,6 +228,10 @@ tr.haspart>td{border-bottom:0}
 .fixexp{font-weight:400}
 .fixrow .sub{white-space:nowrap}
 .fixopt{color:var(--muted);margin-right:4px}
+.lfbar{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:4px 0 12px}
+.lfbox{display:flex;flex-direction:column;gap:4px;font-weight:600}.lfbox small{font-weight:400}.lfbox .numin,.lfbox .readout{max-width:140px}
+.lfin{max-width:84px}.lfin.changed{border-color:var(--warn,#b7791f);background:rgba(183,121,31,.08);font-weight:700}
+@media (max-width:700px){.lfbar{grid-template-columns:1fr}}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -285,7 +289,7 @@ tr.haspart>td{border-bottom:0}
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="mix-math.js?v=13"></script>
-<script src="mix-maker.js?v=36"></script>
+<script src="mix-math.js?v=14"></script>
+<script src="mix-maker.js?v=37"></script>
 </body>
 </html>
