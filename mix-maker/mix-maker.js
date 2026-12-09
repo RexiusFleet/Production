@@ -1133,8 +1133,8 @@
         '<span><b>' + esc(qty(w.man.rawPerBatch)) + ' yd</b> per batch</span>' +
         '<span><b>' + esc(qty(w.man.rawYards)) + ' yd</b> of bulk material</span>' +
         '<span>' + esc(qty(Y)) + ' yd finished</span>' +
-        (bulk.n && !good ? '<span class="badtext">Recipe is at ' + esc(qty(w.man.pct, 2)) + '%. Batches assume 100%.</span>' : '') +
-        '<span class="' + (w.screen.set ? 'muted' : 'badtext') + '">' + esc(w.screen.set ? w.screen.name + ', up to ' + qty(w.screen.maxYards) + ' yd a batch' : 'No organic choice yet: smaller screen, up to ' + qty(w.screen.maxYards) + ' yd a batch') + '</span>';
+        '<span>Loss factor, actual <b>' + esc(bulk.n ? qty(w.man.actualMultiplier, 3) : '—') + '</b></span>' +
+        '<span><b>' + esc(w.man.rows.length ? money(w.man.cost / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard</span>';
   }
   /* Where the mix stands with its two approvals, and the partial packages being signed off. */
   function drawAppr(w, Y) {
