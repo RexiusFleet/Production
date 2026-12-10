@@ -7486,7 +7486,7 @@ function moveCheck(o, tg){
     if(!slotRangeFree(tg.iso, tg.truckId, tg.time, span, o.id))
       return {ok:false, why: span > 1 ? `needs ${span} free slots in a row there` : 'that slot is taken'};
   }
-  if(yd > cap + 0.01)
+  if(yd > cap + 0.01 && !(isInternal(o) && tg.truckId !== o.pinTruck))   // a Retail Yard haul is re-sized to the new truck in the switch window
     return {ok:false, why:`${yd} yd is more than ${t.name} carries of this (${Math.floor(cap*10)/10} yd)`};
   return {ok:true, why: where + day};
 }
@@ -7509,6 +7509,90 @@ function moveOrderTo(o, tg){
   const promiseChanged = !isInternal(o) && (from.iso !== tg.iso ||
     (tg.windowId ? from.win !== tg.windowId : (from.wave || from.time !== tg.time)));
   toast(`${jobLabel(o)} moved to ${t.name}, ${to}${promiseChanged ? ' — the customer may need a call' : ''}`, 5000);
+}
+/* ------------------------------------------------ move a Retail Yard haul to another truck
+ * Dragging the load onto another truck's lane (or "Change truck…" on the booking) opens this: it confirms the
+ * switch, sets the load to what the new truck carries, and asks who drives it. */
+function switchTargetFor(o, truckId){
+  const t = truckById(truckId); if(!t || !o.schedDate) return null;
+  if(isWindowTruck(t)) return o.windowId ? {iso:o.schedDate, truckId, windowId:o.windowId} : null;
+  const span = Math.max(1, num(o.slotSpan, 1)), all = truckSlotTimes(t);
+  const free = all.filter(tm=>!isBlocked(o.schedDate, truckId, tm) && slotRangeFree(o.schedDate, truckId, tm, span, o.id));
+  if(!free.length) return null;
+  const same = o.slotTime && free.includes(o.slotTime) ? o.slotTime : null;
+  const later = o.slotTime ? free.find(tm=>tm >= o.slotTime) : null;
+  return {iso:o.schedDate, truckId, time: same || later || free[0]};
+}
+function openSwitchTruck(o, tg){
+  if(!o || !o.schedDate || !o.pinTruck){ toast('Book the load first'); return; }
+  const from = truckById(o.pinTruck), r = o.requestId ? requestById(o.requestId) : null, prod = productOf(o);
+  const isDebris = jobKind(o) === 'debris';
+  const choices = tg ? [] : boardTrucks().filter(t=>t.id !== o.pinTruck).map(t=>({t, tg: switchTargetFor(o, t.id)})).filter(x=>x.tg);
+  if(!tg && !choices.length){ toast('No other truck has an open slot that day — drag the load to another day instead', 5000); return; }
+  const orig = loadDriver({...o, truckId:o.pinTruck});
+  const state = {tg: tg || choices[0].tg};
+  const whenTxt = g=>g.windowId ? `${prettyDate(g.iso)} ${WINDOWS[g.windowId].label.toLowerCase()}` : `${prettyDate(g.iso)} ${min2hm(hm2min(g.time))}`;
+  const maxFor = t=>{
+    const cap = prod ? Math.floor(num(effCapacity(t, prod, {internal:true}).cap, 0) * 10 + 1e-6) / 10 : 0;
+    const bin = r ? orderBin(o, r) : null, room = bin && num(bin.capacity, 0) > 0 ? binHeadroom(bin, {skipOrderId:o.id}) : null;
+    return {cap, room, take: room === null ? cap : Math.max(0, Math.min(cap, r1(room))), bin};
+  };
+  const body = ()=>{
+    const t = truckById(state.tg.truckId), mx = maxFor(t), day = driverFor(state.tg.iso, t.id, state.tg.time || jobTime(o));
+    const others = activeDrivers().filter(d=>(!orig || d.id !== orig.id) && (!day || d.id !== day.id));
+    return `
+      <div class="small" style="margin-bottom:10px"><b>${esc(prod ? prod.name : jobLabel(o))}</b> · ${esc(from ? from.name : 'truck')}, ${esc(whenTxt({iso:o.schedDate, time:o.slotTime, windowId:o.windowId}))}
+        <span class="muted">→</span> <b>${esc(t.name)}</b>, ${esc(whenTxt(state.tg))}</div>
+      ${tg ? '' : `<label class="field" style="max-width:360px">Move it to
+        <select id="swTruck">${choices.map(c=>`<option value="${esc(c.t.id)}" ${c.t.id === t.id ? 'selected' : ''}>${esc(c.t.name)} — ${esc(c.tg.windowId ? WINDOWS[c.tg.windowId].label : min2hm(hm2min(c.tg.time)))}</option>`).join('')}</select></label>`}
+      ${isDebris ? `<div class="small muted" style="margin:8px 0">A debris haul has no volume until the day is closed out, so there is nothing to re-size.</div>` : `
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">
+        <label class="field" style="width:200px">Load on ${esc(t.name)} (yd)<input id="swYd" type="number" inputmode="decimal" min="0.5" step="0.5" value="${mx.take}"></label>
+        <label class="field" style="width:130px">or in units<input id="swUnits" type="number" inputmode="decimal" min="0.05" step="0.25" value="${yd2u(mx.take)}"></label>
+      </div>
+      <div class="small" style="margin-top:6px;display:grid;gap:3px">
+        <span>${esc(t.name)} carries up to <b>${mx.cap} yd</b> <span class="muted">(${esc(uTxt(mx.cap))})</span> of this. The load was <b>${num(o.yards)} yd</b> on ${esc(from ? from.name : 'the other truck')}.</span>
+        ${mx.room !== null ? `<span>Bin ${esc(mx.bin.name)} has room for <b>${r1(mx.room)} yd</b> <span class="muted">(${esc(uTxt(mx.room))})</span>.</span>` : ''}
+      </div>`}
+      <div style="margin-top:14px"><b class="small">Who drives it?</b>
+        <div style="display:grid;gap:6px;margin-top:6px">
+          ${orig ? `<label style="display:flex;gap:8px;align-items:center"><input type="radio" name="swDrv" value="keep" checked> Keep <b>${esc(orig.name)}</b> <span class="muted small">— the driver it was booked with${day && day.id === orig.id ? ', also on ' + esc(t.name) + ' that day' : ''}</span></label>` : ''}
+          ${day && (!orig || day.id !== orig.id) ? `<label style="display:flex;gap:8px;align-items:center"><input type="radio" name="swDrv" value="day" ${orig ? '' : 'checked'}> Change to <b>${esc(day.name)}</b> <span class="muted small">— ${esc(t.name)}’s driver that day</span></label>` : ''}
+          ${others.length ? `<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input type="radio" name="swDrv" value="other" ${!orig && !day ? 'checked' : ''}> Someone else
+            <select id="swOther" style="max-width:220px">${others.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select></label>` : ''}
+          ${!orig && !day ? `<span class="small muted">No driver was on this load and none is on ${esc(t.name)} that day.</span>` : ''}
+        </div></div>
+      <div class="small" id="swHint" style="color:var(--crit);min-height:1.2em;margin-top:10px"></div>`;
+  };
+  const wire = m=>{
+    const yd = m.querySelector('#swYd'), un = m.querySelector('#swUnits'), sel = m.querySelector('#swTruck'), oth = m.querySelector('#swOther');
+    if(yd && un){ yd.oninput = ()=>{ un.value = yd.value === '' ? '' : yd2u(num(yd.value, 0)); }; un.oninput = ()=>{ yd.value = un.value === '' ? '' : u2yd(num(un.value, 0)); }; }
+    if(sel) sel.onchange = ()=>{ state.tg = choices.find(c=>c.t.id === sel.value).tg; m.querySelector('#swBody').innerHTML = body(); wire(m); };
+    if(oth) oth.onfocus = ()=>{ const rd = m.querySelector('[name="swDrv"][value="other"]'); if(rd) rd.checked = true; };
+  };
+  openModal(`Move this load to another truck?`, `<div id="swBody">${body()}</div>`, [
+    {label:'Leave it where it is', cls:'ghost', onClick:closeModal},
+    {label:'Move the load', cls:'primary', onClick: m=>{
+      const t = truckById(state.tg.truckId), mx = maxFor(t), hint = m.querySelector('#swHint');
+      const chk = moveCheck(o, state.tg);
+      if(!chk.ok && !chk.same){ hint.textContent = 'Not moved — ' + chk.why; return; }
+      let yards = num(o.yards, 0);
+      if(!isDebris){
+        yards = Math.round(num(m.querySelector('#swYd').value, 0) * 100) / 100;
+        if(!(yards > 0)){ hint.textContent = 'Enter the load for ' + t.name + '.'; return; }
+        if(yards > mx.cap + 0.01){ hint.textContent = `${t.name} carries at most ${mx.cap} yd of this.`; return; }
+        if(mx.room !== null && yards > mx.room + 0.01){ hint.textContent = `Bin ${mx.bin.name} only has room for ${r1(mx.room)} yd.`; return; }
+      }
+      const pick = (m.querySelector('[name="swDrv"]:checked')||{}).value, day = driverFor(state.tg.iso, t.id, state.tg.time || jobTime(o));
+      const drv = pick === 'keep' ? orig : pick === 'other' ? byId(DB.drivers, (m.querySelector('#swOther')||{}).value) : day;
+      o.yards = yards;
+      o.driverId = drv && (!day || day.id !== drv.id) ? drv.id : null;      // only named on the load when it is not the truck's own driver
+      closeModal();
+      moveOrderTo(o, state.tg);
+      if(drv) toast(`${jobLabel(o)} moved to ${t.name} — ${isDebris ? '' : yards + ' yd, '}driver ${drv.name}`, 5000);
+    }}
+  ]);
+  const m = document.querySelector('.modal'); if(m) wire(m);
 }
 function wireOrderDrag(){
   if(wireOrderDrag.done) return;
@@ -7558,6 +7642,7 @@ function wireOrderDrag(){
     const chk = moveCheck(o, tg);
     if(chk.same) return;
     if(!chk.ok){ toast(`Not moved — ${chk.why}`, 4500); return; }
+    if(isInternal(o) && tg.truckId !== o.pinTruck){ openSwitchTruck(o, tg); return; }   // a Retail Yard haul changing trucks: confirm load and driver
     moveOrderTo(o, tg);
   });
   document.addEventListener('keydown', e=>{
@@ -7998,9 +8083,15 @@ function openBookingDetail(orderId, iso){
     {label:'Unbook', cls:'danger', onClick:()=>{
       logActivity('unbooked', o);
       if(o.waveDate) unbookWave(o); else unbookOrder(o);
-      runDay(iso); closeModal();
-      renderSchedule(); renderOrders(); toast('Slot cleared');
+      // a load booked from a Retail Yard request only exists as that booking: taking it off the calendar
+      // drops the trip, so the request goes back to open in the panel and the haul is withdrawn at Retail Yard
+      const fromReq = !!(o.requestId && requestById(o.requestId));
+      if(fromReq){ o.status = 'cancelled'; syncRequestsFromOrders(); }
+      runDay(iso); Store.save(); closeModal();
+      renderSchedule(); renderOrders(); try{ renderRequests(); }catch(e){}
+      toast(fromReq ? 'Load unbooked — the request is open again' : 'Slot cleared');
     }},
+    ...(isInternal(o) && o.status !== 'delivered' ? [{label:'Change truck…', onClick:()=>{ closeModal(); openSwitchTruck(o); }}] : []),
     {label:'Move…', onClick:()=>{ closeModal(); openMoveDialog(o); }},
     ...(canTagBack(o) ? [{label: o.back ? 'Change haul back' : 'Add a haul back', onClick:()=>{ closeModal(); openTagBack(o.id); }}] : []),
     {label:'Edit order', cls:'ghost', onClick:()=>{ closeModal(); editOrder(o.id); }},
