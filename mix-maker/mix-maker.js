@@ -23,9 +23,12 @@
   var O = null;   /* the order on screen */
   /* A mix is one of two things. It decides the screen the mix runs on, and so the batch size. */
   var ORGANIC = { organic: 'Natural & Organic', non_organic: 'Non-Organic' };
+  /* The yard works in units as well as yards: one unit is 7.5 cubic yards. */
+  var UNIT_YD = 7.5;
+  function unitsText(y) { var u = Number(y) / UNIT_YD; return qty(u) + ' ' + plural('unit', u); }
   /* What kind of mix it is. Each kind is its own list to work through. */
-  var MIXTYPE = { bagger: 'Bagger mix', stock: 'Stock mix', landscape: 'Landscape mix', custom: 'Custom mix' };
-  var MIXTYPE_HELP = { bagger: 'Run for the bagging line', stock: 'Sold from the Retail Yard, Bulk Delivery and Eugene Blower', landscape: 'Made for landscape jobs', custom: 'Made to a customer\'s recipe' };
+  var MIXTYPE = { bagger: 'Bagger', stock: 'Stock', landscape: 'Landscape', custom: 'Customer-specific' };
+  var MIXTYPE_HELP = { bagger: 'Run for the bagging line', stock: 'Sold from the Retail Yard, Bulk Delivery and Eugene Blower', landscape: 'Made for landscape jobs', custom: 'Made for a particular customer' };
   var ICLASS = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Synthetic (non-organic)' };
   var BAG_SIZES = [1.25, 1.5, 1.75, 2, 2.25, 2.5], TOTE_SIZES = [1, 1.5, 2, 2.5, 3];
   var STATUS = { draft: 'Draft', finalized: 'Finalized', complete: 'Complete', cancelled: 'Cancelled' };
@@ -334,7 +337,7 @@
     fertCosts.forEach(function (c) { fc[c.item_id] = c; });
     reserved.forEach(function (r) { (rs[r.item_id] = rs[r.item_id] || []).push(r.customer_id); });
     products.forEach(function (p) {
-      var b = bi[p.id]; if (!b) return;
+      var b = bi[p.id]; if (!b || p.source === 'mixed') return;   /* a mix cannot go into another mix */
       out.push({ id: 'p:' + p.id, source: 'bulk', name: p.name, stockName: p.name, basis: 'volume', package: 'yard', yards_per_package: 1,
                  min_yards: b.min_qty == null ? null : b.min_unit === 'cf' ? Number(b.min_qty) / 27 : Number(b.min_qty), unit: b.unit || '',
                  cost: b.cost_per_yard, needs_cost_check: !!b.needs_cost_check, lbs_per_yard: p.lbs_per_yard, organic_class: b.organic_class || null,
@@ -363,7 +366,7 @@
   }
   async function load() {
     var res = await Promise.all([
-      core.from('products').select('id,name,category,lbs_per_yard,active').order('name'),
+      core.from('products').select('id,name,category,lbs_per_yard,active,source').order('name'),
       db.from('customers').select('*').order('name'),
       db.from('mixes').select('*').order('name'),
       db.from('mix_ingredients').select('*').order('sort'),
@@ -379,7 +382,7 @@
       db.rpc('my_approvals'),
       db.from('mix_sizes').select('*').order('sort')
     ]);
-    S.sizes = (res[14] && !res[14].error && res[14].data) || [];
+    S.sizes = (res[14] && !res[14].error && res[14].data) || []; S.sizesErr = res[14] && res[14].error ? friendly(res[14].error) : '';
     S.can = (res[13] && !res[13].error && res[13].data) || {};
     S.ingredients = buildIngredients(must(res[0]), must(res[8]), must(res[9]) || [], must(res[10]), must(res[11]), must(res[12]));
     S.customers = must(res[1]); S.mixes = must(res[2]);
@@ -428,7 +431,7 @@
   function mixesView() {
     $('#view').innerHTML =
       '<div class="tools"><input type="search" id="q" placeholder="Search mix or customer" aria-label="Search mixes">' +
-      '<select id="ftype" aria-label="Filter by mix type"><option value="">All mix types</option>' + Object.keys(MIXTYPE).map(function (k) { return '<option value="' + k + '">' + esc(MIXTYPE[k]) + 'es</option>'; }).join('') + '</select>' +
+      '<select id="ftype" aria-label="Filter by mix type"><option value="">Goes anywhere</option>' + Object.keys(MIXTYPE).map(function (k) { return '<option value="' + k + '">' + esc(MIXTYPE[k]) + ' mixes</option>'; }).join('') + '</select>' +
       '<select id="fstatus" aria-label="Filter by status"><option value="open">Draft and approved</option>' +
       '<option value="draft">Draft</option><option value="pending">Waiting for ' + esc(STEP.second) + '</option><option value="active">Approved</option><option value="archived">Archived</option><option value="board">Still to confirm</option></select>' +
       '<span class="sp"></span><button class="btn primary" id="newMix">New mix</button></div><div id="boardNote"></div><div id="waitNote"></div>' +
@@ -450,14 +453,14 @@
     var q = norm(S.q), floor = Number(S.settings.min_margin) || 0;
     /* Progress through one kind of mix: the kind picked in the filter, or bagger mixes until one is. */
     var ptype = S.mtype || 'bagger', bstate = {};
-    S.mixes.forEach(function (m) { if (m.status !== 'archived' && (m.mix_type || m.board_name)) bstate[m.id] = boardState(m); });
-    var bids = Object.keys(bstate).filter(function (k) { return (mixById(k).mix_type || '') === ptype; }), bc = { 'new': 0, started: 0, pending: 0, sizes: 0, done: 0 };
+    S.mixes.forEach(function (m) { if (m.status !== 'archived' && ((m.uses || []).length || m.board_name)) bstate[m.id] = boardState(m); });
+    var bids = Object.keys(bstate).filter(function (k) { return (mixById(k).uses || []).indexOf(ptype) !== -1; }), bc = { 'new': 0, started: 0, pending: 0, sizes: 0, done: 0 };
     bids.forEach(function (k) { bc[bstate[k].state]++; });
-    $('#boardNote').innerHTML = bids.length ? '<div class="boardbar"><b>' + esc(MIXTYPE[ptype]) + 'es: ' + bc.done + ' of ' + bids.length + ' confirmed</b>' +
+    $('#boardNote').innerHTML = bids.length ? '<div class="boardbar"><b>' + esc(MIXTYPE[ptype]) + ' mixes: ' + bc.done + ' of ' + bids.length + ' confirmed</b>' +
       '<span>' + bc.sizes + ' approved with a run size still to confirm</span><span>' + bc.pending + ' waiting for ' + esc(STEP.second) + '</span><span>' + bc.started + ' in progress</span><span>' + bc['new'] + ' not started</span>' +
       '<span class="bartrack"><span style="width:' + Math.round(bc.done / bids.length * 100) + '%"></span></span></div>' : '';
     var list = S.mixes.filter(function (m) {
-      if (S.mtype && (m.mix_type || '') !== S.mtype) return false;
+      if (S.mtype && (m.uses || []).indexOf(S.mtype) === -1) return false;
       if (S.status === 'board' ? !(bstate[m.id] && bstate[m.id].state !== 'done') : S.status === 'open' ? m.status === 'archived' : m.status !== S.status) return false;
       return !q || norm(m.name + ' ' + custName(m.customer_id)).indexOf(q) !== -1;
     });
@@ -469,12 +472,13 @@
       var has = w && w.man.rows.length, p = has ? w.price : null, mg = p && w.man.complete ? p.actualMargin : null;
       return '<tr><td><button class="link" data-open="' + esc(m.id) + '">' + esc(m.name) + '</button>' +
         (m.description ? '<span class="sub">' + esc(m.description) + '</span>' : '') +
-        (m.mix_type ? ' <span class="tag">' + esc(MIXTYPE[m.mix_type] || m.mix_type) + '</span>' : '') +
+        (m.uses || []).map(function (u) { return ' <span class="tag">' + esc(MIXTYPE[u] || u) + '</span>'; }).join('') +
         (bstate[m.id] ? (bstate[m.id].state === 'new' ? ' <span class="tag bad">Not started</span>' : '') +
           (bstate[m.id].todo ? ' <span class="tag warn">' + bstate[m.id].todo + ' run ' + plural('size', bstate[m.id].todo) + ' to confirm</span>' : '') : '') +
         '<span class="sub">' + esc(prodLabel(m.processing)) + ' · ' + esc(ORGANIC[m.organic_status] || 'Organic not set') + '</span></td>' +
         '<td>' + (m.customer_id ? esc(custName(m.customer_id)) : '<span class="muted">House mix</span>') + '</td>' +
-        '<td class="n mono">' + (sized ? esc(qty(m.default_yards)) + ' yd' : '<span class="tag">Not set</span>') + '</td>' +
+        '<td class="n mono">' + (sized ? esc(qty(m.default_yards)) + ' yd<span class="sub">' + esc(unitsText(m.default_yards)) + '</span>' : '<span class="tag">Not set</span>') +
+          (sizesOf(m.id).length > 1 ? '<span class="sub">Run sizes: ' + esc(sizesOf(m.id).map(function (z) { return qty(z.yards); }).join(' · ')) + ' yd</span>' : '') + '</td>' +
         '<td class="n mono">' + (has ? esc(money(p.costPerYard)) : '—') +
         (has && !w.man.complete ? ' <span class="tag bad">Incomplete</span>' : '') +
         (has && w.man.unchecked ? ' <span class="tag warn" title="Uses an ingredient whose cost has not been checked">Check costs</span>' : '') + '</td>' +
@@ -505,7 +509,7 @@
       priceBag: mix && mix.price_per_bag != null ? String(mix.price_per_bag) : '',
       priceTote: mix && mix.price_per_tote != null ? String(mix.price_per_tote) : '',
       organic: mix && mix.organic_status ? mix.organic_status : '',
-      mixType: mix && mix.mix_type ? mix.mix_type : '',
+      uses: mix && Array.isArray(mix.uses) ? mix.uses.slice() : [],
       bagSize: mix && Number(mix.bag_size_cf) ? Number(mix.bag_size_cf) : 1.5,
       toteSize: mix && Number(mix.tote_size_yd) ? Number(mix.tote_size_yd) : 2,
       notes: mix ? mix.notes : '',
@@ -644,13 +648,14 @@
       '<div class="field"><label for="cust">Customer</label><div class="picker">' +
       '<input id="cust" autocomplete="off" placeholder="Type to find or add a customer">' +
       '<div class="picklist" id="custList" hidden></div></div><small id="custNote"></small></div>' +
-      '<label class="field">Mix type<select id="mtype"><option value="">Not set</option>' + Object.keys(MIXTYPE).map(function (k) { return '<option value="' + k + '">' + esc(MIXTYPE[k]) + ' — ' + esc(MIXTYPE_HELP[k]) + '</option>'; }).join('') + '</select></label>' +
+      '<fieldset class="field usebox"><legend>Where this mix goes</legend><div id="useList">' + Object.keys(MIXTYPE).map(function (k) {
+        return '<label class="chk" title="' + esc(MIXTYPE_HELP[k]) + '"><input type="checkbox" data-use="' + k + '"> ' + esc(MIXTYPE[k]) + '</label>'; }).join('') + '</div><small>Tick every one that applies.</small></fieldset>' +
       '<label class="field">Description<input id="desc" maxlength="300" autocomplete="off"></label>' +
       '<label class="field">Status<select id="status"></select><small>Approval is given with the buttons at the bottom of the page.</small></label>' +
       '</div></div>' +
 
       '<div class="panel" data-sec="size"><div class="sect"><h2>Mix size</h2><span class="muted">The mix is priced and split into packages at this size. Each order can use its own.</span></div>' +
-      '<div class="grid2"><label class="field">Finished yards<input id="yards" inputmode="decimal" autocomplete="off" placeholder="e.g. 40"></label>' +
+      '<div class="grid2"><label class="field">Finished yards<input id="yards" inputmode="decimal" autocomplete="off" placeholder="e.g. 40"><small id="yardUnits"></small></label>' +
       '<div class="field">At this size<div class="readout" id="sizeOut"></div><small id="sizeNote"></small></div></div></div>' +
 
       '<div class="panel" id="sizesPanel" hidden><div class="sect"><h2>Run sizes</h2><span class="muted">The sizes this mix is run at on the Mix Board. A size with the same batches as the mix size needs nothing more. A size whose batches differ is confirmed on its own.</span></div>' +
@@ -722,7 +727,8 @@
     $('#back').addEventListener('click', closeEditor);
     $('#cancel').addEventListener('click', closeEditor);
     $('#name').addEventListener('input', function (e) { E.name = e.target.value; drawHead(); });
-    $('#mtype').value = E.mixType; $('#mtype').addEventListener('change', function (e) { E.mixType = e.target.value; });
+    [].forEach.call(document.querySelectorAll('#useList [data-use]'), function (c) { c.checked = E.uses.indexOf(c.dataset.use) !== -1; });
+    $('#useList').addEventListener('change', function (e) { var u = e.target.dataset.use; if (!u) return; E.uses = E.uses.filter(function (x) { return x !== u; }); if (e.target.checked) E.uses.push(u); });
     $('#desc').addEventListener('input', function (e) { E.description = e.target.value; });
     $('#notes').addEventListener('input', function (e) { E.notes = e.target.value; });
     $('#status').addEventListener('change', function (e) { E.status = e.target.value; renderEditor(); });
@@ -850,7 +856,7 @@
   function heldFor(i) { return !!E.customer_id && i.reserved.indexOf(E.customer_id) !== -1; }
   /* Just the ingredient lists, after one was added from here. */
   async function reloadIngredients() {
-    var res = await Promise.all([core.from('products').select('id,name,category,lbs_per_yard,active').order('name'), core.from('bulk_inventory').select('*'), core.rpc('fert_inventory'),
+    var res = await Promise.all([core.from('products').select('id,name,category,lbs_per_yard,active,source').order('name'), core.from('bulk_inventory').select('*'), core.rpc('fert_inventory'),
       core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf'),
       core.from('fert_costs').select('*'), core.from('fert_reserved').select('*')]);
     S.ingredients = buildIngredients(must(res[0]), must(res[1]), must(res[2]) || [], must(res[3]), must(res[4]), must(res[5]));
@@ -1174,13 +1180,14 @@
     drawVessels(w, Y);
     drawAppr(w, Y);
     drawSizes(Y);
+    var yu = $('#yardUnits'); if (yu) yu.textContent = Y ? '= ' + unitsText(Y) + ' of ' + UNIT_YD + ' yd' + (E.id && sizesOf(E.id).length > 1 ? '. This mix has ' + sizesOf(E.id).length + ' run sizes, listed under Run sizes below.' : '') : 'One unit is ' + UNIT_YD + ' cubic yards.';
     /* Stays in view while the recipe scrolls: how many batches, and how big each is. */
     var bb = $('#batchBar');
     if (bb) bb.innerHTML = !Y ? '<span class="muted">Enter a mix size to see the batches.</span>'
       : '<span><b>' + esc(whole(w.batches)) + '</b> ' + esc(plural('batch', w.batches)) + '</span>' +
         '<span><b>' + esc(qty(w.man.rawPerBatch)) + ' yd</b> per batch</span>' +
         '<span><b>' + esc(qty(w.man.rawYards)) + ' yd</b> of bulk material</span>' +
-        '<span><b>' + esc(qty(Y)) + ' yd</b> finished</span>' +
+        '<span><b>' + esc(qty(Y)) + ' yd</b> finished <span class="muted">(' + esc(unitsText(Y)) + ')</span></span>' +
         '<span>Loss factor, actual <b>' + esc(bulk.n ? qty(w.man.actualMultiplier, 3) : '—') + '</b></span>' +
         '<span><b>' + esc(w.man.rows.length ? money(w.man.cost / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard</span>';
   }
@@ -1209,13 +1216,13 @@
         : c.same ? '<span class="tag ok">Same batches as the mix size</span><span class="sub">Nothing more to confirm</span>'
         : c.done ? '<span class="tag ok">Confirmed ' + esc(when(z.confirmed_at)) + '</span>'
         : '<span class="tag warn">Different batches: to confirm</span>' + (z.confirmed_at ? '<span class="sub">Changed since it was confirmed</span>' : '');
-      return '<tr><td class="n mono"><b>' + esc(qty(z.yards)) + ' yd</b>' + (z.board_unit === 'unit' && z.board_qty != null ? '<span class="sub">Mix Board: ' + esc(qty(z.board_qty)) + ' ' + plural('unit', Number(z.board_qty)) + ' of 7.5 yd</span>' : '') + '</td>' +
+      return '<tr><td class="n mono"><b>' + esc(qty(z.yards)) + ' yd</b><span class="sub">' + esc(unitsText(z.yards)) + (z.board_product_id ? ' · on the Mix Board' : '') + '</span></td>' +
         '<td>' + (c.has ? '<b>' + esc(whole(w.batches)) + '</b> × ' + esc(qty(w.man.rawPerBatch)) + ' yd' : '—') + '</td>' +
         '<td>' + (!c.has ? '—' : c.partials.length ? partialList(c.partials) : '<span class="muted">None: whole packages</span>') + '</td>' +
         '<td>' + status + '</td><td class="n">' +
         (c.needs && S.can.first ? '<button type="button" class="btn sm addbtn" data-zok="' + esc(z.id) + '" data-sig="' + esc(c.sig) + '">Confirm this size</button> ' : '') +
         (z.board_product_id ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
-    }).join('') : '<tr><td colspan="5" class="empty">No run sizes yet. Add the sizes this mix is made at.</td></tr>';
+    }).join('') : '<tr><td colspan="5" class="empty">' + (S.sizesErr ? 'The run sizes could not be read: ' + esc(S.sizesErr) : 'No run sizes yet. Add the sizes this mix is made at.') + '</td></tr>';
   }
   async function sizeAction(e) {
     var okb = e.target.closest('[data-zok]'), rm = e.target.closest('[data-zrm]'), hint = $('#sizeHint'); hint.textContent = '';
@@ -1461,7 +1468,7 @@
       var row = { customer_id: E.customer_id, name: name, description: E.description.trim(), status: E.status,
                   price_per_yard: price, notes: E.notes.trim(), default_yards: yards, multiplier: mult, target_margin: margin,
                   processing: E.processing.filter(function (id) { return activeOptions().some(function (o) { return o.id === id; }); }),
-                  freight: freight, other_charges: cleanOther(E.other), organic_status: E.organic || null, mix_type: E.mixType || null,
+                  freight: freight, other_charges: cleanOther(E.other), organic_status: E.organic || null, uses: Object.keys(MIXTYPE).filter(function (k) { return E.uses.indexOf(k) !== -1; }),
                   price_per_bag: priceBag, price_per_tote: priceTote, bag_size_cf: E.bagSize, tote_size_yd: E.toteSize };
       var saved = E.id ? must(await db.from('mixes').update(row).eq('id', E.id).select().single())
                        : must(await db.from('mixes').insert(row).select().single());

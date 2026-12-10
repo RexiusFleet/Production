@@ -186,6 +186,13 @@ tr.dirty .cell.wide{border-color:var(--warn)}
 .warntext{color:var(--warn)}
 th .sub{text-transform:none;letter-spacing:0;font-weight:400}
 table.sheet8 td{vertical-align:top}
+/* All products */
+.attn{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:0 0 10px;font-size:.88rem}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 10px;font:inherit;font-size:.8rem;cursor:pointer;color:var(--ink)}
+.chip.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.flag{display:block;color:var(--bad);font-size:.82rem;line-height:1.35}
+#map td{vertical-align:top}#map .tag{margin:1px 0}
+.tag.go-sale{border-color:var(--accent);color:var(--accent)}.tag.go-mix{border-color:var(--ok);color:var(--ok)}
 .ponly{display:none}
 @media (max-width:560px){
   #ferthist td.name{min-width:130px;max-width:150px;padding:7px 6px}
@@ -219,6 +226,7 @@ table.sheet8 td{vertical-align:top}
 </head>
 <body>
 <nav class="wrap tabs" id="tabs" aria-label="Sections" hidden>
+  <a href="#all" data-team hidden>All products</a>
   <a href="#products">Available Products</a>
   <a href="#bulk" data-team hidden>Bulk Inventory</a>
   <a href="#cost" data-admin hidden>Cost &amp; Pricing</a>
@@ -231,14 +239,16 @@ table.sheet8 td{vertical-align:top}
 <div class="wrap" id="fert" role="region" aria-label="Fertilizers" hidden></div>
 <div class="wrap" id="ferthist" role="region" aria-label="Fertilizer history" hidden></div>
 <div class="wrap" id="suppliers" role="region" aria-label="Suppliers" hidden></div>
+<div class="wrap" id="map" role="region" aria-label="All products" hidden></div>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="suptag.js?v=1"></script>
 <script src="products.js?v=9"></script>
 <script src="bulk.js?v=6"></script>
 <script src="cost.js?v=1"></script>
-<script src="fertilizer.js?v=14"></script>
+<script src="fertilizer.js?v=15"></script>
 <script src="suppliers.js?v=2"></script>
+<script src="overview.js?v=1"></script>
 <script src="listupload.js?v=5"></script>
 </body>
 </html>
