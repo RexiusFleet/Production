@@ -199,6 +199,28 @@
              lines: linesOf(m.id).filter(function (l) { return Number(l.amount) > 0; }).map(function (l) { return lineOf(l, Number(l.amount)); }) };
   }
 
+  /* ---------- run sizes ----------
+     The sizes a mix is run at (from the Mix Board). A size whose batches come out the same as the
+     mix's own size has the same batch sheet, so there is nothing more to confirm. A size with a
+     different batch size, or different partial packages, is confirmed on its own. */
+  function sizesOf(mixId) { return (S.sizes || []).filter(function (z) { return z.mix_id === mixId; }).sort(function (a, b) { return Number(b.yards) - Number(a.yards); }); }
+  function sizeCheck(recipe, baseYards, z) {
+    var y = Number(z.yards), w = work(recipe, y), base = Number(baseYards) > 0 ? work(recipe, Number(baseYards)) : null;
+    var ps = partialsOf(w), key = function (ww) { return partialsOf(ww).map(function (r) { return r.ingredient_id; }).sort().join(','); };
+    var isBase = base && Math.abs(y - Number(baseYards)) < 0.005;
+    var same = !!base && Math.abs(w.man.rawPerBatch - base.man.rawPerBatch) < 0.005 && key(w) === key(base);
+    var sig = [y, w.batches, w.man.rawPerBatch].join('|') + '|' + recipe.lines.map(function (l) { return [l.ingredient_id, l.amount, l.factor || '', l.supplier || ''].join(':'); }).join(',') +
+      '|' + ps.map(function (r) { return r.ingredient_id + '=' + r.fit.per; }).sort().join(',');
+    var has = w.man.rows.length > 0, done = !!z.confirmed_at && z.confirm_sig === sig;
+    return { w: w, partials: ps, isBase: isBase, same: same, sig: sig, has: has, done: done, needs: has && !isBase && !same && !done };
+  }
+  /* Where a Mix Board product stands. */
+  function boardState(m) {
+    var lines = linesOf(m.id), recipe = recipeOfMix(m), todo = 0;
+    if (recipe.lines.length) sizesOf(m.id).forEach(function (z) { if (sizeCheck(recipe, m.default_yards, z).needs) todo++; });
+    return { state: m.status === 'active' ? (todo ? 'sizes' : 'done') : m.status === 'pending' ? 'pending' : lines.length ? 'started' : 'new', todo: todo };
+  }
+
   /* How one line reads on a sheet. Saved with the order so a locked sheet never changes. */
   function rowText(r, batches) {
     /* "3 totes + 3 bags"; a size with none is left out, unless that leaves nothing to show. */
@@ -354,8 +376,10 @@
       core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf'),
       core.from('fert_costs').select('*'),
       core.from('fert_reserved').select('*'),
-      db.rpc('my_approvals')
+      db.rpc('my_approvals'),
+      db.from('mix_sizes').select('*').order('sort')
     ]);
+    S.sizes = (res[14] && !res[14].error && res[14].data) || [];
     S.can = (res[13] && !res[13].error && res[13].data) || {};
     S.ingredients = buildIngredients(must(res[0]), must(res[8]), must(res[9]) || [], must(res[10]), must(res[11]), must(res[12]));
     S.customers = must(res[1]); S.mixes = must(res[2]);
@@ -405,8 +429,8 @@
     $('#view').innerHTML =
       '<div class="tools"><input type="search" id="q" placeholder="Search mix or customer" aria-label="Search mixes">' +
       '<select id="fstatus" aria-label="Filter by status"><option value="open">Draft and approved</option>' +
-      '<option value="draft">Draft</option><option value="pending">Waiting for ' + esc(STEP.second) + '</option><option value="active">Approved</option><option value="archived">Archived</option></select>' +
-      '<span class="sp"></span><button class="btn primary" id="newMix">New mix</button></div><div id="waitNote"></div>' +
+      '<option value="draft">Draft</option><option value="pending">Waiting for ' + esc(STEP.second) + '</option><option value="active">Approved</option><option value="archived">Archived</option><option value="board">Mix Board list: still to do</option></select>' +
+      '<span class="sp"></span><button class="btn primary" id="newMix">New mix</button></div><div id="boardNote"></div><div id="waitNote"></div>' +
       '<div class="scroll"><table><thead><tr><th>Mix</th><th>Customer</th><th class="n">Mix size</th><th class="n">Cost / yd</th>' +
       '<th class="n">Suggested / yd</th><th class="n">Price / yd</th><th class="n">Margin</th><th>Status</th></tr></thead>' +
       '<tbody id="rows"></tbody></table></div>';
@@ -422,8 +446,13 @@
   }
   function mixRows() {
     var q = norm(S.q), floor = Number(S.settings.min_margin) || 0;
+    var bstate = {}; S.mixes.forEach(function (m) { if (m.board_name && m.status !== 'archived') bstate[m.id] = boardState(m); });
+    var bids = Object.keys(bstate), bc = { 'new': 0, started: 0, pending: 0, sizes: 0, done: 0 }; bids.forEach(function (k) { bc[bstate[k].state]++; });
+    $('#boardNote').innerHTML = bids.length ? '<div class="boardbar"><b>Mix Board products: ' + bc.done + ' of ' + bids.length + ' confirmed</b>' +
+      '<span>' + bc.sizes + ' approved with a run size still to confirm</span><span>' + bc.pending + ' waiting for ' + esc(STEP.second) + '</span><span>' + bc.started + ' in progress</span><span>' + bc['new'] + ' not started</span>' +
+      '<span class="bartrack"><span style="width:' + Math.round(bc.done / bids.length * 100) + '%"></span></span></div>' : '';
     var list = S.mixes.filter(function (m) {
-      if (S.status === 'open' ? m.status === 'archived' : m.status !== S.status) return false;
+      if (S.status === 'board' ? !(bstate[m.id] && bstate[m.id].state !== 'done') : S.status === 'open' ? m.status === 'archived' : m.status !== S.status) return false;
       return !q || norm(m.name + ' ' + custName(m.customer_id)).indexOf(q) !== -1;
     });
     $('#count').textContent = list.length + ' of ' + S.mixes.length + ' mixes';
@@ -434,6 +463,8 @@
       var has = w && w.man.rows.length, p = has ? w.price : null, mg = p && w.man.complete ? p.actualMargin : null;
       return '<tr><td><button class="link" data-open="' + esc(m.id) + '">' + esc(m.name) + '</button>' +
         (m.description ? '<span class="sub">' + esc(m.description) + '</span>' : '') +
+        (bstate[m.id] ? ' <span class="tag">Mix Board</span>' + (bstate[m.id].state === 'new' ? ' <span class="tag bad">Not started</span>' : '') +
+          (bstate[m.id].todo ? ' <span class="tag warn">' + bstate[m.id].todo + ' run ' + plural('size', bstate[m.id].todo) + ' to confirm</span>' : '') : '') +
         '<span class="sub">' + esc(prodLabel(m.processing)) + ' · ' + esc(ORGANIC[m.organic_status] || 'Organic not set') + '</span></td>' +
         '<td>' + (m.customer_id ? esc(custName(m.customer_id)) : '<span class="muted">House mix</span>') + '</td>' +
         '<td class="n mono">' + (sized ? esc(qty(m.default_yards)) + ' yd' : '<span class="tag">Not set</span>') + '</td>' +
@@ -611,6 +642,9 @@
       '<div class="grid2"><label class="field">Finished yards<input id="yards" inputmode="decimal" autocomplete="off" placeholder="e.g. 40"></label>' +
       '<div class="field">At this size<div class="readout" id="sizeOut"></div><small id="sizeNote"></small></div></div></div>' +
 
+      '<div class="panel" id="sizesPanel" hidden><div class="sect"><h2>Run sizes</h2><span class="muted">The sizes this mix is run at on the Mix Board. A size with the same batches as the mix size needs nothing more. A size whose batches differ is confirmed on its own.</span></div>' +
+      '<div class="scroll"><table><thead><tr><th class="n">Run size</th><th>Batches</th><th>Partial packages at this size</th><th>Status</th><th></th></tr></thead><tbody id="sizeRows"></tbody></table></div>' +
+      '<div class="addbar"><label class="inline">Add a run size <input class="numin" id="sizeNew" inputmode="decimal" autocomplete="off"> yd</label><button class="btn sm" id="sizeAdd">Add</button><span class="hint" id="sizeHint" role="alert"></span></div></div>' +
       '<div class="panel" data-sec="prod"><div class="sect"><h2>Production</h2><span class="muted">How the mix is made, and where it can be made.</span></div>' +
       '<div class="grid2"><fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset>' +
       '<fieldset class="choices"><legend>Organic</legend><div id="orgList"></div><small id="orgNote"></small></fieldset></div></div>' +
@@ -760,6 +794,7 @@
       var b = $('#' + x[0]); if (b) b.addEventListener('click', function () { saveMix(x[1]); });
     });
     if ($('#sendBack')) $('#sendBack').addEventListener('click', sendBackDialog);
+    $('#sizesPanel').addEventListener('click', sizeAction);
     if (E.id) $('#dupe').addEventListener('click', function () { openEditor(mixById(E.id), true); });
     customerPicker();
   }
@@ -1127,6 +1162,7 @@
     if (!Y) $('#mBreak').innerHTML = '<dt class="muted">Enter a mix size to price this mix.</dt><dd></dd>';
     drawVessels(w, Y);
     drawAppr(w, Y);
+    drawSizes(Y);
     /* Stays in view while the recipe scrolls: how many batches, and how big each is. */
     var bb = $('#batchBar');
     if (bb) bb.innerHTML = !Y ? '<span class="muted">Enter a mix size to see the batches.</span>'
@@ -1149,6 +1185,44 @@
       (st !== 'draft' && st !== 'archived' ? '<div class="muted">Changing the recipe, mix size, loss factor, production or organic choice sends it back to draft.</div>' : '') +
       (ps.length ? '<div class="fitwarn"><b>Partial packages ' + esc(STEP.second) + (st === 'active' ? ' approved' : ' is asked to approve') + ':</b>' + partialList(ps) + '</div>'
         : Y && w.man.rows.length ? '<div class="muted">Every ingredient comes to whole packages at this size.</div>' : '');
+  }
+  /* The run sizes of a saved mix: what each one comes to, and whether it still needs confirming. */
+  function drawSizes(Y) {
+    var panel = $('#sizesPanel'); if (!panel) return;
+    panel.hidden = !E.id; if (!E.id) return;
+    var zs = sizesOf(E.id), recipe = editorRecipe(); recipe.lines = recipe.lines.filter(function (l) { return num(l.amount) > 0; });
+    $('#sizeRows').innerHTML = zs.length ? zs.map(function (z) {
+      var c = sizeCheck(recipe, Y, z), w = c.w;
+      var status = !c.has ? '<span class="muted">Add ingredients first</span>'
+        : c.isBase ? '<span class="tag ok">This is the mix size</span>'
+        : c.same ? '<span class="tag ok">Same batches as the mix size</span><span class="sub">Nothing more to confirm</span>'
+        : c.done ? '<span class="tag ok">Confirmed ' + esc(when(z.confirmed_at)) + '</span>'
+        : '<span class="tag warn">Different batches: to confirm</span>' + (z.confirmed_at ? '<span class="sub">Changed since it was confirmed</span>' : '');
+      return '<tr><td class="n mono"><b>' + esc(qty(z.yards)) + ' yd</b>' + (z.board_unit && z.board_unit !== 'yd' ? '<span class="sub">Mix Board: ' + esc(qty(z.yards)) + ' ' + esc(z.board_unit) + '</span>' : '') + '</td>' +
+        '<td>' + (c.has ? '<b>' + esc(whole(w.batches)) + '</b> × ' + esc(qty(w.man.rawPerBatch)) + ' yd' : '—') + '</td>' +
+        '<td>' + (!c.has ? '—' : c.partials.length ? partialList(c.partials) : '<span class="muted">None: whole packages</span>') + '</td>' +
+        '<td>' + status + '</td><td class="n">' +
+        (c.needs && S.can.first ? '<button type="button" class="btn sm addbtn" data-zok="' + esc(z.id) + '" data-sig="' + esc(c.sig) + '">Confirm this size</button> ' : '') +
+        (z.board_product_id ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
+    }).join('') : '<tr><td colspan="5" class="empty">No run sizes yet. Add the sizes this mix is made at.</td></tr>';
+  }
+  async function sizeAction(e) {
+    var okb = e.target.closest('[data-zok]'), rm = e.target.closest('[data-zrm]'), hint = $('#sizeHint'); hint.textContent = '';
+    try {
+      if (okb) {
+        var saved = mixById(E.id), dirty = JSON.stringify(recipeOfMix(saved).lines.map(function (l) { return [l.ingredient_id, Number(l.amount), l.factor || '']; })) !==
+          JSON.stringify(E.lines.filter(function (l) { return num(l.amount) > 0; }).map(function (l) { return [l.ingredient_id, num(l.amount), l.factor || '']; })) || num(E.multiplier) !== Number(saved.multiplier);
+        if (dirty) { hint.textContent = 'Save the mix first, then confirm the size, so what is confirmed is what is saved.'; return; }
+        okb.disabled = true; must(await db.rpc('confirm_mix_size', { p_size: okb.dataset.zok, p_sig: okb.dataset.sig }));
+      } else if (rm) { must(await db.from('mix_sizes').delete().eq('id', rm.dataset.zrm)); }
+      else if (e.target.id === 'sizeAdd') {
+        var y = num($('#sizeNew').value); if (!(y > 0)) { hint.textContent = 'Enter the run size in yards.'; return; }
+        if (sizesOf(E.id).some(function (z) { return Number(z.yards) === y; })) { hint.textContent = 'That size is already listed.'; return; }
+        must(await db.from('mix_sizes').insert({ mix_id: E.id, yards: y, board_unit: 'yd', sort: 99 })); $('#sizeNew').value = '';
+      } else return;
+      S.sizes = must(await db.from('mix_sizes').select('*').order('sort')); drawCalc();
+      if (okb) toast('Run size confirmed.');
+    } catch (err) { hint.textContent = friendly(err); if (okb) okb.disabled = false; }
   }
   function sendBackDialog() {
     var id = E.id, m = openModal('<h2>Send back to draft</h2><p class="muted" style="margin:0">The mix goes back to draft and needs both approvals again.</p>' +
