@@ -5451,6 +5451,7 @@ function renderReqQueue(){
               (fillLeft(r) !== null ? ` <span class="muted">· <b>${fillLeft(r)} yd</b> to the fill level</span>` : '')
             : `<span class="muted">${esc(r.bin || 'no bin')} · level not known</span>`}</td>
         <td style="white-space:nowrap"><button class="btn sm${on?'':' primary'}" data-reqgo="${esc(r.id)}">${on? 'Cancel' : 'Schedule'}</button>
+          ${canStopFill(r) ? `<button class="btn sm" data-reqenough="${esc(r.id)}" title="Stop filling this bin. Nothing more is asked for; the order closes once the loads already booked are confirmed.">That’s enough</button>` : ''}
           <button class="btn sm ghost" data-reqdel="${esc(r.id)}" title="Delete this request">Delete</button></td>
       </tr>`;
     }).join('')}</tbody></table>${open.some(r=>reqTruckRef(r).some(x=>!x.onFile))
@@ -5541,6 +5542,7 @@ function renderReqQueue(){
   wireRequestDrag();
   const stop = $('#qPlaceStop'); if(stop) stop.onclick = ()=>{ UI.placeReq = null; UI.placeBack = null; renderReqQueue(); };
   $$('#sQueue [data-reqdel]').forEach(el=>{ el.onclick = e=>{ e.stopPropagation(); deleteRequestAsk(el.dataset.reqdel); }; });
+  $$('#sQueue [data-reqenough]').forEach(el=>{ el.onclick = e=>{ e.stopPropagation(); fillEnoughAsk(el.dataset.reqenough); }; });
   $$('#sQueue [data-extnew]').forEach(el=>{ el.onclick = ()=>openExtHaul(el.dataset.extnew); });
   $$('#sQueue [data-rechaul]').forEach(el=>{ el.onclick = ()=>openRecordHaul(el.dataset.rechaul); });
   $$('#sQueue [data-extdone]').forEach(el=>{ el.onclick = ()=>extHaulFinish(el.dataset.extdone, 'done'); });
@@ -6932,6 +6934,48 @@ function deleteRequestAsk(id){
           toast(`Request for ${name} deleted${trips.length ? ` — ${trips.length} load${trips.length>1?'s':''} taken off the schedule` : ''}`, 5000);
         }}
       ]);
+    }}
+  ]);
+}
+/** A fill request with at least one load hauled or booked can be stopped short of the fill level. */
+function canStopFill(r){ return !!r && r.goal === 'fill' && r.status === 'open' && reqBooked(r) > 0.01; }
+/**
+ * "That's enough": the bin is not at its fill level but nothing more is wanted (a custom mix
+ * made in set batches, say). The request becomes a plain one for what is hauled or booked,
+ * here and in Retail Yard, and closes once those loads are confirmed delivered.
+ */
+function fillEnoughAsk(id){
+  const r = requestById(id); if(!r || !canStopFill(r)) return;
+  const p = reqProduct(r), name = p ? p.name : (r.product || 'this request');
+  const booked = reqBooked(r), left = fillLeft(r);
+  const waiting = (r.hauls||[]).map(h=>orderById(h.orderId)).filter(o=>o && o.status !== 'cancelled' && o.status !== 'delivered').length;
+  const linked = r.src === 'tracker' && r.extId && Tracker.isFeed;
+  openModal('That’s enough for this bin?', `
+    <p style="margin:0"><b>${esc(name)}</b>${r.bin ? ' for bin ' + esc(r.bin) : ''}${r.requestedBy ? ' — asked by ' + esc(r.requestedBy) : ''}.</p>
+    <p class="small muted" style="margin:8px 0 0">${esc(booked)} yd (${esc(uTxt(booked))}) is hauled or booked.${
+      left !== null && left > 0.01 ? ` The bin is still ${esc(left)} yd short of its ${Math.round(num(r.fillPct,0.9)*100)}% fill level.` : ''}
+      This stops the fill: nothing more is asked for${waiting ? `, and the request closes once the ${waiting} load${waiting>1?'s':''} already booked ${waiting>1?'are':'is'} confirmed delivered` : ', and the request closes'}${
+      linked ? ', here and in Retail Yard' : ''}. Jeff can order more whenever he wants it.</p>
+    <div class="small" id="enHint" style="color:var(--crit);min-height:1.2em;margin-top:8px"></div>`, [
+    {label:'Keep filling', cls:'ghost', onClick:closeModal},
+    {label:'That’s enough', cls:'primary', onClick: async m=>{
+      const btn = m.querySelector('footer .btn.primary'); btn.disabled = true;
+      try{
+        if(linked){
+          const res = await fetch(`${Tracker._base()}/rest/v1/rpc/request_enough`, {method:'POST',
+            headers: Tracker._headers({'Content-Type':'application/json'}), body: JSON.stringify({p_id: r.extId})});
+          if(!res.ok){
+            let msg = ''; try{ msg = (await res.json()).message || ''; }catch(e){}
+            throw new Error(msg || 'Retail Yard answered ' + res.status);
+          }
+        }
+      }catch(e){ $('#enHint').textContent = 'Not changed — ' + e.message; btn.disabled = false; return; }
+      r.goal = 'load'; r.yards = booked; r.units = 0;
+      if(UI.placeReq === r.id) UI.placeReq = null;
+      syncRequestsFromOrders();
+      Store.save(); closeModal();
+      renderRequests(); renderReqQueue(); markTabCounts();
+      toast(`${name}: fill stopped at ${booked} yd${waiting ? ' — closes when the booked load is confirmed' : ' — request closed'}`, 5000);
     }}
   ]);
 }
@@ -12262,6 +12306,7 @@ function renderRequests(){
       <td style="text-align:right;white-space:nowrap">
         ${r.status==='open'
           ? `<button class="btn sm primary" data-sched>${reqBooked(r)? 'Book the rest':'Schedule'}</button>
+             ${canStopFill(r) ? `<button class="btn sm" data-enough title="Stop filling this bin. Nothing more is asked for.">That’s enough</button>` : ''}
              <button class="btn sm" data-decline>Decline</button>`
           : (o? `<button class="btn sm" data-open>Open the haul${(r.hauls||[]).length>1?'s':''}</button>` : '')}
         ${r.status==='declined'? `<button class="btn sm" data-reopen>Reopen</button>`:''}
@@ -12280,6 +12325,8 @@ function renderRequests(){
   });
   $$('#reqTable [data-reqdel]').forEach(b=>b.onclick=e=>
     deleteRequestAsk(e.target.closest('tr').dataset.id));
+  $$('#reqTable [data-enough]').forEach(b=>b.onclick=e=>
+    fillEnoughAsk(e.target.closest('tr').dataset.id));
   $$('#reqTable [data-decline]').forEach(b=>b.onclick=e=>
     openDeclineRequest(e.target.closest('tr').dataset.id));
   $$('#reqTable [data-reopen]').forEach(b=>b.onclick=e=>{
