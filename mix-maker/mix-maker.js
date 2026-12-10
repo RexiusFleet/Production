@@ -21,12 +21,12 @@
   var MIXST = { draft: 'draft', pending: 'waiting for ' + STEP.second, active: 'approved', archived: 'archived' };
   var E = null;   /* the mix being edited */
   var O = null;   /* the order on screen */
-  var ORGANIC = { certified: 'Certified for organic use', organic_inputs: 'All organic inputs, not certified', non_organic: 'Non-organic' };
-  var ORGANIC_HELP = { certified: 'Can be sold as certified. Blend and screen in the organic area.',
-                       organic_inputs: 'Not certified, but can be blended and screened in the organic area.',
-                       non_organic: 'Keep out of the organic area.' };
-  var ORGANIC_RANK = { non_organic: 0, organic_inputs: 1, certified: 2 };
-  var ICLASS = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Non-organic' };
+  /* A mix is one of two things. It decides the screen the mix runs on, and so the batch size. */
+  var ORGANIC = { organic: 'Natural & Organic', non_organic: 'Non-Organic' };
+  /* What kind of mix it is. Each kind is its own list to work through. */
+  var MIXTYPE = { bagger: 'Bagger mix', stock: 'Stock mix', landscape: 'Landscape mix', custom: 'Custom mix' };
+  var MIXTYPE_HELP = { bagger: 'Run for the bagging line', stock: 'Sold from the Retail Yard, Bulk Delivery and Eugene Blower', landscape: 'Made for landscape jobs', custom: 'Made to a customer\'s recipe' };
+  var ICLASS = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Synthetic (non-organic)' };
   var BAG_SIZES = [1.25, 1.5, 1.75, 2, 2.25, 2.5], TOTE_SIZES = [1, 1.5, 2, 2.5, 3];
   var STATUS = { draft: 'Draft', finalized: 'Finalized', complete: 'Complete', cancelled: 'Cancelled' };
   var norm = M.norm;
@@ -247,7 +247,7 @@
   function screenFor(status) {
     var sc = S.settings.screens || {}, mk = function (k, d) { var x = sc[k] || {}; return { key: k, name: x.name || d[0], maxYards: Number(x.max_yards) > 0 ? Number(x.max_yards) : d[1], maxLbs: Number(x.max_lbs) > 0 ? Number(x.max_lbs) : d[2] }; };
     var org = mk('organic', ['Screen 386', 18, 18000]), non = mk('non_organic', ['Screen 384', 15, 15000]);
-    if (status === 'certified' || status === 'organic_inputs') return Object.assign(org, { set: true });
+    if (status === 'organic' || status === 'certified' || status === 'organic_inputs') return Object.assign(org, { set: true });
     if (status === 'non_organic') return Object.assign(non, { set: true });
     var small = org.maxYards < non.maxYards ? org : non;
     return { key: '', name: 'Screen not chosen', maxYards: small.maxYards, maxLbs: Math.min(org.maxLbs, non.maxLbs), set: false };
@@ -428,8 +428,9 @@
   function mixesView() {
     $('#view').innerHTML =
       '<div class="tools"><input type="search" id="q" placeholder="Search mix or customer" aria-label="Search mixes">' +
+      '<select id="ftype" aria-label="Filter by mix type"><option value="">All mix types</option>' + Object.keys(MIXTYPE).map(function (k) { return '<option value="' + k + '">' + esc(MIXTYPE[k]) + 'es</option>'; }).join('') + '</select>' +
       '<select id="fstatus" aria-label="Filter by status"><option value="open">Draft and approved</option>' +
-      '<option value="draft">Draft</option><option value="pending">Waiting for ' + esc(STEP.second) + '</option><option value="active">Approved</option><option value="archived">Archived</option><option value="board">Mix Board list: still to do</option></select>' +
+      '<option value="draft">Draft</option><option value="pending">Waiting for ' + esc(STEP.second) + '</option><option value="active">Approved</option><option value="archived">Archived</option><option value="board">Still to confirm</option></select>' +
       '<span class="sp"></span><button class="btn primary" id="newMix">New mix</button></div><div id="boardNote"></div><div id="waitNote"></div>' +
       '<div class="scroll"><table><thead><tr><th>Mix</th><th>Customer</th><th class="n">Mix size</th><th class="n">Cost / yd</th>' +
       '<th class="n">Suggested / yd</th><th class="n">Price / yd</th><th class="n">Margin</th><th>Status</th></tr></thead>' +
@@ -437,6 +438,7 @@
     $('#q').value = S.q; $('#fstatus').value = S.status;
     $('#q').addEventListener('input', function (e) { S.q = e.target.value; mixRows(); });
     $('#fstatus').addEventListener('change', function (e) { S.status = e.target.value; mixRows(); });
+    $('#ftype').value = S.mtype || ''; $('#ftype').addEventListener('change', function (e) { S.mtype = e.target.value; mixRows(); });
     $('#newMix').addEventListener('click', function () { openEditor(null); });
     $('#waitNote').addEventListener('click', function (e) { if (!e.target.closest('button')) return; S.status = 'pending'; $('#fstatus').value = 'pending'; mixRows(); });
     $('#rows').addEventListener('click', function (e) {
@@ -446,12 +448,16 @@
   }
   function mixRows() {
     var q = norm(S.q), floor = Number(S.settings.min_margin) || 0;
-    var bstate = {}; S.mixes.forEach(function (m) { if (m.board_name && m.status !== 'archived') bstate[m.id] = boardState(m); });
-    var bids = Object.keys(bstate), bc = { 'new': 0, started: 0, pending: 0, sizes: 0, done: 0 }; bids.forEach(function (k) { bc[bstate[k].state]++; });
-    $('#boardNote').innerHTML = bids.length ? '<div class="boardbar"><b>Mix Board products: ' + bc.done + ' of ' + bids.length + ' confirmed</b>' +
+    /* Progress through one kind of mix: the kind picked in the filter, or bagger mixes until one is. */
+    var ptype = S.mtype || 'bagger', bstate = {};
+    S.mixes.forEach(function (m) { if (m.status !== 'archived' && (m.mix_type || m.board_name)) bstate[m.id] = boardState(m); });
+    var bids = Object.keys(bstate).filter(function (k) { return (mixById(k).mix_type || '') === ptype; }), bc = { 'new': 0, started: 0, pending: 0, sizes: 0, done: 0 };
+    bids.forEach(function (k) { bc[bstate[k].state]++; });
+    $('#boardNote').innerHTML = bids.length ? '<div class="boardbar"><b>' + esc(MIXTYPE[ptype]) + 'es: ' + bc.done + ' of ' + bids.length + ' confirmed</b>' +
       '<span>' + bc.sizes + ' approved with a run size still to confirm</span><span>' + bc.pending + ' waiting for ' + esc(STEP.second) + '</span><span>' + bc.started + ' in progress</span><span>' + bc['new'] + ' not started</span>' +
       '<span class="bartrack"><span style="width:' + Math.round(bc.done / bids.length * 100) + '%"></span></span></div>' : '';
     var list = S.mixes.filter(function (m) {
+      if (S.mtype && (m.mix_type || '') !== S.mtype) return false;
       if (S.status === 'board' ? !(bstate[m.id] && bstate[m.id].state !== 'done') : S.status === 'open' ? m.status === 'archived' : m.status !== S.status) return false;
       return !q || norm(m.name + ' ' + custName(m.customer_id)).indexOf(q) !== -1;
     });
@@ -463,7 +469,8 @@
       var has = w && w.man.rows.length, p = has ? w.price : null, mg = p && w.man.complete ? p.actualMargin : null;
       return '<tr><td><button class="link" data-open="' + esc(m.id) + '">' + esc(m.name) + '</button>' +
         (m.description ? '<span class="sub">' + esc(m.description) + '</span>' : '') +
-        (bstate[m.id] ? ' <span class="tag">Mix Board</span>' + (bstate[m.id].state === 'new' ? ' <span class="tag bad">Not started</span>' : '') +
+        (m.mix_type ? ' <span class="tag">' + esc(MIXTYPE[m.mix_type] || m.mix_type) + '</span>' : '') +
+        (bstate[m.id] ? (bstate[m.id].state === 'new' ? ' <span class="tag bad">Not started</span>' : '') +
           (bstate[m.id].todo ? ' <span class="tag warn">' + bstate[m.id].todo + ' run ' + plural('size', bstate[m.id].todo) + ' to confirm</span>' : '') : '') +
         '<span class="sub">' + esc(prodLabel(m.processing)) + ' · ' + esc(ORGANIC[m.organic_status] || 'Organic not set') + '</span></td>' +
         '<td>' + (m.customer_id ? esc(custName(m.customer_id)) : '<span class="muted">House mix</span>') + '</td>' +
@@ -498,6 +505,7 @@
       priceBag: mix && mix.price_per_bag != null ? String(mix.price_per_bag) : '',
       priceTote: mix && mix.price_per_tote != null ? String(mix.price_per_tote) : '',
       organic: mix && mix.organic_status ? mix.organic_status : '',
+      mixType: mix && mix.mix_type ? mix.mix_type : '',
       bagSize: mix && Number(mix.bag_size_cf) ? Number(mix.bag_size_cf) : 1.5,
       toteSize: mix && Number(mix.tote_size_yd) ? Number(mix.tote_size_yd) : 2,
       notes: mix ? mix.notes : '',
@@ -628,12 +636,15 @@
       '<div class="head"><button class="link" id="back">&#8249; All mixes</button><a class="btn sm invlink" href="../products/#fertilizer" target="_blank" rel="noopener" title="Opens the Fertilizers sheet in the Products tool: what is on hand, at what cost">Inventory on hand &#8599;</a></div>' +
       '<div class="head"><h1 id="title"></h1><span class="tag" id="stTag"></span><span class="tag" id="orgTag" hidden></span></div>' +
       '<div class="panel apprbox" id="apprBox"></div>' +
+      '<div class="panel orgpanel" data-sec="org"><div class="sect"><h2>Natural &amp; Organic or Non-Organic</h2><span class="muted">Choose this first. It decides which screen the mix runs on, and so how much fits in a batch.</span></div>' +
+      '<div class="orgchoices" id="orgList"></div><small id="orgNote"></small></div>' +
 
       '<div class="panel"><div class="grid2">' +
       '<label class="field">Mix name<input id="name" maxlength="160" autocomplete="off"></label>' +
       '<div class="field"><label for="cust">Customer</label><div class="picker">' +
       '<input id="cust" autocomplete="off" placeholder="Type to find or add a customer">' +
       '<div class="picklist" id="custList" hidden></div></div><small id="custNote"></small></div>' +
+      '<label class="field">Mix type<select id="mtype"><option value="">Not set</option>' + Object.keys(MIXTYPE).map(function (k) { return '<option value="' + k + '">' + esc(MIXTYPE[k]) + ' — ' + esc(MIXTYPE_HELP[k]) + '</option>'; }).join('') + '</select></label>' +
       '<label class="field">Description<input id="desc" maxlength="300" autocomplete="off"></label>' +
       '<label class="field">Status<select id="status"></select><small>Approval is given with the buttons at the bottom of the page.</small></label>' +
       '</div></div>' +
@@ -646,8 +657,7 @@
       '<div class="scroll"><table><thead><tr><th class="n">Run size</th><th>Batches</th><th>Partial packages at this size</th><th>Status</th><th></th></tr></thead><tbody id="sizeRows"></tbody></table></div>' +
       '<div class="addbar"><label class="inline">Add a run size <input class="numin" id="sizeNew" inputmode="decimal" autocomplete="off"> yd</label><button class="btn sm" id="sizeAdd">Add</button><span class="hint" id="sizeHint" role="alert"></span></div></div>' +
       '<div class="panel" data-sec="prod"><div class="sect"><h2>Production</h2><span class="muted">How the mix is made, and where it can be made.</span></div>' +
-      '<div class="grid2"><fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset>' +
-      '<fieldset class="choices"><legend>Organic</legend><div id="orgList"></div><small id="orgNote"></small></fieldset></div></div>' +
+      '<fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset></div>' +
 
       /* Bulk materials and additives: two parts of one recipe, in one frame. */
       '<div class="panel recipe"><div class="batchbar" id="batchBar" aria-live="polite"></div><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
@@ -712,6 +722,7 @@
     $('#back').addEventListener('click', closeEditor);
     $('#cancel').addEventListener('click', closeEditor);
     $('#name').addEventListener('input', function (e) { E.name = e.target.value; drawHead(); });
+    $('#mtype').value = E.mixType; $('#mtype').addEventListener('change', function (e) { E.mixType = e.target.value; });
     $('#desc').addEventListener('input', function (e) { E.description = e.target.value; });
     $('#notes').addEventListener('input', function (e) { E.notes = e.target.value; });
     $('#status').addEventListener('change', function (e) { E.status = e.target.value; renderEditor(); });
@@ -815,27 +826,26 @@
     $('#procNote').textContent = !E.processing.length ? 'Pick how this mix is made.' : mine ? (Y ? 'Charges are for ' + qty(Y) + ' finished yards. Rates and minimums are on the Settings tab.' : 'Enter a mix size to see the charge.')
       : 'This mix has a combination that is not on this list. Pick one to replace it.';
   }
-  /* Organic: the ingredients advise, a person decides. */
-  function drawOrganic() {
-    var o = organicOf(cleanLines()), c = o.counts, bits = [];
-    if (c.certified) bits.push(c.certified + ' certified');
-    if (c.organic) bits.push(c.organic + ' organic input' + (c.organic === 1 ? '' : 's'));
-    if (c.non_organic) bits.push(c.non_organic + ' non-organic');
-    if (c.unknown) bits.push(c.unknown + ' not classified');
+  /* A synthetic ingredient makes the mix Non-Organic, whatever was chosen. Runs before the batches
+     are worked out, because the choice sets the screen. */
+  function autoOrganic() {
+    var syn = organicOf(cleanLines()).named.non_organic.filter(function (x, k, a) { return a.indexOf(x) === k; });
+    if (syn.length && E.organic !== 'non_organic') { E.organic = 'non_organic'; E.orgAuto = true; drawHead(); }
+    if (!syn.length) E.orgAuto = false;
+    return syn;
+  }
+  function drawOrganic(syn) {
+    var o = organicOf(cleanLines());
     $('#orgList').innerHTML = Object.keys(ORGANIC).map(function (k) {
-      return '<label class="choice"><input type="radio" name="org" value="' + k + '"' + (E.organic === k ? ' checked' : '') + '>' +
-        '<span><b>' + esc(ORGANIC[k]) + '</b><span class="sub">' + esc(ORGANIC_HELP[k]) + '</span></span>' +
-        '<span>' + (o.suggest === k ? '<span class="tag ok">Ingredients fit</span>' : '') + '</span></label>';
+      var sc = screenFor(k), locked = k === 'organic' && syn.length > 0;
+      return '<label class="choice' + (E.organic === k ? ' on' : '') + (locked ? ' off' : '') + '"><input type="radio" name="org" value="' + k + '"' + (E.organic === k ? ' checked' : '') + (locked ? ' disabled' : '') + '>' +
+        '<span><b>' + esc(ORGANIC[k]) + '</b><span class="sub">' + esc(sc.name + ' · up to ' + qty(sc.maxYards) + ' yd or ' + whole(sc.maxLbs) + ' lb a batch') + '</span></span></label>';
     }).join('');
-    var note = $('#orgNote'), conflict = '';
-    if (E.organic && E.organic !== 'non_organic') {
-      if (o.named.non_organic.length) conflict = 'Non-organic in this mix: ' + o.named.non_organic.join(', ') + '.';
-      else if (o.named.unknown.length) conflict = 'Not classified yet: ' + o.named.unknown.join(', ') + '. Set them in the Products tool.';
-      else if (o.suggest && ORGANIC_RANK[E.organic] > ORGANIC_RANK[o.suggest]) conflict = 'Not every ingredient is certified.';
-    }
-    note.textContent = conflict || (!o.total ? 'Add ingredients to see what they allow.'
-      : 'Ingredients: ' + bits.join(', ') + '.' + (o.suggest ? '' : ' Classify the rest to get a suggestion.'));
-    note.className = conflict ? 'badtext' : '';
+    var note = $('#orgNote'), txt = '', bad = false;
+    if (syn.length) { txt = (E.orgAuto ? 'Changed to Non-Organic automatically. ' : 'This mix has to be Non-Organic. ') + 'Synthetic in this mix: ' + syn.join(', ') + '.'; bad = true; }
+    else if (!E.organic) { txt = 'Not chosen yet. Until it is, batches are planned on the smaller screen.'; bad = true; }
+    else if (E.organic === 'organic' && o.named.unknown.length) { txt = 'Not classified yet, so not checked: ' + o.named.unknown.join(', ') + '. Set them in the Products tool.'; bad = true; }
+    note.textContent = txt; note.className = bad ? 'badtext' : '';
   }
   function heldFor(i) { return !!E.customer_id && i.reserved.indexOf(E.customer_id) !== -1; }
   /* Just the ingredient lists, after one was added from here. */
@@ -863,7 +873,7 @@
       '<label class="field full" id="ci-wholebox" style="flex-direction:row;display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="ci-whole" checked> Use whole packages only in a mix</label>' +
       '<label class="field">Bought by<select id="ci-owner">' + opt('rexius', 'Rexius') + opt('customer', 'The customer (adds no cost)') + '</select></label>' +
       '<label class="field">Only for this customer<select id="ci-cust">' + opt('', 'Any customer') + S.customers.filter(function (c) { return c.active !== false; }).map(function (c) { return opt(c.id, c.name, E && E.customer_id === c.id && false); }).join('') + '</select></label>' +
-      '<label class="field">Organic<select id="ci-org">' + opt('', 'Not classified') + opt('certified', 'Certified organic') + opt('organic', 'Organic input') + opt('non_organic', 'Non-organic') + '</select></label>' +
+      '<label class="field">Organic<select id="ci-org">' + opt('', 'Not classified') + opt('certified', 'Certified organic') + opt('organic', 'Organic input') + opt('non_organic', 'Synthetic (non-organic)') + '</select></label>' +
       '<label class="field" id="ci-costbox"><span id="ci-costlabel">Cost</span><input id="ci-cost" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>' +
       '<label class="field full">Notes<input id="ci-notes" maxlength="500" placeholder="What it is for" autocomplete="off"></label>' +
       '</div><div class="hint" id="ci-hint" role="alert"></div>' +
@@ -1058,6 +1068,7 @@
   }
   /* Everything that is worked out, without touching what is being typed. */
   function drawCalc() {
+    var synNow = autoOrganic();
     var h = $('#hint'); if (h) h.textContent = '';
     var Y = num(E.yards) > 0 ? num(E.yards) : 0, rec = editorRecipe(), w = work(rec, Y), byRow = {};
     w.man.rows.forEach(function (r) { byRow[r.ingredient_id] = r; });
@@ -1156,7 +1167,7 @@
     $('#sizeOut').textContent = Y ? volumeLine(w) : waiting ? 'Enter a mix size to see total yards and yards per batch.' : 'Enter a mix size.';
     $('#sizeOut').classList.toggle('badtext', waiting); var yb = $('#yards'); if (yb && yb !== document.activeElement) yb.classList.toggle('err', waiting);
     var sn = $('#sizeNote'); sn.textContent = Y ? wn.text : ''; sn.className = wn.bad ? 'badtext' : '';
-    drawOrganic();
+    drawOrganic(synNow);
     drawBreak('m', Y ? w : { man: { rows: [] }, prod: {}, price: {} }, rec.margin);
     drawEdits('m', w.edited);
     if (!Y) $('#mBreak').innerHTML = '<dt class="muted">Enter a mix size to price this mix.</dt><dd></dd>';
@@ -1198,7 +1209,7 @@
         : c.same ? '<span class="tag ok">Same batches as the mix size</span><span class="sub">Nothing more to confirm</span>'
         : c.done ? '<span class="tag ok">Confirmed ' + esc(when(z.confirmed_at)) + '</span>'
         : '<span class="tag warn">Different batches: to confirm</span>' + (z.confirmed_at ? '<span class="sub">Changed since it was confirmed</span>' : '');
-      return '<tr><td class="n mono"><b>' + esc(qty(z.yards)) + ' yd</b>' + (z.board_unit && z.board_unit !== 'yd' ? '<span class="sub">Mix Board: ' + esc(qty(z.yards)) + ' ' + esc(z.board_unit) + '</span>' : '') + '</td>' +
+      return '<tr><td class="n mono"><b>' + esc(qty(z.yards)) + ' yd</b>' + (z.board_unit === 'unit' && z.board_qty != null ? '<span class="sub">Mix Board: ' + esc(qty(z.board_qty)) + ' ' + plural('unit', Number(z.board_qty)) + ' of 7.5 yd</span>' : '') + '</td>' +
         '<td>' + (c.has ? '<b>' + esc(whole(w.batches)) + '</b> × ' + esc(qty(w.man.rawPerBatch)) + ' yd' : '—') + '</td>' +
         '<td>' + (!c.has ? '—' : c.partials.length ? partialList(c.partials) : '<span class="muted">None: whole packages</span>') + '</td>' +
         '<td>' + status + '</td><td class="n">' +
@@ -1450,7 +1461,7 @@
       var row = { customer_id: E.customer_id, name: name, description: E.description.trim(), status: E.status,
                   price_per_yard: price, notes: E.notes.trim(), default_yards: yards, multiplier: mult, target_margin: margin,
                   processing: E.processing.filter(function (id) { return activeOptions().some(function (o) { return o.id === id; }); }),
-                  freight: freight, other_charges: cleanOther(E.other), organic_status: E.organic || null,
+                  freight: freight, other_charges: cleanOther(E.other), organic_status: E.organic || null, mix_type: E.mixType || null,
                   price_per_bag: priceBag, price_per_tote: priceTote, bag_size_cf: E.bagSize, tote_size_yd: E.toteSize };
       var saved = E.id ? must(await db.from('mixes').update(row).eq('id', E.id).select().single())
                        : must(await db.from('mixes').insert(row).select().single());
@@ -1940,7 +1951,7 @@
     $('#count').textContent = '';
     $('#view').innerHTML =
       '<div class="editor"><div class="panel"><div class="sect"><h2>Batches</h2><span class="muted">Used to work out how many batches an order needs.</span></div>' +
-      '<div class="grid3"><label class="field">Organic mixes run on<input id="s-oname" maxlength="40"><small>Certified, or all organic inputs.</small></label>' +
+      '<div class="grid3"><label class="field">Organic mixes run on<input id="s-oname" maxlength="40"><small>Natural &amp; Organic mixes.</small></label>' +
       '<label class="field">Largest batch, yards<input id="s-oyd" inputmode="decimal"><small>Raw blend one batch holds.</small></label>' +
       '<label class="field">Heaviest batch, lbs<input id="s-olb" inputmode="numeric"><small>Batches are added to stay under this.</small></label>' +
       '<label class="field">Non-organic mixes run on<input id="s-nname" maxlength="40"></label>' +
@@ -1959,7 +1970,7 @@
       (S.me.is_admin ? '<button class="btn" id="s-appr">Choose who can approve</button>' : '<span class="muted">A hub admin chooses who can approve.</span>') + '</div>' +
       '<div class="hint" id="hint" role="alert"></div><div class="actions"><button class="btn primary" id="s-save">Save settings</button></div></div>';
     if ($('#s-appr')) $('#s-appr').addEventListener('click', approversDialog);
-    var so = screenFor('certified'), sn = screenFor('non_organic');
+    var so = screenFor('organic'), sn = screenFor('non_organic');
     $('#s-oname').value = so.name; $('#s-oyd').value = qty(so.maxYards); $('#s-olb').value = so.maxLbs;
     $('#s-nname').value = sn.name; $('#s-nyd').value = qty(sn.maxYards); $('#s-nlb').value = sn.maxLbs; $('#s-min').value = qty(st.min_batch_yards || 0);
     $('#s-def').value = qty(st.default_margin || 0); $('#s-floor').value = qty(st.min_margin || 0);

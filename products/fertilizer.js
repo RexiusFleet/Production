@@ -111,7 +111,7 @@
   /* Cubic feet in one package: entered in cu ft; rows from before that only have yards. */
   function cfOf(i) { return i.package_cf != null ? Number(i.package_cf) : i.yards_per_package != null ? Math.round(Number(i.yards_per_package) * 2700) / 100 : null; }
   var DOSE = { weight: 'Additive, dosed by the pound', per_yard: 'Additive, applied per finished yard', volume: 'Packaged bulk material (perlite, peat)' };
-  var ORG = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Non-organic' };
+  var ORG = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Synthetic (non-organic)' };
   var PACKS = ['bag', 'tote', 'bale', 'jumbo bale'];
   async function fetchItems() {
     var res = await Promise.all([core.rpc('fert_inventory'), core.from('fert_items').select(MORE),
