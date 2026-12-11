@@ -167,13 +167,38 @@
     if (!u || /^(lb|lbs|pound|pounds)$/.test(u)) return 'package';
     return (u.length > 3 && /s$/.test(u) ? u.slice(0, -1) : u).slice(0, 20);
   }
+  /* On the list itself, someone who may change costs types straight into the cost and incoming-cost
+     boxes. Leaving a box (or Enter) saves that one cost. */
+  function quickCost(i, k) {
+    var v = k === 'cost' ? i.cost : i.next_cost;
+    return '<span class="pair qc"><span class="muted">$</span><input class="cell num qcost' + (k === 'cost' && v == null && i.basis ? ' missing' : '') + '" inputmode="decimal" data-qc="' + esc(i.id) + '" data-k="' + k +
+      '" value="' + (v == null ? '' : esc(String(Number(v)))) + '" placeholder="' + (k === 'cost' ? (i.basis ? 'no cost' : '—') : '—') + '" aria-label="' + esc((k === 'cost' ? 'Cost of ' : 'Incoming cost of ') + i.name) + '">' +
+      '<span class="muted u">/ ' + esc(costUnit(i.basis, i.package)) + '</span></span>' + (k === 'cost' && i.needs_cost_check ? ' <span class="tag warn">Check</span>' : '');
+  }
+  async function saveQuickCost(t) {
+    var i = byId(t.dataset.qc), k = t.dataset.k, raw = t.value.trim(), val = raw === '' ? null : num(raw);
+    if (!i) return;
+    if (val !== null && !(val >= 0)) { t.classList.add('err'); toast('A cost has to be a dollar amount, or blank.'); return; }
+    var was = k === 'cost' ? i.cost : i.next_cost;
+    if ((was == null ? null : Number(was)) === val && !(k === 'cost' && val !== null && i.needs_cost_check)) { t.classList.remove('err'); return; }
+    t.disabled = true;
+    var row = { item_id: i.id, cost: k === 'cost' ? val : (i.cost == null ? null : Number(i.cost)), next_cost: k === 'next' ? val : (i.next_cost == null ? null : Number(i.next_cost)), needs_cost_check: k === 'cost' ? false : !!i.needs_cost_check };
+    var r = await core.from('fert_costs').upsert(row, { onConflict: 'item_id' });
+    t.disabled = false;
+    if (r.error) { t.classList.add('err'); toast(R.friendly(r.error)); return; }
+    i.cost = row.cost; i.next_cost = row.next_cost; i.needs_cost_check = row.needs_cost_check;
+    t.classList.remove('err'); t.classList.toggle('missing', k === 'cost' && val == null && !!i.basis); t.classList.add('saved'); setTimeout(function () { t.classList.remove('saved'); }, 1500);
+    toast((k === 'cost' ? 'Cost' : 'Incoming cost') + ' saved for ' + i.name + '.');
+  }
   function costCell(i) {
     if (i.owner === 'customer') return '<span class="tag ok" title="The customer paid for this stock. Counted here, but adds no cost to a mix.">Customer paid</span>';
+    if (S.can && S.canCost && !S.counting) return quickCost(i, 'cost');
     if (i.cost == null) return i.basis ? '<span class="tag bad">No cost</span>' : '<span class="muted">—</span>';
     return '<span class="mono">' + esc(money(i.cost, 4)) + '</span><span class="muted"> / ' + esc(costUnit(i.basis, i.package)) + '</span>' +
       (i.needs_cost_check ? ' <span class="tag warn">Check</span>' : '');
   }
   function nextCell(i) {
+    if (i.owner !== 'customer' && S.can && S.canCost && !S.counting) return quickCost(i, 'next');
     if (i.owner === 'customer' || i.next_cost == null) return '<span class="muted">—</span>';
     var d = i.cost == null ? null : Number(i.next_cost) - Number(i.cost);
     return '<span class="mono">' + esc(money(i.next_cost, 4)) + '</span><span class="muted"> / ' + esc(costUnit(i.basis, i.package)) + '</span>' +
@@ -258,6 +283,8 @@
         $('#f-new').addEventListener('click', function () { countView(null); });
         $('#f-setup').addEventListener('click', function () { S.setup = true; D = {}; listView(); });
       }
+      $('#f-rows').addEventListener('change', function (e) { if (e.target.dataset.qc) saveQuickCost(e.target); });
+      $('#f-rows').addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.dataset.qc) e.target.blur(); });
       $('#f-rows').addEventListener('click', function (e) {
         var b = e.target.closest('[data-item]'); if (b) itemDialog(byId(b.dataset.item));
       });
