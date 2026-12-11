@@ -1210,7 +1210,9 @@
     drawVessels(w, Y);
     drawAppr(w, Y);
     drawSizes(Y);
-    var mY = num(E.yards) > 0 ? num(E.yards) : 0, yu = $('#yardUnits'); if (yu) yu.textContent = mY ? '= ' + unitsText(mY) + ' of ' + UNIT_YD + ' yd' + (E.id && sizesOf(E.id).length > 1 ? '. This mix has ' + sizesOf(E.id).length + ' run sizes, listed under Run sizes below.' : '') : 'One unit is ' + UNIT_YD + ' cubic yards.';
+    var mY = num(E.yards) > 0 ? num(E.yards) : 0, yu = $('#yardUnits');
+    if (yu) yu.textContent = E.runId && Y ? '= ' + unitsText(Y) + ' of ' + UNIT_YD + ' yd. Run size being worked on; the mix size is ' + (mY ? qty(mY) + ' yd' : 'not set') + '.'
+      : mY ? '= ' + unitsText(mY) + ' of ' + UNIT_YD + ' yd' + (E.id && sizesOf(E.id).length > 1 ? '. This mix has ' + sizesOf(E.id).length + ' run sizes, listed under Run sizes below.' : '') : 'One unit is ' + UNIT_YD + ' cubic yards.';
     /* Stays in view while the recipe scrolls: how many batches, and how big each is. */
     var bb = $('#batchBar');
     if (bb) bb.innerHTML = !Y ? '<span class="muted">Enter a mix size to see the batches.</span>'
@@ -1259,7 +1261,8 @@
     $('#sizeSum').innerHTML = (zs.length ? '<b>' + n.ok + ' of ' + zs.length + ' run ' + plural('size', zs.length) + ' approved</b>' +
         (n.wait ? '<span>' + n.wait + ' waiting for ' + esc(STEP.second) + '</span>' : '') + (n.draft ? '<span class="badtext">' + n.draft + ' draft or not complete</span>' : '') : '') +
       (run ? '<span class="runnote">Working on the <b>' + esc(qty(run.yards)) + ' yd</b> run. The mix size is ' + esc(baseY ? qty(baseY) + ' yd' : 'not set') + '. <button type="button" class="linkbtn" data-zback="1">Back to the mix size</button></span>' : '');
-    var yb = $('#yards'); if (yb) { yb.disabled = !!run; yb.title = run ? 'Working on a run size. Go back to the mix size to change it.' : ''; }
+    /* the Finished yards box shows the size being worked on; it is the mix's own size again on the way back */
+    var yb = $('#yards'); if (yb) { yb.disabled = !!run; yb.title = run ? 'This is the run size being worked on. Go back to the mix size to change the mix size.' : ''; if (run) yb.value = qty(run.yards); else if (yb !== document.activeElement) yb.value = E.yards; }
     var zin = $('[data-zval]'); if (zin && zin !== document.activeElement) { zin.focus(); zin.select(); }
   }
   async function sizeAction(e) {
