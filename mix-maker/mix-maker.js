@@ -217,11 +217,27 @@
     var has = w.man.rows.length > 0, done = !!z.confirmed_at && z.confirm_sig === sig;
     return { w: w, partials: ps, isBase: isBase, same: same, sig: sig, has: has, done: done, needs: has && !isBase && !same && !done };
   }
+  /* One run size of a mix: approved, waiting, or still a draft, and why. */
+  function sizeState(c, mixStatus) {
+    if (!c.has) return { key: 'draft', label: 'Draft', why: 'No ingredients yet' };
+    if (c.needs) return { key: 'draft', label: 'Draft: not complete', why: 'Its batches differ from the mix size and have not been confirmed' };
+    if (mixStatus === 'active') return { key: 'ok', label: 'Approved', why: c.isBase ? 'The mix size' : c.same ? 'Same batches as the mix size' : '' };
+    if (mixStatus === 'pending') return { key: 'wait', label: 'Waiting for ' + STEP.second, why: '' };
+    return { key: 'draft', label: 'Draft', why: 'The mix is not approved yet' };
+  }
+  /* The size the editor is working at: a run size being worked on, otherwise the mix's own size. */
+  function curYards() {
+    if (E && E.runId) { var z = (S.sizes || []).find(function (x) { return x.id === E.runId; }); if (z) return Number(z.yards); E.runId = ''; }
+    return E && num(E.yards) > 0 ? num(E.yards) : 0;
+  }
   /* Where a Mix Board product stands. */
   function boardState(m) {
-    var lines = linesOf(m.id), recipe = recipeOfMix(m), todo = 0;
-    if (recipe.lines.length) sizesOf(m.id).forEach(function (z) { if (sizeCheck(recipe, m.default_yards, z).needs) todo++; });
-    return { state: m.status === 'active' ? (todo ? 'sizes' : 'done') : m.status === 'pending' ? 'pending' : lines.length ? 'started' : 'new', todo: todo };
+    var lines = linesOf(m.id), recipe = recipeOfMix(m), todo = 0, sizes = [];
+    sizesOf(m.id).forEach(function (z) {
+      var c = sizeCheck(recipe, m.default_yards, z); if (c.needs) todo++;
+      sizes.push({ yards: Number(z.yards), state: sizeState(c, m.status) });
+    });
+    return { state: m.status === 'active' ? (todo ? 'sizes' : 'done') : m.status === 'pending' ? 'pending' : lines.length ? 'started' : 'new', todo: todo, sizes: sizes };
   }
 
   /* How one line reads on a sheet. Saved with the order so a locked sheet never changes. */
@@ -478,7 +494,8 @@
         '<span class="sub">' + esc(prodLabel(m.processing)) + ' · ' + esc(ORGANIC[m.organic_status] || 'Organic not set') + '</span></td>' +
         '<td>' + (m.customer_id ? esc(custName(m.customer_id)) : '<span class="muted">House mix</span>') + '</td>' +
         '<td class="n mono">' + (sized ? esc(qty(m.default_yards)) + ' yd<span class="sub">' + esc(unitsText(m.default_yards)) + '</span>' : '<span class="tag">Not set</span>') +
-          (sizesOf(m.id).length > 1 ? '<span class="sub">Run sizes: ' + esc(sizesOf(m.id).map(function (z) { return qty(z.yards); }).join(' · ')) + ' yd</span>' : '') + '</td>' +
+          (bstate[m.id] && bstate[m.id].sizes.length ? '<span class="sub rslist">Run sizes ' + bstate[m.id].sizes.map(function (z) {
+            return '<span class="rs ' + z.state.key + '" title="' + esc(qty(z.yards) + ' yd: ' + z.state.label + (z.state.why ? '. ' + z.state.why : '')) + '">' + esc(qty(z.yards)) + '</span>'; }).join('') + '</span>' : '') + '</td>' +
         '<td class="n mono">' + (has ? esc(money(p.costPerYard)) : '—') +
         (has && !w.man.complete ? ' <span class="tag bad">Incomplete</span>' : '') +
         (has && w.man.unchecked ? ' <span class="tag warn" title="Uses an ingredient whose cost has not been checked">Check costs</span>' : '') + '</td>' +
@@ -658,7 +675,8 @@
       '<div class="grid2"><label class="field">Finished yards<input id="yards" inputmode="decimal" autocomplete="off" placeholder="e.g. 40"><small id="yardUnits"></small></label>' +
       '<div class="field">At this size<div class="readout" id="sizeOut"></div><small id="sizeNote"></small></div></div></div>' +
 
-      '<div class="panel" id="sizesPanel" hidden><div class="sect"><h2>Run sizes</h2><span class="muted">The sizes this mix is run at on the Mix Board. A size with the same batches as the mix size needs nothing more. A size whose batches differ is confirmed on its own.</span></div>' +
+      '<div class="panel" id="sizesPanel" hidden><div class="sect"><h2>Run sizes</h2><span class="muted">The sizes this mix is run at. Click a size to work on the mix at that size: the batches, packages and costs below all switch to it.</span></div>' +
+      '<div id="sizeSum" class="sizesum"></div>' +
       '<div class="scroll"><table><thead><tr><th class="n">Run size</th><th>Batches</th><th>Partial packages at this size</th><th>Status</th><th></th></tr></thead><tbody id="sizeRows"></tbody></table></div>' +
       '<div class="addbar"><label class="inline">Add a run size <input class="numin" id="sizeNew" inputmode="decimal" autocomplete="off"> yd</label><button class="btn sm" id="sizeAdd">Add</button><span class="hint" id="sizeHint" role="alert"></span></div></div>' +
       '<div class="panel" data-sec="prod"><div class="sect"><h2>Production</h2><span class="muted">How the mix is made, and where it can be made.</span></div>' +
@@ -760,7 +778,7 @@
           t.classList.toggle('err', !okLf); drawCalc(); return;
         }
         /* Yards (or pounds) typed for one batch or for the whole order: work back to the percent (or dose). */
-        var v = num(t.value), Y = num(E.yards) > 0 ? num(E.yards) : 0, ing = ingOf(l, ingMap());
+        var v = num(t.value), Y = curYards(), ing = ingOf(l, ingMap());
         t.classList.toggle('err', !(v > 0));
         if (!(v > 0) || !Y || !ing) return;
         var w = work(editorRecipe(), Y), total = t.dataset.pbin ? v * w.batches : v;
@@ -812,6 +830,18 @@
     });
     if ($('#sendBack')) $('#sendBack').addEventListener('click', sendBackDialog);
     $('#sizesPanel').addEventListener('click', sizeAction);
+    /* a new yardage typed for a run size */
+    $('#sizesPanel').addEventListener('change', async function (e) {
+      var t = e.target; if (!t.dataset.zval) return;
+      var y = num(t.value), hint = $('#sizeHint'), id = t.dataset.zval; hint.textContent = '';
+      try {
+        if (!(y > 0)) { hint.textContent = 'Enter the run size in yards.'; return; }
+        if (sizesOf(E.id).some(function (z) { return z.id !== id && Number(z.yards) === y; })) { hint.textContent = 'That size is already listed.'; return; }
+        must(await db.from('mix_sizes').update({ yards: y }).eq('id', id));
+        S.sizes = must(await db.from('mix_sizes').select('*').order('sort')); E.sizeEdit = ''; drawCalc(); toast('Run size changed.');
+      } catch (err) { hint.textContent = friendly(err); }
+    });
+    $('#sizesPanel').addEventListener('keydown', function (e) { if (e.key === 'Escape' && e.target.dataset.zval) { E.sizeEdit = ''; drawCalc(); } });
     if (E.id) $('#dupe').addEventListener('click', function () { openEditor(mixById(E.id), true); });
     customerPicker();
   }
@@ -822,7 +852,7 @@
     o.className = 'tag' + (E.organic === 'non_organic' ? '' : ' ok');
   }
   function drawProc() {
-    var Y = num(E.yards) > 0 ? num(E.yards) : 0, mine = prodChoiceOf(E.processing);
+    var Y = curYards(), mine = prodChoiceOf(E.processing);
     $('#procList').innerHTML = prodChoices().map(function (c) {
       var cost = M.production(activeOptions(), c.ids, Y).cost;
       return '<label class="choice"><input type="radio" name="prod" value="' + c.key + '"' + (mine && mine.key === c.key ? ' checked' : '') + '>' +
@@ -1076,7 +1106,7 @@
   function drawCalc() {
     var synNow = autoOrganic();
     var h = $('#hint'); if (h) h.textContent = '';
-    var Y = num(E.yards) > 0 ? num(E.yards) : 0, rec = editorRecipe(), w = work(rec, Y), byRow = {};
+    var Y = curYards(), rec = editorRecipe(), w = work(rec, Y), byRow = {};
     w.man.rows.forEach(function (r) { byRow[r.ingredient_id] = r; });
     var ings = ingMap();
     function fill(sel, v) {   /* never overwrite the box being typed in */
@@ -1180,7 +1210,7 @@
     drawVessels(w, Y);
     drawAppr(w, Y);
     drawSizes(Y);
-    var yu = $('#yardUnits'); if (yu) yu.textContent = Y ? '= ' + unitsText(Y) + ' of ' + UNIT_YD + ' yd' + (E.id && sizesOf(E.id).length > 1 ? '. This mix has ' + sizesOf(E.id).length + ' run sizes, listed under Run sizes below.' : '') : 'One unit is ' + UNIT_YD + ' cubic yards.';
+    var mY = num(E.yards) > 0 ? num(E.yards) : 0, yu = $('#yardUnits'); if (yu) yu.textContent = mY ? '= ' + unitsText(mY) + ' of ' + UNIT_YD + ' yd' + (E.id && sizesOf(E.id).length > 1 ? '. This mix has ' + sizesOf(E.id).length + ' run sizes, listed under Run sizes below.' : '') : 'One unit is ' + UNIT_YD + ' cubic yards.';
     /* Stays in view while the recipe scrolls: how many batches, and how big each is. */
     var bb = $('#batchBar');
     if (bb) bb.innerHTML = !Y ? '<span class="muted">Enter a mix size to see the batches.</span>'
@@ -1208,31 +1238,44 @@
   function drawSizes(Y) {
     var panel = $('#sizesPanel'); if (!panel) return;
     panel.hidden = !E.id; if (!E.id) return;
-    var zs = sizesOf(E.id), recipe = editorRecipe(); recipe.lines = recipe.lines.filter(function (l) { return num(l.amount) > 0; });
+    var zs = sizesOf(E.id), recipe = editorRecipe(), baseY = num(E.yards) > 0 ? num(E.yards) : 0, mixSt = (mixById(E.id) || {}).status, n = { ok: 0, wait: 0, draft: 0 };
+    recipe.lines = recipe.lines.filter(function (l) { return num(l.amount) > 0; });
     $('#sizeRows').innerHTML = zs.length ? zs.map(function (z) {
-      var c = sizeCheck(recipe, Y, z), w = c.w;
-      var status = !c.has ? '<span class="muted">Add ingredients first</span>'
-        : c.isBase ? '<span class="tag ok">This is the mix size</span>'
-        : c.same ? '<span class="tag ok">Same batches as the mix size</span><span class="sub">Nothing more to confirm</span>'
-        : c.done ? '<span class="tag ok">Confirmed ' + esc(when(z.confirmed_at)) + '</span>'
-        : '<span class="tag warn">Different batches: to confirm</span>' + (z.confirmed_at ? '<span class="sub">Changed since it was confirmed</span>' : '');
-      return '<tr><td class="n mono"><b>' + esc(qty(z.yards)) + ' yd</b><span class="sub">' + esc(unitsText(z.yards)) + (z.board_product_id ? ' · on the Mix Board' : '') + '</span></td>' +
+      var c = sizeCheck(recipe, baseY, z), w = c.w, st = sizeState(c, mixSt), on = E.runId === z.id; n[st.key]++;
+      return '<tr class="sizerow' + (on ? ' on' : '') + '" data-zview="' + esc(z.id) + '" title="Work on the mix at this size">' +
+        '<td class="n mono">' + (E.sizeEdit === z.id
+          ? '<input class="numin" data-zval="' + esc(z.id) + '" inputmode="decimal" value="' + esc(qty(z.yards)) + '" aria-label="Run size in yards"> yd'
+          : '<b>' + esc(qty(z.yards)) + ' yd</b><span class="sub">' + esc(unitsText(z.yards)) + (z.board_product_id ? ' · on the Mix Board' : '') + '</span>') + '</td>' +
         '<td>' + (c.has ? '<b>' + esc(whole(w.batches)) + '</b> × ' + esc(qty(w.man.rawPerBatch)) + ' yd' : '—') + '</td>' +
         '<td>' + (!c.has ? '—' : c.partials.length ? partialList(c.partials) : '<span class="muted">None: whole packages</span>') + '</td>' +
-        '<td>' + status + '</td><td class="n">' +
+        '<td><span class="tag ' + (st.key === 'ok' ? 'ok' : st.key === 'wait' ? 'warn' : 'bad') + '">' + esc(st.label) + '</span>' + (st.why ? '<span class="sub">' + esc(st.why) + '</span>' : '') +
+          (!c.needs && c.done ? '<span class="sub">Size confirmed ' + esc(when(z.confirmed_at)) + '</span>' : '') + '</td><td class="n">' +
+        (on ? '<span class="tag ok">Working on this size</span> ' : '<button type="button" class="btn sm" data-zview="' + esc(z.id) + '">Work on this size</button> ') +
         (c.needs && S.can.first ? '<button type="button" class="btn sm addbtn" data-zok="' + esc(z.id) + '" data-sig="' + esc(c.sig) + '">Confirm this size</button> ' : '') +
+        '<button type="button" class="btn sm" data-zedit="' + esc(z.id) + '" title="Change the yards of this run size">Edit</button> ' +
         (z.board_product_id ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
     }).join('') : '<tr><td colspan="5" class="empty">' + (S.sizesErr ? 'The run sizes could not be read: ' + esc(S.sizesErr) : 'No run sizes yet. Add the sizes this mix is made at.') + '</td></tr>';
+    var run = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null;
+    $('#sizeSum').innerHTML = (zs.length ? '<b>' + n.ok + ' of ' + zs.length + ' run ' + plural('size', zs.length) + ' approved</b>' +
+        (n.wait ? '<span>' + n.wait + ' waiting for ' + esc(STEP.second) + '</span>' : '') + (n.draft ? '<span class="badtext">' + n.draft + ' draft or not complete</span>' : '') : '') +
+      (run ? '<span class="runnote">Working on the <b>' + esc(qty(run.yards)) + ' yd</b> run. The mix size is ' + esc(baseY ? qty(baseY) + ' yd' : 'not set') + '. <button type="button" class="linkbtn" data-zback="1">Back to the mix size</button></span>' : '');
+    var yb = $('#yards'); if (yb) { yb.disabled = !!run; yb.title = run ? 'Working on a run size. Go back to the mix size to change it.' : ''; }
+    var zin = $('[data-zval]'); if (zin && zin !== document.activeElement) { zin.focus(); zin.select(); }
   }
   async function sizeAction(e) {
     var okb = e.target.closest('[data-zok]'), rm = e.target.closest('[data-zrm]'), hint = $('#sizeHint'); hint.textContent = '';
+    if (e.target.closest('[data-zval]')) return;                       /* typing a new size */
+    if (e.target.closest('[data-zback]')) { E.runId = ''; drawCalc(); return; }
+    var ed = e.target.closest('[data-zedit]'); if (ed) { E.sizeEdit = ed.dataset.zedit; drawCalc(); return; }
+    var vw = !okb && !rm && e.target.id !== 'sizeAdd' && !e.target.closest('.addbar') ? e.target.closest('[data-zview]') : null;
+    if (vw) { E.runId = E.runId === vw.dataset.zview ? '' : vw.dataset.zview; E.sizeEdit = ''; drawCalc(); return; }
     try {
       if (okb) {
         var saved = mixById(E.id), dirty = JSON.stringify(recipeOfMix(saved).lines.map(function (l) { return [l.ingredient_id, Number(l.amount), l.factor || '']; })) !==
           JSON.stringify(E.lines.filter(function (l) { return num(l.amount) > 0; }).map(function (l) { return [l.ingredient_id, num(l.amount), l.factor || '']; })) || num(E.multiplier) !== Number(saved.multiplier);
         if (dirty) { hint.textContent = 'Save the mix first, then confirm the size, so what is confirmed is what is saved.'; return; }
         okb.disabled = true; must(await db.rpc('confirm_mix_size', { p_size: okb.dataset.zok, p_sig: okb.dataset.sig }));
-      } else if (rm) { must(await db.from('mix_sizes').delete().eq('id', rm.dataset.zrm)); }
+      } else if (rm) { if (E.runId === rm.dataset.zrm) E.runId = ''; must(await db.from('mix_sizes').delete().eq('id', rm.dataset.zrm)); }
       else if (e.target.id === 'sizeAdd') {
         var y = num($('#sizeNew').value); if (!(y > 0)) { hint.textContent = 'Enter the run size in yards.'; return; }
         if (sizesOf(E.id).some(function (z) { return Number(z.yards) === y; })) { hint.textContent = 'That size is already listed.'; return; }
