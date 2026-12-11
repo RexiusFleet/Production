@@ -26,6 +26,10 @@
   /* The job an ingredient does in a mix. Picked per line, so notes can be sorted and searched by it. */
   var ROLES = { structure: 'Structure', aeration: 'Aeration', drainage: 'Drainage', water: 'Water holding', nutrition: 'Nutrition', ph: 'pH',
                 biology: 'Biology', wetting: 'Wetting', filler: 'Filler', other: 'Other' };
+  /* "Other" can be typed out: stored as other:<what was typed>. */
+  function roleKey(r) { return String(r || '').indexOf('other') === 0 ? 'other' : r || ''; }
+  function roleText(r) { return String(r || '').indexOf('other:') === 0 ? String(r).slice(6) : ''; }
+  function roleLabel(r) { return roleText(r) || ROLES[roleKey(r)] || r || ''; }
   /* The yard works in units as well as yards: one unit is 7.5 cubic yards. */
   var UNIT_YD = 7.5;
   function unitsText(y) { var u = Number(y) / UNIT_YD; return qty(u) + ' ' + plural('unit', u); }
@@ -769,15 +773,22 @@
       var nr = document.querySelector('tr.notesrow[data-notes="' + id + '"]'); if (nr) { nr.hidden = !E.open[id]; if (E.open[id]) { var f = nr.querySelector('[data-ndecin]:placeholder-shown') || nr.querySelector('[data-nwhy]'); if (f) f.focus(); } }
     });
     recipeEl.addEventListener('input', function (e) {
-      var t = e.target, id = t.dataset.nwhy || t.dataset.ndecin || t.dataset.nabout; if (!id) return;
+      var t = e.target, id = t.dataset.nwhy || t.dataset.ndecin || t.dataset.nabout || t.dataset.nroletext; if (!id) return;
       var l = E.lines.find(function (x) { return x.ingredient_id === id; }); if (!l) return;
+      if (t.dataset.nroletext) { l.role = t.value.trim() ? 'other:' + t.value.trim() : 'other'; noteFlag(l); queueNotes(); return; }
       if (!l.dec) l.dec = {};
       if (t.dataset.nwhy) l.why = t.value; else if (t.dataset.ndecin) l.dec[t.dataset.k] = t.value; else S.inotes[id] = t.value;
       noteFlag(l); if (!t.dataset.nabout) queueNotes();
     });
     recipeEl.addEventListener('change', async function (e) {
       var t = e.target;
-      if (t.dataset.nrole) { var l = E.lines.find(function (x) { return x.ingredient_id === t.dataset.nrole; }); if (l) { l.role = t.value; noteFlag(l); autosaveNotes(); if (!E.id) queueNotes(); } return; }
+      if (t.dataset.nrole) {
+        var l = E.lines.find(function (x) { return x.ingredient_id === t.dataset.nrole; }), box = document.querySelector('[data-nroletext="' + t.dataset.nrole + '"]');
+        if (l) { l.role = t.value === 'other' && box && box.value.trim() ? 'other:' + box.value.trim() : t.value; noteFlag(l); autosaveNotes(); if (!E.id) queueNotes(); }
+        if (box) { box.hidden = t.value !== 'other'; if (t.value === 'other') box.focus(); }
+        return;
+      }
+      if (t.dataset.nroletext) { autosaveNotes(); return; }
       if (t.dataset.nwhy || t.dataset.ndecin) { autosaveNotes(); return; }   /* leaving a box saves straight away */
       if (t.dataset.nabout) {                           /* shared by every mix, so it is saved as soon as it is written */
         var key = t.dataset.nabout, text = t.value.trim(), ing = ingMap()[key] || {};
@@ -1065,7 +1076,9 @@
     var id = esc(l.ingredient_id);
     return '<tr class="notesrow" data-notes="' + id + '"' + (E.open[l.ingredient_id] ? '' : ' hidden') + '><td colspan="' + cols + '"><div class="notesbox">' +
       '<label class="field">Its job in this mix<select data-nrole="' + id + '"><option value="">Not set</option>' +
-        Object.keys(ROLES).map(function (k) { return '<option value="' + k + '"' + (l.role === k ? ' selected' : '') + '>' + esc(ROLES[k]) + '</option>'; }).join('') + '</select><small data-nusual="' + id + '"></small></label>' +
+        Object.keys(ROLES).map(function (k) { return '<option value="' + k + '"' + (roleKey(l.role) === k ? ' selected' : '') + '>' + esc(ROLES[k]) + '</option>'; }).join('') + '</select>' +
+        '<input data-nroletext="' + id + '" maxlength="80" placeholder="Type the job" list="roleOthers" aria-label="' + esc('The job ' + i.name + ' does in this mix') + '" value="' + esc(roleText(l.role)) + '"' + (roleKey(l.role) === 'other' ? '' : ' hidden') + '>' +
+        '<small data-nusual="' + id + '"></small></label>' +
       '<label class="field">Why it is in this mix<textarea rows="2" maxlength="2000" data-nwhy="' + id + '" placeholder="Why this ingredient, and why this much">' + esc(l.why || '') + '</textarea></label>' +
       '<label class="field">About ' + esc(i.name) + ', for every mix<textarea rows="2" maxlength="500" data-nabout="' + id + '" placeholder="What this ingredient does in general">' + esc(aboutOf(l.ingredient_id)) + '</textarea>' +
         '<small>This is the ingredient\'s Notes in the Products tool, shared by every mix. Saved as soon as you leave the box.</small></label>' +
@@ -1101,7 +1114,7 @@
         var others = S.lines.filter(function (x) { return x.ingredient_id === id && x.mix_id !== E.id; }), tally = {}, top = '';
         others.forEach(function (x) { if (x.role) tally[x.role] = (tally[x.role] || 0) + 1; });
         Object.keys(tally).forEach(function (k) { if (!top || tally[k] > tally[top]) top = k; });
-        us.textContent = others.length ? 'In ' + others.length + ' other ' + plural('mix', others.length) + (top ? ', usually for ' + ROLES[top].toLowerCase() : '') + '.' : '';
+        us.textContent = others.length ? 'In ' + others.length + ' other ' + plural('mix', others.length) + (top ? ', usually for ' + roleLabel(top).toLowerCase() : '') + '.' : '';
       }
       owedAll += noteFlag(l);
     });
@@ -1125,7 +1138,7 @@
     Object.keys(now.lines).forEach(function (id) {
       if (only && only.indexOf(id) === -1) return;
       var a = now.lines[id], b = was.lines[id] || { role: '', why: '', dec: {} };
-      if (a.role !== b.role) add(id, 'role', a.role ? ROLES[a.role] || a.role : '');
+      if (a.role !== b.role) add(id, 'role', roleLabel(a.role));
       if (a.why !== b.why) add(id, 'why', a.why);
       Object.keys(Object.assign({}, a.dec, b.dec)).forEach(function (k) {
         if ((a.dec[k] || '') !== (b.dec[k] || '')) add(id, 'decision', a.dec[k] || '', ((E.act[id] || []).find(function (d) { return d.k === k; }) || {}).text || k);
@@ -1249,6 +1262,9 @@
     var adds = E.lines.filter(function (l) { var i = ingOf(l, byId); return i && i.basis !== 'volume'; });
     $('#bulkBody').innerHTML = bulk.map(function (l) { var h = row(l); return h ? h + notesRow(l, ingOf(l, byId), 9) : ''; }).join('') || '<tr><td colspan="9" class="empty">Add the first bulk material below.</td></tr>';
     $('#addBody').innerHTML = adds.map(function (l) { var h = row(l); return h ? h + notesRow(l, ingOf(l, byId), 8) : ''; }).join('') || '<tr><td colspan="8" class="empty">No additives.</td></tr>';
+    var typed = {}; S.lines.concat(E.lines).forEach(function (x) { var t = roleText(x.role); if (t) typed[t.toLowerCase()] = t; });
+    var dl = document.getElementById('roleOthers'); if (!dl) { dl = document.createElement('datalist'); dl.id = 'roleOthers'; document.body.appendChild(dl); }
+    dl.innerHTML = Object.keys(typed).sort().map(function (k) { return '<option value="' + esc(typed[k]) + '">'; }).join('');
     E.lines.forEach(function (l) {                      /* the Notes button on each ingredient's own line */
       var rm = document.querySelector('[data-rm="' + l.ingredient_id + '"]'), td = rm && rm.closest('tr').querySelector('td');
       if (td) td.insertAdjacentHTML('beforeend', '<span class="nbar"><button type="button" class="notebtn" data-ntoggle="' + esc(l.ingredient_id) + '">Notes</button><span data-nflag="' + esc(l.ingredient_id) + '"></span></span>');
