@@ -266,6 +266,17 @@ tr.sizerow{cursor:pointer}tr.sizerow:hover>td{background:rgba(45,106,67,.04)}tr.
 tr.sizerow.on>td:first-child{box-shadow:inset 4px 0 0 #2D6A43}
 .rslist{white-space:normal}.rs{display:inline-block;margin:1px 0 0 4px;padding:0 6px;border-radius:999px;border:1px solid var(--line);font-family:var(--f-mono);font-size:.72rem}
 .rs.ok{border-color:#2D6A43;color:#2D6A43;background:rgba(45,106,67,.08)}.rs.wait{border-color:var(--warn,#b7791f);color:var(--warn,#b7791f)}.rs.draft{border-style:dashed;color:var(--muted)}
+/* notes on a mix */
+.nbar{display:flex;gap:6px;align-items:center;margin-top:4px}
+.notebtn{border:1px solid var(--line);background:none;border-radius:999px;padding:1px 9px;font:inherit;font-size:.74rem;color:var(--muted);cursor:pointer}
+.notebtn:hover{color:var(--ink);border-color:var(--ink)}.whybtn{cursor:pointer;font:inherit;font-size:.72rem}
+tr.notesrow>td{background:rgba(183,121,31,.05);border-top:0;padding-top:6px}
+.notesbox{display:grid;grid-template-columns:180px 1fr 1fr;gap:10px 16px;align-items:start;border-left:3px solid var(--warn,#b7791f);padding-left:12px}
+.notesbox textarea,.notesbox input,.notesbox select{width:100%;font:inherit;font-size:.88rem}
+.ndec{grid-column:1/-1;display:grid;gap:8px}.whyfield{font-weight:600;font-size:.86rem}.nfoot{grid-column:1/-1;display:flex;gap:16px;justify-content:flex-end}
+.nhist{max-height:60vh;overflow:auto;display:grid;gap:10px}.nhrow{border-bottom:1px solid var(--line);padding-bottom:8px}
+#purpose{width:100%;font:inherit}
+@media (max-width:800px){.notesbox{grid-template-columns:1fr}}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -324,6 +335,6 @@ tr.sizerow.on>td:first-child{box-shadow:inset 4px 0 0 #2D6A43}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=16"></script>
-<script src="mix-maker.js?v=53"></script>
+<script src="mix-maker.js?v=54"></script>
 </body>
 </html>
