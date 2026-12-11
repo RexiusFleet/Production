@@ -1,0 +1,5 @@
+-- Mix Maker: notes are saved on their own as they are written, without saving the rest of the mix.
+-- save_mix_notes(p_mix, p_purpose, p_lines) only touches mixes.purpose and each matching line's
+-- role, why and decisions (never the recipe), so it cannot change what was approved. It returns
+-- how many of the lines sent were found on the saved mix; a line not saved yet is skipped.
+-- (Function body as applied in migration mixmaker_020_autosave_notes.)

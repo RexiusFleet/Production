@@ -358,7 +358,7 @@
     reserved.forEach(function (r) { (rs[r.item_id] = rs[r.item_id] || []).push(r.customer_id); });
     products.forEach(function (p) {
       var b = bi[p.id]; if (!b || p.source === 'mixed') return;   /* a mix cannot go into another mix */
-      out.push({ id: 'p:' + p.id, source: 'bulk', name: p.name, stockName: p.name, basis: 'volume', package: 'yard', yards_per_package: 1,
+      out.push({ id: 'p:' + p.id, source: 'bulk', about: p.notes || '', name: p.name, stockName: p.name, basis: 'volume', package: 'yard', yards_per_package: 1,
                  min_yards: b.min_qty == null ? null : b.min_unit === 'cf' ? Number(b.min_qty) / 27 : Number(b.min_qty), unit: b.unit || '',
                  cost: b.cost_per_yard, needs_cost_check: !!b.needs_cost_check, lbs_per_yard: p.lbs_per_yard, organic_class: b.organic_class || null,
                  active: !!(p.active && b.in_mixes), notes: '', reserved: [], customerSupplied: false });
@@ -374,7 +374,7 @@
     fert.forEach(function (f) {
       var m = fm[f.id]; if (!m || !m.basis) return;
       var c = fc[f.id] || {}, mine = m.owner === 'customer';
-      out.push({ id: 'f:' + f.id, source: 'fert', name: (m.mix_name || '').trim() || f.name, stockName: stockLabel(f, m), basis: m.basis,
+      out.push({ id: 'f:' + f.id, source: 'fert', about: m.notes || '', name: (m.mix_name || '').trim() || f.name, stockName: stockLabel(f, m), basis: m.basis,
                  package: m.basis === 'weight' ? 'lb' : m.basis === 'per_yard' ? 'yard' : m.package, yards_per_package: m.yards_per_package,
                  package_cf: m.package_cf, min_lbs: m.min_lbs, supplier: (m.supplier || '').trim(),
                  nextCost: mine || c.next_cost == null ? null : Number(c.next_cost),
@@ -386,7 +386,7 @@
   }
   async function load() {
     var res = await Promise.all([
-      core.from('products').select('id,name,category,lbs_per_yard,active,source').order('name'),
+      core.from('products').select('id,name,category,lbs_per_yard,active,source,notes').order('name'),
       db.from('customers').select('*').order('name'),
       db.from('mixes').select('*').order('name'),
       db.from('mix_ingredients').select('*').order('sort'),
@@ -396,13 +396,13 @@
       db.from('orders').select('*').order('number', { ascending: false }),
       core.from('bulk_inventory').select('*'),
       core.rpc('fert_inventory'),
-      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf'),
+      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf,notes'),
       core.from('fert_costs').select('*'),
       core.from('fert_reserved').select('*'),
       db.rpc('my_approvals'),
       db.from('mix_sizes').select('*').order('sort')
     ]);
-    S.inotes = {}; var inr = await db.from('ingredient_notes').select('key,about'); if (!inr.error) (inr.data || []).forEach(function (x) { S.inotes[x.key] = x.about || ''; });
+    S.inotes = {};                                      /* shared notes typed this visit; otherwise read off the ingredient */
     S.sizes = (res[14] && !res[14].error && res[14].data) || []; S.sizesErr = res[14] && res[14].error ? friendly(res[14].error) : '';
     S.can = (res[13] && !res[13].error && res[13].data) || {};
     S.ingredients = buildIngredients(must(res[0]), must(res[8]), must(res[9]) || [], must(res[10]), must(res[11]), must(res[12]));
@@ -675,7 +675,7 @@
         return '<label class="chk" title="' + esc(MIXTYPE_HELP[k]) + '"><input type="checkbox" data-use="' + k + '"> ' + esc(MIXTYPE[k]) + '</label>'; }).join('') + '</div><small>Tick every one that applies.</small></fieldset>' +
       '<label class="field">Description<input id="desc" maxlength="300" autocomplete="off"></label>' +
       '<label class="field" style="grid-column:1/-1">What this mix is for<textarea id="purpose" rows="2" maxlength="2000" placeholder="What it has to do, who it is for, and anything that shaped the recipe"></textarea>' +
-      '<small>Notes on each ingredient are under the Notes button on its line.' + (E.id ? ' <button type="button" class="linkbtn" id="noteHist">See every note written on this mix</button>' : '') + '</small></label>' +
+      '<small>Notes on each ingredient are under the Notes button on its line. <span class="nstate"></span>' + (E.id ? ' <button type="button" class="linkbtn" id="noteHist">See every note written on this mix</button>' : '') + '</small></label>' +
       '<label class="field">Status<select id="status"></select><small>Approval is given with the buttons at the bottom of the page.</small></label>' +
       '</div></div>' +
 
@@ -756,7 +756,8 @@
     [].forEach.call(document.querySelectorAll('#useList [data-use]'), function (c) { c.checked = E.uses.indexOf(c.dataset.use) !== -1; });
     $('#useList').addEventListener('change', function (e) { var u = e.target.dataset.use; if (!u) return; E.uses = E.uses.filter(function (x) { return x !== u; }); if (e.target.checked) E.uses.push(u); });
     $('#desc').addEventListener('input', function (e) { E.description = e.target.value; });
-    $('#purpose').value = E.purpose; $('#purpose').addEventListener('input', function (e) { E.purpose = e.target.value; });
+    $('#purpose').value = E.purpose; $('#purpose').addEventListener('input', function (e) { E.purpose = e.target.value; queueNotes(); });
+    $('#purpose').addEventListener('change', autosaveNotes);
     if ($('#noteHist')) $('#noteHist').addEventListener('click', function () { notesHistory(''); });
     E.snap = noteSnap();
     var recipeEl = document.querySelector('.panel.recipe');
@@ -772,15 +773,20 @@
       var l = E.lines.find(function (x) { return x.ingredient_id === id; }); if (!l) return;
       if (!l.dec) l.dec = {};
       if (t.dataset.nwhy) l.why = t.value; else if (t.dataset.ndecin) l.dec[t.dataset.k] = t.value; else S.inotes[id] = t.value;
-      noteFlag(l);
+      noteFlag(l); if (!t.dataset.nabout) queueNotes();
     });
     recipeEl.addEventListener('change', async function (e) {
       var t = e.target;
-      if (t.dataset.nrole) { var l = E.lines.find(function (x) { return x.ingredient_id === t.dataset.nrole; }); if (l) { l.role = t.value; noteFlag(l); } return; }
+      if (t.dataset.nrole) { var l = E.lines.find(function (x) { return x.ingredient_id === t.dataset.nrole; }); if (l) { l.role = t.value; noteFlag(l); autosaveNotes(); if (!E.id) queueNotes(); } return; }
+      if (t.dataset.nwhy || t.dataset.ndecin) { autosaveNotes(); return; }   /* leaving a box saves straight away */
       if (t.dataset.nabout) {                           /* shared by every mix, so it is saved as soon as it is written */
         var key = t.dataset.nabout, text = t.value.trim(), ing = ingMap()[key] || {};
-        var r = await db.from('ingredient_notes').upsert({ key: key, about: text, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+        var items = ing.group ? ing.group.items : key.indexOf('f:') === 0 ? [ing] : [];
+        var r = await db.rpc('set_ingredient_about', { p_product: key.indexOf('p:') === 0 ? key.slice(2) : null,
+          p_fert: items.map(function (x) { return String(x.id || '').slice(2); }).filter(Boolean), p_about: text });
         if (r.error) { toast(friendly(r.error)); return; }
+        S.inotes[key] = text; items.concat(ing.id ? [ing] : []).forEach(function (x) { x.about = text; });
+        S.ingredients.forEach(function (x) { if (x.id === key || items.some(function (y) { return y.id === x.id; })) x.about = text; });
         logNotes([{ mix_id: null, mix_name: '', ingredient_key: key, ingredient_name: ing.name || '', kind: 'about', note: text, detail: '' }]);
       }
     });
@@ -922,8 +928,8 @@
   function heldFor(i) { return !!E.customer_id && i.reserved.indexOf(E.customer_id) !== -1; }
   /* Just the ingredient lists, after one was added from here. */
   async function reloadIngredients() {
-    var res = await Promise.all([core.from('products').select('id,name,category,lbs_per_yard,active,source').order('name'), core.from('bulk_inventory').select('*'), core.rpc('fert_inventory'),
-      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf'),
+    var res = await Promise.all([core.from('products').select('id,name,category,lbs_per_yard,active,source,notes').order('name'), core.from('bulk_inventory').select('*'), core.rpc('fert_inventory'),
+      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf,notes'),
       core.from('fert_costs').select('*'), core.from('fert_reserved').select('*')]);
     S.ingredients = buildIngredients(must(res[0]), must(res[1]), must(res[2]) || [], must(res[3]), must(res[4]), must(res[5]));
   }
@@ -1038,6 +1044,14 @@
      in this mix, why it is there, what the ingredient does in general (shared by every mix), and
      a reason for each departure from the usual (a loss factor set apart, a partial package kept,
      one supplier chosen, a cost typed over). */
+  /* What an ingredient does in general: its Notes in the Products tool. A grouped ingredient
+     (peat moss in several sizes) shares one note across its stock lines. */
+  function aboutOf(key) {
+    if (S.inotes[key] != null) return S.inotes[key];
+    var i = ingMap()[key]; if (!i) return '';
+    if (i.group) { var hit = i.group.items.filter(function (x) { return String(x.about || '').trim(); })[0]; return hit ? hit.about : ''; }
+    return i.about || '';
+  }
   function cleanDec(d) { var o = {}; Object.keys(d || {}).forEach(function (k) { var v = String(d[k] || '').trim(); if (v) o[k] = v; }); return o; }
   function decisionsOf(l, r, applied) {
     var out = [], lf = lineFactor(l, applied);
@@ -1053,17 +1067,17 @@
       '<label class="field">Its job in this mix<select data-nrole="' + id + '"><option value="">Not set</option>' +
         Object.keys(ROLES).map(function (k) { return '<option value="' + k + '"' + (l.role === k ? ' selected' : '') + '>' + esc(ROLES[k]) + '</option>'; }).join('') + '</select><small data-nusual="' + id + '"></small></label>' +
       '<label class="field">Why it is in this mix<textarea rows="2" maxlength="2000" data-nwhy="' + id + '" placeholder="Why this ingredient, and why this much">' + esc(l.why || '') + '</textarea></label>' +
-      '<label class="field">About ' + esc(i.name) + ', for every mix<textarea rows="2" maxlength="2000" data-nabout="' + id + '" placeholder="What this ingredient does in general">' + esc(S.inotes[l.ingredient_id] || '') + '</textarea>' +
-        '<small>Shared: shows on every mix that uses it. Saved as soon as you leave the box.</small></label>' +
+      '<label class="field">About ' + esc(i.name) + ', for every mix<textarea rows="2" maxlength="500" data-nabout="' + id + '" placeholder="What this ingredient does in general">' + esc(aboutOf(l.ingredient_id)) + '</textarea>' +
+        '<small>This is the ingredient\'s Notes in the Products tool, shared by every mix. Saved as soon as you leave the box.</small></label>' +
       '<div class="ndec" data-ndec="' + id + '"></div>' +
-      '<div class="nfoot">' + (E.id ? '<button type="button" class="linkbtn" data-nhist="' + id + '">History</button>' : '') + '<button type="button" class="linkbtn" data-ntoggle="' + id + '">Close notes</button></div></div></td></tr>';
+      '<div class="nfoot"><span class="nstate"></span>' + (E.id ? '<button type="button" class="linkbtn" data-nhist="' + id + '">History</button>' : '') + '<button type="button" class="linkbtn" data-ntoggle="' + id + '">Close notes</button></div></div></td></tr>';
   }
   /* The marker beside the Notes button: a reason still owed, or notes written. */
   function noteFlag(l) {
     if (!l.dec) l.dec = {};
     var el = document.querySelector('[data-nflag="' + l.ingredient_id + '"]'); if (!el) return 0;
     var act = E.act[l.ingredient_id] || [], owed = act.filter(function (d) { return !String(l.dec[d.k] || '').trim(); }).length;
-    var any = l.role || String(l.why || '').trim() || String(S.inotes[l.ingredient_id] || '').trim() || act.some(function (d) { return String(l.dec[d.k] || '').trim(); });
+    var any = l.role || String(l.why || '').trim() || String(aboutOf(l.ingredient_id) || '').trim() || act.some(function (d) { return String(l.dec[d.k] || '').trim(); });
     el.innerHTML = owed ? '<button type="button" class="tag warn whybtn" data-ntoggle="' + esc(l.ingredient_id) + '" title="A decision on this line has no reason noted">Why?' + (owed > 1 ? ' ×' + owed : '') + '</button>'
       : any ? '<span class="tag ok">Noted</span>' : '';
     return owed;
@@ -1104,11 +1118,12 @@
     db.from('notes_log').insert(rows.map(function (r) { return Object.assign({ by_name: who }, r); })).then(function () {}, function () {});
   }
   /* After a save: every note that changed goes into the log, as written. */
-  function logChanged(mixId, mixName) {
+  function logChanged(mixId, mixName, only) {
     var was = E.snap || { purpose: '', lines: {} }, now = noteSnap(), byId = ingMap(), rows = [];
     function add(key, kind, note, detail) { rows.push({ mix_id: mixId, mix_name: mixName, ingredient_key: key, ingredient_name: key ? (byId[key] || {}).name || '' : '', kind: kind, note: note, detail: detail || '' }); }
     if (now.purpose !== was.purpose) add(null, 'purpose', now.purpose);
     Object.keys(now.lines).forEach(function (id) {
+      if (only && only.indexOf(id) === -1) return;
       var a = now.lines[id], b = was.lines[id] || { role: '', why: '', dec: {} };
       if (a.role !== b.role) add(id, 'role', a.role ? ROLES[a.role] || a.role : '');
       if (a.why !== b.why) add(id, 'why', a.why);
@@ -1118,6 +1133,40 @@
     });
     logNotes(rows);
   }
+  /* ---------- notes save themselves ----------
+     A moment after typing stops, and whenever a notes box is left, the notes go to the saved mix
+     on their own. Only notes are sent, never the recipe. A mix that has not been saved once, or an
+     ingredient added since the last save, has nowhere to save to yet, and the page says so. */
+  var noteTimer = null;
+  function notesPending() { return !!E && JSON.stringify(noteSnap()) !== JSON.stringify(E.snap || {}); }
+  function noteState(text, cls) {
+    [].forEach.call(document.querySelectorAll('.nstate'), function (el) { el.textContent = text; el.className = 'nstate ' + (cls || ''); });
+  }
+  function queueNotes() {
+    if (!E) return;
+    if (!E.id) { noteState(notesPending() ? 'Not saved yet. Save the mix once and notes will save themselves after that.' : '', 'badtext'); return; }
+    noteState('Saving notes…', 'muted'); clearTimeout(noteTimer); noteTimer = setTimeout(autosaveNotes, 1200);
+  }
+  async function autosaveNotes() {
+    clearTimeout(noteTimer);
+    if (!E || !E.id || !notesPending()) return;
+    var mixId = E.id, mixName = E.name.trim() || (mixById(E.id) || {}).name || '', inDb = {};
+    linesOf(mixId).forEach(function (l) { inDb[l.ingredient_id] = true; });
+    var ids = E.lines.filter(function (l) { return inDb[l.ingredient_id]; }).map(function (l) { return l.ingredient_id; });
+    var send = E.lines.filter(function (l) { return inDb[l.ingredient_id]; }).map(function (l) {
+      return { ref: l.ingredient_id, name: l.name, role: l.role || '', why: (l.why || '').trim(), decisions: cleanDec(l.dec) }; });
+    var r = await db.rpc('save_mix_notes', { p_mix: mixId, p_purpose: (E && E.purpose) || '', p_lines: send });
+    if (!E || E.id !== mixId) return;
+    if (r.error) { noteState('Notes not saved: ' + friendly(r.error), 'badtext'); return; }
+    logChanged(mixId, mixName, ids);
+    var now = noteSnap(), snap = E.snap || { purpose: '', lines: {} }; snap.purpose = now.purpose; ids.forEach(function (id) { snap.lines[id] = now.lines[id]; }); E.snap = snap;
+    var m = mixById(mixId); if (m) m.purpose = now.purpose;      /* keep what is loaded in step, so nothing reads stale */
+    S.lines.forEach(function (x) { if (x.mix_id === mixId && now.lines[x.ingredient_id] && inDb[x.ingredient_id]) { x.role = now.lines[x.ingredient_id].role; x.why = now.lines[x.ingredient_id].why; x.dec = now.lines[x.ingredient_id].dec; x.decisions = x.dec; } });
+    var t = new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    noteState(notesPending() ? 'Notes saved ' + t + ', except on ingredients added since the mix was last saved. Save the mix to keep those.' : 'Notes saved ' + t, notesPending() ? 'badtext' : 'oktext');
+  }
+  window.addEventListener('beforeunload', function (e) { if (notesPending()) { e.preventDefault(); e.returnValue = ''; } });
+
   var NOTEKIND = { purpose: 'What the mix is for', role: 'Job in this mix', why: 'Why it is in this mix', decision: 'Decision', about: 'About the ingredient' };
   async function notesHistory(key) {
     var m = openModal('<h2>' + (key ? 'Notes on ' + esc((ingMap()[key] || {}).name || 'this ingredient') : 'Every note on this mix') + '</h2><div id="nh-body"><p class="muted">Loading…</p></div>' +
@@ -1669,7 +1718,7 @@
       var cur = must(await db.from('mixes').select('status').eq('id', saved.id).single()).status;
       if (then === 'approve1' && cur === 'draft') must(await db.rpc('approve_mix', { p_mix: saved.id, p_step: 'first', p_partials: partialsOf(w).map(function (r) { return r.ingredient_id; }) }));
       if (then === 'approve2' && cur === 'pending') must(await db.rpc('approve_mix', { p_mix: saved.id, p_step: 'second', p_partials: [] }));
-      logChanged(saved.id, name);
+      clearTimeout(noteTimer); logChanged(saved.id, name);
       E = null; await load();
       var now = (mixById(saved.id) || saved).status;
       if (then === 'order' && now === 'active') { newOrder(mixById(saved.id)); toast('Mix saved.'); }
