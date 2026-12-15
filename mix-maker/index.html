@@ -287,6 +287,13 @@ tr.ingrow.dopen>td{background:rgba(0,0,0,.025)}
 .dtog{display:inline-block;margin-top:4px;font-size:.84rem;font-weight:600}
 #fixAll{margin-right:14px;font-size:.84rem}
 tr.gdetail[hidden],tr.notesrow[hidden]{display:none}
+/* the sizes a packaged ingredient comes in: rows of their own under its line, in the same columns */
+tr.sizerow>td{border-bottom:0;padding-top:4px;padding-bottom:4px;font-size:.88rem;background:rgba(0,0,0,.018);vertical-align:top}
+tr.sizerow>td:first-child{padding-left:30px}
+tr.sizerow.using .szname{font-weight:700}
+tr.sizerow.haspart>td:first-child{box-shadow:inset 4px 0 0 var(--bad)}
+.pkcell{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.pkin{width:64px}.pku{font-size:.8rem;min-width:34px;text-align:left}
+tr.gdetail td:empty,tr.gdetail .gband:empty{display:none;padding:0}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -345,6 +352,6 @@ tr.gdetail[hidden],tr.notesrow[hidden]{display:none}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=16"></script>
-<script src="mix-maker.js?v=59"></script>
+<script src="mix-maker.js?v=60"></script>
 </body>
 </html>

@@ -882,6 +882,11 @@
       });
       $(sel).addEventListener('change', function (e) {
         if (e.target.dataset.lf) { drawCalc(); return; }  /* leaving the box: show the factor now in force */
+        if (e.target.dataset.pkeach || e.target.dataset.pkall) {   /* packages typed for one size */
+          var okPk = setPacks(e.target.dataset.line, e.target.dataset.pkeach || e.target.dataset.pkall, e.target.value, !!e.target.dataset.pkall);
+          e.target.classList.toggle('err', !okPk); if (okPk) drawCalc();
+          return;
+        }
         if (e.target.dataset.uc) {                       /* a cost typed for this mix */
           var okCost = setCost(e.target.dataset.line, e.target.dataset.uc, e.target.value);
           e.target.classList.toggle('err', !okCost);
@@ -896,6 +901,8 @@
       $(sel).addEventListener('click', function (e) {
         var uc = e.target.closest('[data-ucset]');       /* back to the on-hand cost, or use the incoming cost */
         if (uc) { setCost(uc.dataset.line, uc.dataset.ucset, uc.dataset.val); drawCalc(); return; }
+        var pw = e.target.closest('[data-pkwhole]');     /* the packages shown, taken whole */
+        if (pw) { if (setPacks(pw.dataset.line, pw.dataset.pkwhole, pw.dataset.val, false)) drawCalc(); return; }
         var fs = e.target.closest('[data-fitset]');      /* change the recipe to a whole-package amount */
         if (fs) {
           var fl = E.lines.find(function (x) { return x.ingredient_id === fs.dataset.fitset; }); if (!fl) return;
@@ -1258,8 +1265,8 @@
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) +
         '" aria-label="' + esc('Percent of ' + i.name) + '"></td>' +
         '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + id + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="sub badtext" data-lfnote="' + id + '"></span></td>' +
-        '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span data-tot="' + id + '" hidden></span></td>' +
-        '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span data-pb="' + id + '" hidden></span></td>' +
+        '<td class="n mono muted" data-gtot="' + id + '"><span data-tot="' + id + '" hidden></span></td>' +
+        '<td class="n mono muted" data-gper="' + id + '"><span data-pb="' + id + '" hidden></span></td>' +
         '<td class="n muted" title="Each size is listed underneath">by size</td><td class="n muted" title="Each size is listed underneath">by size</td>' +
         '<td class="n mono" data-cost="' + id + '"></td>' +
         '<td class="n"><button class="btn sm" data-rm="' + id + '" aria-label="Remove ' + esc(i.name) + '" title="Remove">&#10005;</button></td></tr>' +
@@ -1387,16 +1394,17 @@
       [].slice.call(document.querySelectorAll('tr.fixrow[data-for="' + l.ingredient_id + '"]')).forEach(function (x) { x.remove(); });
       var mainTr = pb.closest('tr'), isPart = !!(r && Y && r.partial && r.fit);
       /* The whole-package options and the sizes in stock stay folded away until asked for, so the table reads one ingredient a line. */
-      var bandEl = $('[data-fit="' + l.ingredient_id + '"]'), dOpen = detailOpen(l.ingredient_id), hasDetail = isPart || !!bandEl;
+      var bandEl = $('[data-fit="' + l.ingredient_id + '"]'), dOpen = detailOpen(l.ingredient_id), hasDetail = isPart;
       var nOpt = isPart ? [r.fit.down, r.fit.up, r.fit.few].filter(Boolean).length : 0;
       if (mainTr && isPart && dOpen) mainTr.insertAdjacentHTML('afterend', fixRows(l, r, w, Y));
+      if (mainTr && ing.source === 'group') drawSizeRows(l, ing, r, Y, w, mainTr);
       if (mainTr) { mainTr.classList.toggle('haspart', isPart); mainTr.classList.toggle('dopen', hasDetail && dOpen); }
-      var what = [nOpt ? whole(nOpt) + ' whole-package ' + plural('option', nOpt) : '', bandEl ? 'sizes in stock' : ''].filter(Boolean).join(' and ');
-      var eachB = !isPart && bandEl && r && Y && r.parts && r.parts.length && !r.missing ? '<span class="muted">Each batch: ' + esc(r.parts.map(function (x) { return whole(x.perBatch) + ' × ' + packName(x.package, x.cf, x.perBatch, x.packed); }).join(' + ')) + '</span> ' : '';
+      var what = nOpt ? whole(nOpt) + ' whole-package ' + plural('option', nOpt) : '';
+      var eachB = '';
       var fnote = $('[data-fitnote="' + l.ingredient_id + '"]'); if (fnote) fnote.innerHTML = (isPart ? partialTag(r) + ' ' : eachB) +
         (hasDetail && what ? '<button type="button" class="linkbtn dtog" data-dtoggle="' + esc(l.ingredient_id) + '" aria-expanded="' + (dOpen ? 'true' : 'false') + '">' + (dOpen ? '&#9652; Hide ' : '&#9662; Show ') + esc(what) + '</button>' : '');
-      if (bandEl) { var bandTr = bandEl.closest('tr'); bandTr.classList.toggle('partband', isPart); bandTr.hidden = !dOpen; }
       if (ing.source === 'group') drawFit(l, ing, r, Y, w.batches);
+      if (bandEl) { var bandTr = bandEl.closest('tr'); bandTr.classList.toggle('partband', isPart); bandTr.hidden = !bandEl.innerHTML; }
       var stock = ing;                                   /* the line of stock a by-name additive draws on */
       if (ing.source === 'pick') {
         stock = (r && r.item_id && S.ingredients.find(function (x) { return x.id === r.item_id; })) || M.eligible(ing.group.items, l.supplier, E.customer_id)[0] || null;
@@ -1601,58 +1609,72 @@
   function chips(parts, key) {
     return parts.map(function (x) { return '<span class="pk"><b>' + esc(whole(x[key])) + '</b> × ' + esc(packName(x.package, x.cf, x[key], x.packed)) + '</span>'; }).join('');
   }
+  /* Under a packaged ingredient's line: only what stops it working. The sizes themselves are rows of the table. */
   function drawFit(l, ing, r, Y, batches) {
     var id = l.ingredient_id, box = $('[data-fit="' + id + '"]');
     if (!box) return;
-    if (box.contains(document.activeElement) && document.activeElement.classList.contains('uc')) return;   /* a cost is being typed */
-    var items = M.eligible(ing.group.items, l.supplier, E.customer_id), html = '';
-    if (!items.length) {
-      box.innerHTML = '<span class="badtext">Nothing on the Fertilizers list matches' + (l.supplier ? ' from ' + esc(l.supplier) : '') +
-        '. Give the item this recipe name, a package size' + (l.supplier ? ' and this supplier' : '') + ' in the Products tool.</span>';
-      return;
-    }
-    if (r && Y && !r.missing && num(l.amount) > 0 && r.partial) html += '';   /* said on the ingredient's line; the table below has the detail */
-    else if (r && Y && !r.missing && num(l.amount) > 0) {
-      html += '<div class="gcol"><span class="glabel">' + (r.partial ? 'Each batch uses ' + esc(qty(r.cf)) + ' cu ft. Open' : 'Each batch') + '</span><div class="packs">' + chips(r.parts, 'perBatch') +
-        (r.partial ? '' : '<span class="pkeq">' + esc(qty(r.cf)) + ' cu ft</span>') + '</div>' +
-        (batches > 1 ? '<span class="gsub">All ' + esc(whole(batches)) + ' batches: ' +
-          esc(r.parts.map(function (x) { return whole(x.total) + ' × ' + packName(x.package, x.cf, x.total, x.packed); }).join(', ')) + '</span>' : '') + '</div>';
-      if (r.exact) html += '<div class="gcol"><span class="glabel">Recipe</span><div><span class="tag ok">Whole packages</span></div></div>';
-      else if (r.partial) html += '';
-      else html += '<div class="gcol"><span class="glabel">Recipe calls for ' + esc(qty(r.targetCf)) + ' cu ft</span>' +
-        '<span class="gsub">Rounded ' + esc(r.used) + ' to whole packages' + (r.actualPct != null ? ', ' + esc(qty(r.actualPct, 2)) + '% of the mix' : '') +
-        ' · <button type="button" class="linkbtn" data-round="nearest" data-line="' + esc(id) + '">use the recipe amount</button></span></div>';
-    } else html += '<div class="gcol"><span class="gsub">Enter an amount and a mix size to see the packages in each batch.</span></div>';
-    var inUse = {}; ((r && r.parts) || []).forEach(function (x) { inUse[x.item_id] = x; });
-    /* How much of each size this mix uses. When the amount is a partial, the opened packages hold more
-       than the batch takes: the shortfall comes out of the smallest size opened, and that row says so. */
-    var showUse = !!(r && Y && !r.missing && num(l.amount) > 0), partId = null, partUsed = 0, partOf = 0;
-    if (showUse && r.partial && r.parts.length) {
+    var items = M.eligible(ing.group.items, l.supplier, E.customer_id);
+    box.innerHTML = items.length ? '' : '<span class="badtext">Nothing on the Fertilizers list matches' + (l.supplier ? ' from ' + esc(l.supplier) : '') +
+      '. Give the item this recipe name, a package size' + (l.supplier ? ' and this supplier' : '') + ' in the Products tool.</span>';
+  }
+  /* A packaged ingredient (peat, coir, perlite…) is mixed by the package, so each size it comes in is a row of
+     its own in the table's columns: how many each batch takes and how many in all, both of which can be typed.
+     Typing a number of packages works the percent of the mix back from it. */
+  function drawSizeRows(l, ing, r, Y, w, mainTr) {
+    var id = l.ingredient_id, B = w.batches, old = [].slice.call(document.querySelectorAll('tr.sizerow[data-for="' + id + '"]'));
+    var ae = document.activeElement, mine = ae && ae.closest && ae.closest('tr.sizerow[data-for="' + id + '"]');
+    var show = !!(r && Y && !r.missing && num(l.amount) > 0), cfB = show ? r.cf : null;
+    var gt = $('[data-gtot="' + id + '"]'), gp = $('[data-gper="' + id + '"]');
+    function setKeep(cell, text) { var keep = cell.querySelector('[hidden]'); cell.textContent = text; if (keep) cell.appendChild(keep); }
+    if (gt) setKeep(gt, show ? qty(cfB * B) + ' cu ft' : '—'); if (gp) setKeep(gp, show ? qty(cfB) + ' cu ft' : '—');
+    if (mine && ae.classList.contains('uc')) return;      /* a cost is being typed in one of these rows */
+    var focusKey = mine ? (ae.dataset.pkeach ? 'pkeach=' + ae.dataset.pkeach : ae.dataset.pkall ? 'pkall=' + ae.dataset.pkall : ae.dataset.uc ? 'uc=' + ae.dataset.uc : '') : '';
+    old.forEach(function (x) { x.remove(); });
+    var items = M.eligible(ing.group.items, l.supplier, E.customer_id); if (!items.length) return;
+    var inUse = {}; ((show && r.parts) || []).forEach(function (x) { inUse[x.item_id] = x; });
+    var partId = null, partUsed = 0, partOf = 0;
+    if (show && r.partial && r.parts.length) {            /* the shortfall comes out of the smallest size opened */
       var opened = r.parts.reduce(function (t, x) { return t + x.perBatch * x.cf; }, 0);
       var last = r.parts.reduce(function (m, x) { return !m || x.cf < m.cf ? x : m; }, null);
       partId = last.item_id; partOf = last.perBatch * last.cf; partUsed = Math.max(0, partOf - (opened - r.cf));
     }
-    function useCell(x, all) {
-      var u = inUse[x.id]; if (!showUse) return '<span class="muted">—</span>';
-      if (!u) return '<span class="muted">not used</span>';
-      var n = all ? u.total : u.perBatch, k = all ? batches : 1;
-      return '<b>' + esc(whole(n)) + '</b> ' + esc(plural(u.package, n)) +
-        (x.id === partId ? ' <span class="tag bad">Partial</span><span class="sub">uses ' + esc(qty(partUsed * k)) + ' of ' + esc(qty(partOf * k)) + ' cu ft' +
-          (u.perBatch > 1 ? ', the last ' + esc(u.package) + (all ? ' of each batch' : '') + ' part used' : '') + '</span>'
-          : '<span class="sub">' + esc(qty(n * u.cf)) + ' cu ft, whole</span>');
-    }
-    html += '<table class="gstock"><thead><tr><th>Size</th><th>From stock</th><th class="n">Used each batch</th>' + (batches > 1 ? '<th class="n">All ' + esc(whole(batches)) + ' batches</th>' : '') +
-      '<th class="n">On hand</th><th class="n">Cost each</th></tr></thead><tbody>' +
-      items.map(function (x) {
-        return '<tr class="' + (inUse[x.id] ? 'using' : '') + '"><td class="mono">' + esc(packName(x.package, M.packCf(x), 1, x.packedCf)) + '</td><td>' + esc(x.stockName) +
-          (x.reserved.length ? ' <span class="tag">Held for this customer</span>' : '') + '</td>' +
-          '<td class="n">' + useCell(x, false) + '</td>' + (batches > 1 ? '<td class="n">' + useCell(x, true) + '</td>' : '') +
-          '<td class="n">' + onHandText(x) + '</td><td class="n">' + costBox(l, x) + '</td></tr>';
-      }).join('') + '</tbody></table>';
-    (r && r.short || []).forEach(function (x) {
-      html += '<span class="gwarn badtext">Needs ' + esc(whole(x.need)) + ' of ' + esc(x.name) + '; ' + esc(qty(x.have)) + ' on hand at the last count.</span>';
-    });
-    box.innerHTML = html;
+    var seen = {}, rawY = Y ? Y * lineFactor(l, w.man.multiplier) : 0, short = {};
+    ((show && r.short) || []).forEach(function (x) { short[x.name] = x; });
+    var html = items.map(function (x) {
+      var cf = M.packCf(x), key = Math.round(cf * 100), first = !seen[key]; seen[key] = 1;
+      var u = inUse[x.id], each = u ? u.perBatch : 0, sh = short[x.stockName || x.name];
+      var share = u && rawY > 0 && !r.partial ? qty(each * cf * B / 27 / rawY * 100, 2) + '%' : '';
+      function box(all) {
+        if (!first && !u) return '<span class="muted">not used</span>';
+        var n = all ? each * B : each, attr = all ? 'data-pkall' : 'data-pkeach';
+        return '<span class="pkcell"><input class="numin pkin" inputmode="decimal" ' + attr + '="' + esc(x.id) + '" data-line="' + esc(id) + '" value="' + (Y ? esc(qty(n)) : '') + '"' + (Y ? '' : ' disabled placeholder="needs mix size"') +
+          ' aria-label="' + esc(packName(x.package, cf, 2, x.packedCf) + (all ? ' in all' : ' in each batch')) + '"><span class="muted pku">' + esc(plural(x.package, n === 1 ? 1 : 2)) + '</span></span>' +
+          (x.id === partId ? '<span class="sub"><span class="tag bad">Partial</span> uses ' + esc(qty(partUsed * (all ? B : 1))) + ' of ' + esc(qty(partOf * (all ? B : 1))) + ' cu ft' +
+            (all ? '' : ' · <button type="button" class="linkbtn" data-pkwhole="' + esc(x.id) + '" data-line="' + esc(id) + '" data-val="' + esc(each) + '" title="Change the percent so each batch takes exactly the whole packages shown">use it whole</button>') + '</span>' : '');
+      }
+      return '<tr class="sizerow' + (u ? ' using' : '') + (r && r.partial ? ' haspart' : '') + '" data-for="' + esc(id) + '"><td><span class="szname">&#8627; ' + esc(packName(x.package, cf, 1, x.packedCf)) + '</span>' +
+        '<span class="sub">' + esc(x.stockName) + (x.reserved.length ? ' <span class="tag">Held for this customer</span>' : '') + '</span></td>' +
+        '<td class="n mono muted">' + esc(share) + '</td><td></td>' +
+        '<td class="n">' + box(true) + '</td><td class="n">' + box(false) + '</td>' +
+        '<td class="n">' + onHandText(x) + (sh ? '<span class="sub badtext">needs ' + esc(whole(sh.need)) + '</span>' : '') + '</td><td class="n">' + costBox(l, x) + '</td><td></td><td></td></tr>';
+    }).join('');
+    mainTr.insertAdjacentHTML('afterend', html);
+    if (focusKey) { var k = focusKey.split('='), el = document.querySelector('tr.sizerow[data-for="' + id + '"] [data-' + k[0] + '="' + k[1] + '"]'); if (el) { el.focus(); if (el.select) el.select(); } }
+  }
+  /* A number of packages typed for one size: the percent of the mix that makes exactly that. */
+  function setPacks(lineId, itemId, raw, all) {
+    var l = E.lines.find(function (x) { return x.ingredient_id === lineId; }), ing = l && ingOf(l, ingMap()), Y = curYards();
+    if (!l || !ing || !ing.group || !Y) return false;
+    var n = String(raw).trim() === '' ? 0 : num(raw); if (!(n >= 0)) return false;
+    var w = work(editorRecipe(), Y), r = w.man.rows.find(function (x) { return x.ingredient_id === lineId; }), B = w.batches;
+    var items = M.eligible(ing.group.items, l.supplier, E.customer_id), counts = {};
+    ((r && !r.missing && r.parts) || []).forEach(function (x) { counts[x.item_id] = x.perBatch; });
+    counts[itemId] = all ? n / B : n;
+    var cf = items.reduce(function (t, x) { return t + (counts[x.id] || 0) * M.packCf(x); }, 0), rawY = Y * lineFactor(l, w.man.multiplier);
+    if (!(cf > 0) || !(rawY > 0)) return false;
+    l.amount = String(M.round(cf * B / 27 / rawY * 100, 4));
+    var pin = $('[data-amt="' + lineId + '"]'); if (pin) { pin.value = l.amount; pin.classList.remove('err'); }
+    return true;
   }
   /* By the yard, the bag and the tote: suggested, what will be charged, the margin that leaves, and the weight. */
   function drawVessels(w, Y) {
