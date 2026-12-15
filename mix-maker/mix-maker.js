@@ -341,6 +341,7 @@
     return '<span class="tag bad">Partial package</span> <span class="muted">Each batch uses <b>' + esc(fitQty(r.fit, r.fit.per)) + '</b>' + esc(from) +
       ' · needs ' + esc(STEP.second) + '\'s approval</span>';
   }
+  function detailOpen(id) { return E.fix[id] != null ? !!E.fix[id] : !!E.fixAll; }
   function when(ts) { return ts ? fmtDate(String(ts).slice(0, 10)) : ''; }
 
   /* ================= load ================= */
@@ -546,7 +547,7 @@
       priceTote: mix && mix.price_per_tote != null ? String(mix.price_per_tote) : '',
       organic: mix && mix.organic_status ? mix.organic_status : '',
       uses: mix && Array.isArray(mix.uses) ? mix.uses.slice() : [],
-      purpose: mix && mix.purpose ? mix.purpose : '', open: {}, act: {}, seen: null,
+      purpose: mix && mix.purpose ? mix.purpose : '', open: {}, fix: {}, fixAll: false, act: {}, seen: null,
       bagSize: mix && Number(mix.bag_size_cf) ? Number(mix.bag_size_cf) : 1.5,
       toteSize: mix && Number(mix.tote_size_yd) ? Number(mix.tote_size_yd) : 2,
       notes: mix ? mix.notes : '',
@@ -714,7 +715,7 @@
       /* Bulk materials and additives: two parts of one recipe, in one frame. */
       '<div class="panel recipe"><div class="batchbar" id="batchBar" aria-live="polite"></div><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
       '<span class="muted">Type each material\'s percent. Typing its total or per-batch yards instead changes that line\'s loss factor to match. Bags, bales and totes are worked out in whole packages per batch. Cost each starts at the on-hand cost; type over it to price this mix differently.</span>' +
-      '<span class="sp"></span><span class="mono" id="pctTotal"></span></div>' +
+      '<span class="sp"></span><button type="button" class="linkbtn" id="fixAll"></button><span class="mono" id="pctTotal"></span></div>' +
       '<div class="lfbar"><label class="lfbox">Volume Loss Factor, applied <input class="numin" id="mult" inputmode="decimal" autocomplete="off">' +
       '<small>Fills in the Loss factor box on every bulk material. Change a line\'s own box to set it apart. 1.3 means 40 finished yards takes 52 yards of that material.</small></label>' +
       '<div class="lfbox">Volume Loss Factor, actual for this mix <span class="readout mono" id="multActual">—</span>' +
@@ -785,6 +786,9 @@
     recipeEl.addEventListener('click', function (e) {
       var tg = e.target.closest('[data-ntoggle]'), hs = e.target.closest('[data-nhist]');
       if (hs) { notesHistory(hs.dataset.nhist); return; }
+      var dt = e.target.closest('[data-dtoggle]');
+      if (dt) { E.fix[dt.dataset.dtoggle] = !detailOpen(dt.dataset.dtoggle); drawCalc(); return; }
+      if (e.target.closest('#fixAll')) { E.fixAll = !E.fixAll; E.fix = {}; drawCalc(); return; }
       if (!tg) return;
       var id = tg.dataset.ntoggle; E.open[id] = !E.open[id];
       var nr = document.querySelector('tr.notesrow[data-notes="' + id + '"]'); if (nr) { nr.hidden = !E.open[id]; if (E.open[id]) { var f = nr.querySelector('[data-ndecin]:placeholder-shown') || nr.querySelector('[data-nwhy]'); if (f) f.focus(); } }
@@ -1134,7 +1138,7 @@
       act.forEach(function (d) { E.seen[id + '|' + d.k] = true; });
       var nr = document.querySelector('tr.notesrow[data-notes="' + id + '"]'), box = document.querySelector('[data-ndec="' + id + '"]');
       /* a decision just made, with no reason yet: open the notes on that line and ask */
-      if (!first && nr && fresh.some(function (d) { return !String(l.dec[d.k] || '').trim(); })) { E.open[id] = true; nr.hidden = false; }
+      if (!first && nr && fresh.some(function (d) { return !String(l.dec[d.k] || '').trim(); })) { /* the Notes button shows WHY? instead of the notes opening by themselves */ }
       if (box && !box.contains(document.activeElement)) box.innerHTML = act.map(function (d) {
         return '<label class="field whyfield">' + esc(d.text) + '<input data-ndecin="' + esc(id) + '" data-k="' + d.k + '" maxlength="500" placeholder="Why?" value="' + esc(l.dec[d.k] || '') + '"></label>'; }).join('');
       var us = document.querySelector('[data-nusual="' + id + '"]');
@@ -1241,7 +1245,7 @@
        under it the line of stock this mix draws on (filled in by drawCalc). */
     function pickRow(l, i) {
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
-      return '<tr><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-using="' + id + '"></span><span class="sub" data-fitnote="' + id + '"></span></td>' +
+      return '<tr class="ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-using="' + id + '"></span><span class="sub" data-fitnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) + '" aria-label="' + esc('Pounds per yard of ' + i.name) + '"></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span class="sub mono" data-tot="' + id + '"></span></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="sub mono" data-pb="' + id + '"></span></td>' +
@@ -1250,7 +1254,7 @@
     }
     function groupRow(l, i) {
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
-      return '<tr class="grow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-fitnote="' + id + '"></span></td>' +
+      return '<tr class="grow ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-fitnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) +
         '" aria-label="' + esc('Percent of ' + i.name) + '"></td>' +
         '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + id + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="sub badtext" data-lfnote="' + id + '"></span></td>' +
@@ -1266,7 +1270,7 @@
       if (i.source === 'group') return groupRow(l, i);
       if (i.source === 'pick') return pickRow(l, i);
       var f = fam[i.id], bad = !(num(l.amount) > 0), flagged = f ? f.large.needs_cost_check || f.small.needs_cost_check : i.needs_cost_check;
-      return '<tr><td><b>' + esc(i.name) + '</b>' +
+      return '<tr class="ingrow"><td><b>' + esc(i.name) + '</b>' +
         (f ? '<label class="chk sub"><input type="checkbox" data-large="' + esc(i.id) + '"' + (l.use_large !== false ? ' checked' : '') + '> Use ' + esc(f.large.package) + 's, then ' + esc(f.small.package) + 's</label>'
            : i.basis === 'volume' && i.package !== 'yard' ? '<span class="sub">By the ' + esc(i.package) + '</span>' : '') +
         (flagged ? ' <span class="tag warn">Check cost</span>' : '') + (i.active ? '' : ' <span class="tag">Inactive</span>') +
@@ -1382,10 +1386,16 @@
       }
       [].slice.call(document.querySelectorAll('tr.fixrow[data-for="' + l.ingredient_id + '"]')).forEach(function (x) { x.remove(); });
       var mainTr = pb.closest('tr'), isPart = !!(r && Y && r.partial && r.fit);
-      if (mainTr && isPart) mainTr.insertAdjacentHTML('afterend', fixRows(l, r, w, Y));
-      if (mainTr) mainTr.classList.toggle('haspart', isPart);
-      var fnote = $('[data-fitnote="' + l.ingredient_id + '"]'); if (fnote) fnote.innerHTML = isPart ? partialTag(r) : '';
-      var bandEl = $('[data-fit="' + l.ingredient_id + '"]'); if (bandEl) bandEl.closest('tr').classList.toggle('partband', isPart);
+      /* The whole-package options and the sizes in stock stay folded away until asked for, so the table reads one ingredient a line. */
+      var bandEl = $('[data-fit="' + l.ingredient_id + '"]'), dOpen = detailOpen(l.ingredient_id), hasDetail = isPart || !!bandEl;
+      var nOpt = isPart ? [r.fit.down, r.fit.up, r.fit.few].filter(Boolean).length : 0;
+      if (mainTr && isPart && dOpen) mainTr.insertAdjacentHTML('afterend', fixRows(l, r, w, Y));
+      if (mainTr) { mainTr.classList.toggle('haspart', isPart); mainTr.classList.toggle('dopen', hasDetail && dOpen); }
+      var what = [nOpt ? whole(nOpt) + ' whole-package ' + plural('option', nOpt) : '', bandEl ? 'sizes in stock' : ''].filter(Boolean).join(' and ');
+      var eachB = !isPart && bandEl && r && Y && r.parts && r.parts.length && !r.missing ? '<span class="muted">Each batch: ' + esc(r.parts.map(function (x) { return whole(x.perBatch) + ' × ' + packName(x.package, x.cf, x.perBatch, x.packed); }).join(' + ')) + '</span> ' : '';
+      var fnote = $('[data-fitnote="' + l.ingredient_id + '"]'); if (fnote) fnote.innerHTML = (isPart ? partialTag(r) + ' ' : eachB) +
+        (hasDetail && what ? '<button type="button" class="linkbtn dtog" data-dtoggle="' + esc(l.ingredient_id) + '" aria-expanded="' + (dOpen ? 'true' : 'false') + '">' + (dOpen ? '&#9652; Hide ' : '&#9662; Show ') + esc(what) + '</button>' : '');
+      if (bandEl) { var bandTr = bandEl.closest('tr'); bandTr.classList.toggle('partband', isPart); bandTr.hidden = !dOpen; }
       if (ing.source === 'group') drawFit(l, ing, r, Y, w.batches);
       var stock = ing;                                   /* the line of stock a by-name additive draws on */
       if (ing.source === 'pick') {
@@ -1452,6 +1462,7 @@
         : (w.over ? '<span class="badtext">' + esc(w.over) + '.</span> ' : '') + (w.batches === w.suggested ? 'Recommended for this size: ' + w.suggested + '. Held at ' + w.batches + ' until you change it.'
           : 'Recommended: ' + w.suggested + '.' + useBtn('Use ' + w.suggested));
     }
+    var fa = $('#fixAll'); if (fa) { fa.hidden = !document.querySelector('[data-dtoggle]'); fa.textContent = E.fixAll ? 'Hide all package details' : 'Show all package details'; }
     drawNotes(w);
     drawAppr(w, Y);
     drawSizes(Y);
