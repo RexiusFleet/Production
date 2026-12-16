@@ -114,7 +114,16 @@ a.btn{text-decoration:none;color:inherit}
 .field input[type=checkbox]{width:17px;height:17px;flex:none}
 .checks .chk{color:var(--ink);font-size:.9rem}
 select.cell{padding:5px 7px;background:var(--bg);border:1px solid var(--line);border-radius:4px;max-width:150px}
-#fert,#bulk,#cost,#ferthist,#suppliers{padding-block:20px 56px}
+#fert,#bulk,#cost,#ferthist,#suppliers,#mixing{padding-block:20px 56px}
+/* Mix Maker Ingredients: two sections, each with its own colored heading */
+.mixsec{margin-top:22px;scroll-margin-top:10px}
+.mixhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:8px;padding:8px 12px;border-left:5px solid var(--accent);background:var(--sunken);border-radius:var(--r)}
+.mixhead h2{font-size:1.35rem}
+.mixhead .count{font-family:var(--f-mono);font-size:.78rem;color:var(--muted)}
+.mixhead .muted{font-size:.84rem;flex:1 1 320px}
+#x-adds .mixhead{border-left-color:var(--warn)}
+#mixing .btn.sm b{font-family:var(--f-mono);font-weight:500}
+#mixing td.how>span:first-child{white-space:nowrap}#mixing td.name{min-width:190px}#mixing td.go{width:1%;white-space:nowrap}#mixing td.notes{min-width:140px}#mixing td.n .muted{white-space:nowrap}
 /* supplier tags: one steady hue per supplier (--h set inline), Rexius in brand green */
 .stag{display:inline-block;font-family:var(--f-mono);font-size:.66rem;letter-spacing:.06em;text-transform:uppercase;border-radius:3px;padding:2px 6px;white-space:nowrap;text-decoration:none;
   color:hsl(var(--h) 45% 26%);background:hsl(var(--h) 55% 91%);border:1px solid hsl(var(--h) 40% 72%);margin:1px 4px 1px 0}
@@ -141,7 +150,7 @@ tr.subrow + tr:not(.subrow) td{border-top:1px solid var(--line)}
 .dsec>.form,.dsec>.scroll,.dsec>p{margin-top:8px}
 .field .checks{max-height:160px}
 .field .scroll table.setup td{padding:3px}
-/* tabs: Available Products | Bulk Inventory | Fertilizers */
+/* tabs: All products | Available Products | Mix Maker Ingredients | Bulk Inventory | Cost & Pricing | Fertilizers | Suppliers */
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding-top:10px;overflow-x:auto}
 .tabs a{white-space:nowrap;padding:8px 14px;font-family:var(--f-display);font-weight:700;font-size:1.05rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px}
 .tabs a:hover{color:var(--ink)}
@@ -211,7 +220,7 @@ table.sheet8 td{vertical-align:top}
   .head{margin-bottom:4px}
   [data-rexius-bar],.tabs,.tools,.noprint,.toast,#modalRoot{display:none!important}
   #suppliers{display:none}
-  #fert,#ferthist{padding:0;max-width:none}
+  #fert,#ferthist,#mixing{padding:0;max-width:none}
   .hist td.name,.hist thead th:first-child{position:static}
   .head h1{font-size:1.5rem}
   .scroll{overflow:visible;border:0}
@@ -229,6 +238,7 @@ table.sheet8 td{vertical-align:top}
 <nav class="wrap tabs" id="tabs" aria-label="Sections" hidden>
   <a href="#all" data-team hidden>All products</a>
   <a href="#products">Available Products</a>
+  <a href="#mix" data-team hidden>Mix Maker Ingredients</a>
   <a href="#bulk" data-team hidden>Bulk Inventory</a>
   <a href="#cost" data-admin hidden>Cost &amp; Pricing</a>
   <a href="#fertilizer" data-team hidden>Fertilizers</a>
@@ -241,15 +251,17 @@ table.sheet8 td{vertical-align:top}
 <div class="wrap" id="ferthist" role="region" aria-label="Fertilizer history" hidden></div>
 <div class="wrap" id="suppliers" role="region" aria-label="Suppliers" hidden></div>
 <div class="wrap" id="map" role="region" aria-label="All products" hidden></div>
+<div class="wrap" id="mixing" role="region" aria-label="Mix Maker ingredients" hidden></div>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="suptag.js?v=1"></script>
 <script src="products.js?v=9"></script>
 <script src="bulk.js?v=6"></script>
 <script src="cost.js?v=1"></script>
-<script src="fertilizer.js?v=16"></script>
+<script src="fertilizer.js?v=17"></script>
 <script src="suppliers.js?v=2"></script>
 <script src="overview.js?v=1"></script>
+<script src="mixing.js?v=1"></script>
 <script src="listupload.js?v=5"></script>
 </body>
 </html>

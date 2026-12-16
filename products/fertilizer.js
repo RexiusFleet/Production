@@ -8,7 +8,7 @@
   if (!R || R.problem) return;                      /* products.js already shows the problem */
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core');
-  var view = $('#fert'), histView = $('#ferthist'), bulkView = $('#bulk'), supView = $('#suppliers'), mapView = $('#map'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
+  var view = $('#fert'), histView = $('#ferthist'), bulkView = $('#bulk'), supView = $('#suppliers'), mapView = $('#map'), mixView = $('#mixing'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
   var costView = $('#cost'), admin = false;   /* Cost & Pricing is for hub admins only */
   var team = null;   /* the inventory team (admins + picked people) sees Bulk Inventory and Fertilizers */
   var H = { counts: [], cells: {}, items: [], q: '', grp: '', showOff: false, seq: 0 };
@@ -66,10 +66,10 @@
   /* ================= tabs ================= */
   function showTab() {
     var h = location.hash;
-    var which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : h === '#bulk' ? 'bulk' : h === '#cost' ? 'cost' : h === '#suppliers' ? 'sup' : h === '#all' ? 'map' : 'cat';
+    var which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : h === '#bulk' ? 'bulk' : h === '#cost' ? 'cost' : h === '#suppliers' ? 'sup' : h === '#all' ? 'map' : h === '#mix' ? 'mix' : 'cat';
     if (which === 'cost' ? !admin : (which !== 'cat' && which !== 'sup' && !team)) { which = 'cat'; if (h) history.replaceState(null, '', '#products'); }
     var cur = which === 'cat' ? '#products' : which === 'hist' ? '#fertilizer' : h;
-    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist'; bulkView.hidden = which !== 'bulk'; supView.hidden = which !== 'sup'; if (mapView) mapView.hidden = which !== 'map'; if (costView) costView.hidden = which !== 'cost';
+    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist'; bulkView.hidden = which !== 'bulk'; supView.hidden = which !== 'sup'; if (mapView) mapView.hidden = which !== 'map'; if (mixView) mixView.hidden = which !== 'mix'; if (costView) costView.hidden = which !== 'cost';
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
       if (a.hasAttribute('data-team')) a.hidden = !team;
       if (a.hasAttribute('data-admin')) a.hidden = !admin;
@@ -82,6 +82,7 @@
     if (which === 'cost' && window.RexiusCost) window.RexiusCost.show();
     if (which === 'sup' && window.RexiusSuppliers) window.RexiusSuppliers.show();
     if (which === 'map' && window.RexiusOverview) window.RexiusOverview.show();
+    if (which === 'mix' && window.RexiusMixing) window.RexiusMixing.show();
   }
   R.session().then(async function (s) {
     if (!s) return;                                  /* products.js sends them to the hub to sign in */
