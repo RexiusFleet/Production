@@ -50,8 +50,7 @@
       core.from('fert_costs').select('item_id,cost,needs_cost_check'),
       core.from('fert_reserved').select('item_id,customer_id'),
       R.client.schema('mixmaker').from('customers').select('id,name'),
-      core.from('ingredient_production').select('ref,received_name,received_inventory_id'),
-      core.from('ingredient_production_steps').select('ref,kind,name,sort').order('sort')
+      core.from('ingredient_production_inputs').select('ref,name,inventory_id,sort').order('sort')
     ]);
     var products = must(res[0]), inv = {}, supName = {}, sups = {}, appName = {}, apps = {}, more = {}, cost = {}, held = {}, cust = {};
     must(res[1]).forEach(function (b) { inv[b.product_id] = b; });
@@ -65,10 +64,9 @@
     soft(res[10]).forEach(function (c) { cust[c.id] = c.name; });
     soft(res[9]).forEach(function (r) { (held[r.item_id] = held[r.item_id] || []).push(cust[r.customer_id] || 'a customer'); });
 
-    /* processed before use: received as one item, turned into this one (sql/core_020) */
+    /* made from other products we receive (sql/core_022): ref -> ["name (id)"] */
     var made = {};
-    soft(res[11]).forEach(function (x) { made[x.ref] = { name: x.received_name || '', id: x.received_inventory_id || '', steps: [] }; });
-    soft(res[12]).forEach(function (x) { if (made[x.ref]) made[x.ref].steps.push(x.name); });
+    soft(res[11]).forEach(function (x) { (made[x.ref] = made[x.ref] || []).push((x.name || 'not named') + (x.inventory_id ? ' (' + x.inventory_id + ')' : '')); });
     var bulk = [], adds = [];
     /* loose bulk materials: the same test Mix Maker applies */
     products.forEach(function (p) {
@@ -125,7 +123,7 @@
       'An ingredient stocked in more than one package or from more than one supplier is listed once, with a line for each.</p>' +
       '<div class="tools"><input type="search" id="x-q" placeholder="Search ingredient, supplier or ID" aria-label="Search Mix Maker ingredients">' +
       '<select id="x-f" aria-label="Filter"><option value="">Everything</option><option value="nocost">No cost yet</option><option value="check">Cost to check</option>' +
-      '<option value="nosup">No supplier yet</option><option value="noid">No inventory ID yet</option><option value="made">Processed before use</option><option value="held">Reserved or customer-supplied</option><option value="std">Standard products (also sold)</option>' +
+      '<option value="nosup">No supplier yet</option><option value="noid">No inventory ID yet</option><option value="made">Made from other products</option><option value="held">Reserved or customer-supplied</option><option value="std">Standard products (also sold)</option>' +
       '<option value="certified">Certified organic</option><option value="organic">Organic input</option><option value="non_organic">Non-organic / synthetic</option><option value="noorg">Not classified</option></select>' +
       '<span class="sp"></span><a class="btn sm" href="#x-bulk">Bulk Materials <b id="x-nb"></b></a><a class="btn sm" href="#x-adds" id="x-jump">Additives <b id="x-na"></b></a></div>' +
       sect('bulk', 'Bulk Materials', 'A share of the mix by volume. Loose materials come from Bulk Inventory; packaged ones (peat, perlite, coir) from Fertilizers.') +
@@ -181,8 +179,7 @@
   function noteCell(r) {
     var bits = r.flags.map(function (f) { return '<span class="tag">' + esc(f) + '</span>'; });
     if (r.apps.length) bits.push('<span class="tag ok" title="A standard product: also sold through these apps">Standard</span> <span class="muted">' + esc(r.apps.join(', ')) + '</span>');
-    if (r.made) bits.push('<span class="tag" title="Received as one item, then processed into this one">Processed</span> <span class="muted">from ' + esc(r.made.name || 'an item not named yet') +
-      (r.made.id ? ' (' + esc(r.made.id) + ')' : '') + (r.made.steps.length ? ' · ' + esc(r.made.steps.join(', ')) : '') + '</span>');
+    if (r.made) bits.push('<span class="tag" title="Made from other products we receive">Processed</span> <span class="muted">from ' + esc(r.made.join(' + ')) + '</span>');
     if (r.notes) bits.push('<span>' + esc(r.notes) + '</span>');
     return bits.join('<br>') || '<span class="muted">—</span>';
   }

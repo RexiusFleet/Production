@@ -2,9 +2,9 @@
    One job: type the inventory ID for each ingredient Mix Maker can use. The list is the
    Products tool's Mix Maker Ingredients tab, cut down to ingredient, supplier and inventory ID,
    in the same two sections (Bulk Materials, Additives). A box saves itself when you leave it.
-   An ingredient that is processed before it can go in a mix also gets its production: what it
-   is received as (and that item's inventory ID), then the labor and equipment lines that turn
-   it into this ingredient. A line with no production is used as received.
+   A product that is made from other products we receive also gets its production: one line for
+   each product that goes into it (name and inventory ID). A line with no production is used as
+   received.
    Who gets this page is ticked on the hub ("Inventory IDs"). The page reads
    core.mix_ingredient_ids() and writes through core.set_inventory_id() and
    core.save_ingredient_production(); it cannot see costs or change anything else.
@@ -12,7 +12,7 @@
    the boxes: typing offers its IDs and names, an ID on the list shows its name underneath, a line
    with no ID shows the closest items to pick from, and "Auto-match" fills the lines whose name
    says the same thing as exactly one item (match.js).
-   See sql/core_019_inventory_ids.sql and sql/core_020_ingredient_production.sql. */
+   See sql/core_019_inventory_ids.sql and sql/core_020_ingredient_production.sql, sql/core_022_production_inputs.sql. */
 (function () {
   'use strict';
   var R = window.RexiusCore, app = document.getElementById('app');
@@ -21,7 +21,6 @@
   var esc = R.esc, core = R.client.schema('core');
   var S = { rows: [], q: '', missing: false, made: false, items: [], byId: {} };
   var M = window.RexiusInvMatch;
-  var EQUIP = ['Loader', 'Screen', 'Grinder', 'Excavator', 'Blender', 'Conveyor', 'Trommel', 'Truck'];   /* suggestions; anything can be typed */
   var modalRoot = document.getElementById('modalRoot');
   var SECT = [['bulk', 'Bulk Materials'], ['adds', 'Additives']];
 
@@ -40,7 +39,7 @@
   }
   function escClose(e) { if (e.key === 'Escape') closeModal(); }
   function closeModal() { modalRoot.innerHTML = ''; document.removeEventListener('keydown', escClose); }
-  function hasProd(r) { var p = r.production; return !!(p && (p.received_name || p.received_inventory_id || (p.steps || []).length)); }
+  function hasProd(r) { return !!(r.production && (r.production.inputs || []).length); }
 
   async function boot() {
     var s = await R.session();
@@ -71,15 +70,15 @@
     app.innerHTML =
       '<div class="head"><h1>Inventory IDs</h1><span class="count" id="count"></span></div>' +
       '<p class="muted" style="margin:0 0 10px">Type the inventory ID for each Mix Maker ingredient. A box saves by itself when you move to the next one. Tab or Enter moves down the list. ' +
-      'If an ingredient is received as one item and processed into this one, add its production.</p>' +
+      'If a product is made from other products we receive, add its production.</p>' +
       '<div class="tools"><input type="search" id="q" placeholder="Search ingredient, supplier or ID" aria-label="Search">' +
-      '<label class="chk"><input type="checkbox" id="missing"> Only the ones with no ID yet</label><label class="chk"><input type="checkbox" id="made"> Only processed items</label><span class="sp"></span>' +
+      '<label class="chk"><input type="checkbox" id="missing"> Only the ones with no ID yet</label><label class="chk"><input type="checkbox" id="made"> Only the ones with production</label><span class="sp"></span>' +
       (S.items.length ? '<button type="button" class="btn" id="auto" title="Fill in the lines whose name matches exactly one item on the inventory list">Auto-match</button>' : '') +
       '<span class="bar" aria-hidden="true"><i id="prog"></i></span></div>' +
       '<datalist id="invList">' + S.items.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.descr) + '</option>'; }).join('') + '</datalist>' +
       SECT.map(function (s) {
         return '<section class="sec" id="s-' + s[0] + '"><div class="sechead"><h2>' + s[1] + '</h2><span class="count" id="c-' + s[0] + '"></span></div>' +
-          '<div class="scroll"><table><thead><tr><th>Ingredient</th><th>Supplier</th><th>Inventory ID</th><th title="Only for an ingredient that is processed before it goes in a mix">Production</th></tr></thead><tbody id="r-' + s[0] + '"></tbody></table></div></section>';
+          '<div class="scroll"><table><thead><tr><th>Ingredient</th><th>Supplier</th><th>Inventory ID</th><th title="Only for a product that is made from other products">Production</th></tr></thead><tbody id="r-' + s[0] + '"></tbody></table></div></section>';
       }).join('');
     $('#q').addEventListener('input', function (e) { S.q = e.target.value; draw(); });
     $('#missing').addEventListener('change', function (e) { S.missing = e.target.checked; draw(); });
@@ -167,73 +166,63 @@
     $('#prog').style.width = (S.rows.length ? Math.round(done / S.rows.length * 100) : 0) + '%';
   }
 
-  /* ---------- production: received as -> labor and equipment -> this ingredient ---------- */
-  function prodText(r) {
-    if (!hasProd(r)) return '';
-    var p = r.production;
-    return [p.received_name, p.received_inventory_id].concat((p.steps || []).map(function (s) { return s.name; })).join(' ');
-  }
+  /* ---------- production: one or more products -> this finished product ---------- */
+  function inputsOf(r) { return (r.production && r.production.inputs) || []; }
+  function prodText(r) { return inputsOf(r).map(function (i) { return i.name + ' ' + i.inventory_id; }).join(' '); }
   function prodCell(r) {
-    var label = esc('production for ' + r.line);
-    if (!hasProd(r)) return '<button type="button" class="btn sm ghost" data-prod="' + esc(r.ref) + '" aria-label="Add ' + label + '">+ Add production</button>';
-    var p = r.production, steps = p.steps || [];
-    return '<div class="flow"><span class="from">' + (p.received_name ? esc(p.received_name) : '<span class="muted">Received item not named</span>') +
-      (p.received_inventory_id ? ' <span class="mono">' + esc(p.received_inventory_id) + '</span>' : ' <span class="tag bad">No ID</span>') + '</span>' +
-      '<span class="steps">' + (steps.length ? steps.map(function (s) { return '<span class="tag ' + (s.kind === 'labor' ? 'lab' : 'eq') + '">' + esc(s.name) + '</span>'; }).join('') : '<span class="muted">No labor or equipment yet</span>') + '</span></div>' +
-      '<button type="button" class="btn sm" data-prod="' + esc(r.ref) + '" aria-label="Edit ' + label + '">Edit</button>';
+    var label = esc('production for ' + r.line), ins = inputsOf(r);
+    if (!ins.length) return '<button type="button" class="btn sm ghost" data-prod="' + esc(r.ref) + '" aria-label="Add ' + label + '">+ Add production</button>';
+    return '<div class="flow"><span class="muted from">Made from</span>' + ins.map(function (i) {
+      var hit = i.inventory_id && S.byId[i.inventory_id.toLowerCase()];
+      return '<span class="from">' + (i.inventory_id ? '<span class="mono">' + esc(i.inventory_id) + '</span> ' : '') + esc(i.name || (hit ? hit.descr : '')) +
+        (i.inventory_id ? '' : ' <span class="tag bad">No ID</span>') + '</span>';
+    }).join('') + '</div><button type="button" class="btn sm" data-prod="' + esc(r.ref) + '" aria-label="Edit ' + label + '">Edit</button>';
   }
-  function stepRow(s) {
-    return '<div class="steprow"><select class="k" aria-label="Kind of line"><option value="equipment"' + (s.kind !== 'labor' ? ' selected' : '') + '>Equipment</option><option value="labor"' + (s.kind === 'labor' ? ' selected' : '') + '>Labor</option></select>' +
-      '<input class="nm" maxlength="80" list="equipList" placeholder="Loader, screen, grinder…" value="' + esc(s.name || '') + '" aria-label="Name of this line">' +
-      '<button type="button" class="btn sm" data-rm aria-label="Remove this line">Remove</button></div>';
+  function inputRow(i) {
+    return '<div class="steprow"><input class="iid mono" maxlength="40" list="invList" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Inventory ID" value="' + esc(i.inventory_id || '') + '" aria-label="Inventory ID of this product">' +
+      '<input class="nm" maxlength="160" placeholder="Product name" value="' + esc(i.name || '') + '" aria-label="Name of this product">' +
+      '<button type="button" class="btn sm" data-rm aria-label="Remove this product">Remove</button></div>';
   }
   function prodDialog(row) {
     if (!row) return;
-    var p = row.production || {}, had = hasProd(row), known = {};
-    EQUIP.forEach(function (n) { known[n.toLowerCase()] = n; });
-    S.rows.forEach(function (r) { ((r.production || {}).steps || []).forEach(function (s) { if (s.kind !== 'labor' && !known[s.name.toLowerCase()]) known[s.name.toLowerCase()] = s.name; }); });
-    var steps = (p.steps || []).length ? p.steps : [{ kind: 'labor', name: 'Labor' }, { kind: 'equipment', name: '' }];
+    var ins = inputsOf(row), had = ins.length > 0;
     var m = openModal('<h2>Production</h2>' +
-      '<p class="muted" style="margin:0">Only for an ingredient that is received as one item, processed, and becomes this one. Leave it empty if it is used as received.</p>' +
-      '<div class="stage"><span class="num">1</span><b>Received as</b><div class="form">' +
-      '<label class="field">What we buy<input id="p-name" maxlength="160" value="' + esc(p.received_name || '') + '" placeholder="Name of the item as it is received"></label>' +
-      '<label class="field">Its inventory ID<input id="p-id" class="mono" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" list="invList" value="' + esc(p.received_inventory_id || '') + '"></label></div></div>' +
-      '<div class="stage"><span class="num">2</span><b>Processed with</b><small class="muted"> one line for each: labor, and every piece of equipment</small>' +
-      '<div id="p-steps">' + steps.map(stepRow).join('') + '</div>' +
-      '<div class="actions"><button type="button" class="btn sm" id="p-eq">+ Equipment</button><button type="button" class="btn sm" id="p-lab">+ Labor</button></div>' +
-      '<datalist id="equipList">' + Object.keys(known).sort().map(function (k) { return '<option value="' + esc(known[k]) + '">'; }).join('') + '</datalist></div>' +
-      '<div class="stage"><span class="num">3</span><b>Becomes</b><div class="becomes"><b>' + esc(row.line) + '</b>' +
+      '<p class="muted" style="margin:0">Only for a product that is made from other products we receive. Leave it empty if it is used as received.</p>' +
+      '<div class="stage"><span class="num">1</span><b>Made from</b><small class="muted"> one line for each product that goes into it</small>' +
+      '<div id="p-ins">' + (had ? ins : [{}]).map(inputRow).join('') + '</div>' +
+      '<div class="actions"><button type="button" class="btn sm" id="p-add">+ Add product</button></div></div>' +
+      '<div class="stage"><span class="num">2</span><b>Becomes</b><div class="becomes"><b>' + esc(row.line) + '</b>' +
       (row.inventory_id ? '<span class="mono">' + esc(row.inventory_id) + '</span>' : '<span class="tag bad">No inventory ID yet</span>') + '</div></div>' +
       '<p class="hint" id="p-hint"></p>' +
       '<div class="actions">' + (had ? '<button type="button" class="btn danger" id="p-clear">Remove production</button>' : '') + '<span class="sp"></span>' +
       '<button type="button" class="btn" id="p-cancel">Cancel</button><button type="button" class="btn primary" id="p-save">Save</button></div>');
-    function add(kind) { $('#p-steps', m).insertAdjacentHTML('beforeend', stepRow({ kind: kind, name: kind === 'labor' ? 'Labor' : '' })); var n = m.querySelectorAll('.steprow .nm'); n[n.length - 1].focus(); }
-    $('#p-eq', m).addEventListener('click', function () { add('equipment'); });
-    $('#p-lab', m).addEventListener('click', function () { add('labor'); });
-    $('#p-steps', m).addEventListener('click', function (e) { if (e.target.closest('[data-rm]')) e.target.closest('.steprow').remove(); });
-    $('#p-cancel', m).addEventListener('click', closeModal);
-    $('#p-id', m).addEventListener('change', function (e) {   /* an ID from the list names the item */
-      var hit = S.byId[e.target.value.trim().toLowerCase()]; if (hit && !$('#p-name', m).value.trim()) $('#p-name', m).value = hit.descr;
+    $('#p-add', m).addEventListener('click', function () { $('#p-ins', m).insertAdjacentHTML('beforeend', inputRow({})); var n = m.querySelectorAll('.steprow .iid'); n[n.length - 1].focus(); });
+    $('#p-ins', m).addEventListener('click', function (e) { if (e.target.closest('[data-rm]')) e.target.closest('.steprow').remove(); });
+    $('#p-ins', m).addEventListener('change', function (e) {   /* an ID from the inventory list names the product */
+      if (!e.target.matches('.iid')) return;
+      var hit = S.byId[e.target.value.trim().toLowerCase()], nm = $('.nm', e.target.closest('.steprow'));
+      if (hit && !nm.value.trim()) nm.value = hit.descr;
     });
-    async function send(name, id, list) {
+    $('#p-cancel', m).addEventListener('click', closeModal);
+    async function send(list) {
       var hint = $('#p-hint', m); hint.textContent = '';
-      var r = await core.rpc('save_ingredient_production', { p_ref: row.ref, p_received_name: name, p_received_id: id, p_steps: list });
+      var r = await core.rpc('save_ingredient_production', { p_ref: row.ref, p_inputs: list });
       if (r.error) { hint.textContent = 'Not saved: ' + R.friendly(r.error); return; }
-      row.production = name || id || list.length ? { received_name: name, received_inventory_id: id, steps: list } : null;
-      closeModal(); draw(); toast(row.production ? 'Production saved.' : 'Production removed.');
+      row.production = list.length ? { inputs: list } : null;
+      closeModal(); draw(); toast(list.length ? 'Production saved.' : 'Production removed.');
     }
     $('#p-save', m).addEventListener('click', function () {
-      var list = Array.prototype.map.call(m.querySelectorAll('.steprow'), function (el) { return { kind: $('.k', el).value, name: $('.nm', el).value.trim() }; })
-        .filter(function (s) { return s.name; });
-      var name = $('#p-name', m).value.trim(), id = $('#p-id', m).value.trim();
-      /* the starter lines alone, with nothing received, mean nothing was entered */
-      if (!name && !id && !had && list.every(function (s) { return s.kind === 'labor' && s.name === 'Labor'; })) { closeModal(); return; }
-      if (!name && !id) { $('#p-hint', m).textContent = 'Say what it is received as, or its inventory ID.'; return; }
-      if (id && row.inventory_id && id.toLowerCase() === row.inventory_id.toLowerCase()) { $('#p-hint', m).textContent = 'The received item and this ingredient have the same inventory ID. A processed item gets its own ID.'; return; }
-      send(name, id, list);
+      var list = Array.prototype.map.call(m.querySelectorAll('.steprow'), function (el) { return { name: $('.nm', el).value.trim(), inventory_id: $('.iid', el).value.trim() }; })
+        .filter(function (i) { return i.name || i.inventory_id; });
+      if (!list.length) { if (had) send([]); else closeModal(); return; }
+      var mine = row.inventory_id.toLowerCase(), seen = {}, twice = false;
+      list.forEach(function (i) { var k = i.inventory_id.toLowerCase(); if (k) { if (seen[k]) twice = true; seen[k] = 1; } });
+      if (mine && seen[mine]) { $('#p-hint', m).textContent = 'One of these has the same inventory ID as the finished product. A product made from others gets its own ID.'; return; }
+      if (twice) { $('#p-hint', m).textContent = 'The same inventory ID is listed twice.'; return; }
+      send(list);
     });
-    if (had) $('#p-clear', m).addEventListener('click', function () { send('', '', []); });
-    $('#p-name', m).focus();
+    if (had) $('#p-clear', m).addEventListener('click', function () { send([]); });
+    var first = m.querySelector('.steprow .iid'); if (first) first.focus();
   }
 
   async function save(box) {

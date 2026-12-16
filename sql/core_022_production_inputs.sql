@@ -1,0 +1,20 @@
+-- =====================================================================
+-- Rexius core — step 22: production is a list of input products
+-- ---------------------------------------------------------------------
+-- For the PRODUCTION project (fxajnoeoclnbggbkkpxn), after
+-- core_021_inventory_items.sql. Applied 2026-12-16 through Supabase
+-- (migration core_022_production_inputs); this file is the record of it.
+--
+-- Changed the same day core_020 was written, before anything had been entered:
+-- labor and equipment lines are dropped. A finished product is now simply made
+-- from one or more products we receive, each with a name and an inventory ID.
+--   core.ingredient_production          one row per finished line that has production
+--   core.ingredient_production_inputs   the products that go into it, in order
+--   core.ingredient_production_steps    dropped (it was empty)
+--   core.ingredient_production.received_name / received_inventory_id   dropped (moved to inputs)
+--   core.mix_ingredient_ids()           production is now { inputs: [ { name, inventory_id } ] }
+--   core.save_ingredient_production(ref, inputs jsonb)   replaces a line's inputs; [] removes its production
+-- The older four-argument save_ingredient_production is kept as a shim that
+-- saves one input, for a page still open from before the change.
+-- The full statements are in the Supabase migration history.
+-- =====================================================================
