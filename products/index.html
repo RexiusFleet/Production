@@ -114,7 +114,18 @@ a.btn{text-decoration:none;color:inherit}
 .field input[type=checkbox]{width:17px;height:17px;flex:none}
 .checks .chk{color:var(--ink);font-size:.9rem}
 select.cell{padding:5px 7px;background:var(--bg);border:1px solid var(--line);border-radius:4px;max-width:150px}
-#fert,#bulk,#cost,#ferthist,#suppliers,#mixing{padding-block:20px 56px}
+#fert,#bulk,#cost,#ferthist,#suppliers,#mixing,#sourcing{padding-block:20px 56px}
+/* Ingredient Sourcing: a wide sheet of boxes */
+#sourcing.wrap{max-width:1680px}
+table.src td{vertical-align:top;padding:6px 5px}
+table.src td.name{min-width:180px;padding-left:10px}
+table.src td.sup{min-width:150px}
+table.src textarea.cell,table.src input.cell{min-width:170px;resize:vertical;line-height:1.35}
+table.src textarea.cell{min-height:52px;display:block}
+table.src .cell.saved{border-color:var(--ok);box-shadow:0 0 0 2px rgba(45,106,67,.2)}
+table.src .cell.err{border-color:var(--bad);box-shadow:0 0 0 2px rgba(190,60,40,.2)}
+table.src .cell::placeholder{color:var(--muted);opacity:.55}
+#s-adds .mixhead{border-left-color:var(--warn)}
 /* Mix Maker Ingredients: two sections, each with its own colored heading */
 .mixsec{margin-top:22px;scroll-margin-top:10px}
 .mixhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:8px;padding:8px 12px;border-left:5px solid var(--accent);background:var(--sunken);border-radius:var(--r)}
@@ -220,7 +231,7 @@ table.sheet8 td{vertical-align:top}
   .head{margin-bottom:4px}
   [data-rexius-bar],.tabs,.tools,.noprint,.toast,#modalRoot{display:none!important}
   #suppliers{display:none}
-  #fert,#ferthist,#mixing{padding:0;max-width:none}
+  #fert,#ferthist,#mixing,#sourcing{padding:0;max-width:none}
   .hist td.name,.hist thead th:first-child{position:static}
   .head h1{font-size:1.5rem}
   .scroll{overflow:visible;border:0}
@@ -243,6 +254,7 @@ table.sheet8 td{vertical-align:top}
   <a href="#cost" data-admin hidden>Cost &amp; Pricing</a>
   <a href="#fertilizer" data-team hidden>Fertilizers</a>
   <a href="#suppliers">Suppliers</a>
+  <a href="#sourcing" data-src hidden>Ingredient Sourcing</a>
 </nav>
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div class="wrap" id="bulk" role="region" aria-label="Bulk inventory" hidden></div>
@@ -252,16 +264,18 @@ table.sheet8 td{vertical-align:top}
 <div class="wrap" id="suppliers" role="region" aria-label="Suppliers" hidden></div>
 <div class="wrap" id="map" role="region" aria-label="All products" hidden></div>
 <div class="wrap" id="mixing" role="region" aria-label="Mix Maker ingredients" hidden></div>
+<div class="wrap" id="sourcing" role="region" aria-label="Ingredient sourcing" hidden></div>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="suptag.js?v=1"></script>
 <script src="products.js?v=9"></script>
 <script src="bulk.js?v=6"></script>
 <script src="cost.js?v=1"></script>
-<script src="fertilizer.js?v=17"></script>
+<script src="fertilizer.js?v=18"></script>
 <script src="suppliers.js?v=2"></script>
 <script src="overview.js?v=1"></script>
 <script src="mixing.js?v=2"></script>
+<script src="sourcing.js?v=1"></script>
 <script src="listupload.js?v=5"></script>
 </body>
 </html>
