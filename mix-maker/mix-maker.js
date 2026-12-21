@@ -786,7 +786,7 @@
       '<div class="lfbox">Volume Loss Factor, actual for this mix <span class="readout mono" id="multActual">—</span>' +
       '<small id="multNote"></small></div></div>' +
       '<div class="scroll"><table class="flow"><thead><tr class="grp"><th></th><th colspan="2" class="g-work" title="What the rep types to set the target: mix size × loss factor × target %">Working</th>' +
-      '<th colspan="3" class="g-act" title="What really goes into the mix once packages or amounts are settled">Actual</th><th class="g-hand"></th><th colspan="2" class="g-price" title="Preliminary pricing: what each unit costs and what the line comes to">Pricing</th><th></th></tr>' +
+      '<th colspan="3" class="g-act" title="What really goes into the mix once packages or amounts are settled">Actual</th><th class="g-hand"></th><th colspan="3" class="g-price" title="Preliminary pricing: what each unit costs and what the line comes to">Pricing</th></tr>' +
       '<tr><th>Ingredient</th><th class="n">Target %<br>of mix</th><th class="n">Loss<br>factor</th><th class="n" title="The real share this line is of all the bulk material going in, after loss factors and package sizes">Actual %<br>of mix</th><th class="n">Total<br>yd</th>' +
       '<th class="n">Per batch<br>yd</th><th class="n">On hand</th><th class="n">Cost<br>each</th><th class="n">Line<br>cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
       '<tfoot><tr><td>All bulk materials</td><td class="n mono" id="bPct"></td><td class="n mono" id="bLf"></td><td class="n mono" id="bAct"></td><td class="n mono" id="bTot"></td>' +
@@ -1014,7 +1014,17 @@
         }
         var step = e.target.closest('[data-round]');     /* the step down, the step up, or back to the closest */
         if (step) { E.lines.find(function (x) { return x.ingredient_id === step.dataset.line; }).round = step.dataset.round; drawCalc(); return; }
+        /* Removing a line asks first: the X turns into Remove / Keep, and goes back by itself if left alone. */
+        function disarm(btn) { if (!btn || !btn.dataset.armed) return; delete btn.dataset.armed; btn.classList.remove('armed'); btn.innerHTML = '&#10005;'; var k = btn.parentNode && btn.parentNode.querySelector('[data-rmkeep]'); if (k) k.remove(); }
+        var keep = e.target.closest('[data-rmkeep]');
+        if (keep) { disarm(keep.parentNode.querySelector('[data-rm]')); return; }
         var b = e.target.closest('[data-rm]'); if (!b) return;
+        if (!b.dataset.armed) {
+          b.dataset.armed = '1'; b.classList.add('armed'); b.textContent = 'Remove';
+          b.insertAdjacentHTML('afterend', '<button type="button" class="btn sm rmkeep" data-rmkeep="1">Keep</button>');
+          setTimeout(function () { if (document.body.contains(b)) disarm(b); }, 8000);
+          return;
+        }
         E.lines = E.lines.filter(function (x) { return x.ingredient_id !== b.dataset.rm; }); drawLines();
       });
     });
