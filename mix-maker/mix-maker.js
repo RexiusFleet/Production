@@ -339,13 +339,15 @@
   function optionRows(l, r, w, Y) {
     var B = w.batches, opts = r.packOptions || [], typed = typedCosts([l]), others = rawSum(w) - (r.yards > 0 ? Number(r.yards) : 0);
     var want = r.wantCf != null ? r.wantCf : r.cf, cur = chosenPacks(l);
-    /* the target the options are aiming at, across the top */
-    var head = '<tr class="fixrow opthead" data-for="' + esc(l.ingredient_id) + '"><td colspan="10"><div class="optbar">' +
-      '<span class="optbar-t">Package options</span>' +
-      '<span>Target <b>' + esc(qty(num(l.amount), 4)) + '%</b> of mix</span>' +
-      '<span>Total target <b>' + esc(qty(want * B)) + ' cu ft</b> <span class="muted">(' + esc(qty(want * B / 27)) + ' yd)</span></span>' +
-      '<span>Per batch target <b>' + esc(qty(want)) + ' cu ft</b>' + (B > 1 ? ' <span class="muted">× ' + esc(whole(B)) + ' batches</span>' : '') + '</span>' +
-      '</div><span class="sub">Choosing one fills in the packages. The target stays as typed.</span></td></tr>';
+    /* the target the options are aiming at, as headings over the columns they are compared in */
+    function oh(label, value, unit) { return '<span class="opth">' + label + '</span>' + (value ? '<b>' + value + '</b>' + (unit ? ' <span class="optu">' + unit + '</span>' : '') : ''); }
+    var head = '<tr class="fixrow opthead" data-for="' + esc(l.ingredient_id) + '">' +
+      '<td>' + oh('Package options') + '<span class="sub">Choosing one fills in the packages. The target stays as typed.</span></td>' +
+      '<td class="n">' + oh('Target %', esc(qty(num(l.amount), 4)) + '%') + '</td><td></td>' +
+      '<td class="n">' + oh('Actual %') + '</td>' +
+      '<td class="n">' + oh('Target total', esc(qty(want * B)), 'cu ft') + '</td>' +
+      '<td class="n">' + oh('Target per batch', esc(qty(want)), 'cu ft') + '</td>' +
+      '<td></td><td></td><td class="n">' + oh('Cost') + '</td><td></td></tr>';
     return head + opts.map(function (o, k) {
       var cost = 0, known = true, yd = o.cf * B / 27;
       o.parts.forEach(function (q) { var c = typed[q.item_id] != null ? typed[q.item_id] : q.cost; if (c == null || isNaN(c)) known = false; else cost += q.count * B * c; });
@@ -354,8 +356,8 @@
       return '<tr class="fixrow optrow' + (mine ? ' mine' : '') + '" data-for="' + esc(l.ingredient_id) + '"><td><span class="fixopt">&#8627; ' + esc(String(k + 1)) + '.</span> <b>' +
           esc(text).replace(/(\([^)]*expanded[^)]*\))/g, '<span class="muted fixexp">$1</span>') + '</b></td>' +
         '<td></td><td></td><td class="n mono">' + (others + yd > 0 ? esc(actPct(yd / (others + yd) * 100)) : '') + '</td>' +
-        '<td class="n mono">' + esc(qty(o.cf * B)) + ' cu ft</td><td class="n mono">' + esc(qty(o.cf)) + ' cu ft' +
-          '<span class="sub">' + (Math.abs(o.cf - want) < 0.005 ? 'on target' : esc(qty(Math.abs(o.cf - want))) + ' cu ft ' + (o.cf > want ? 'over' : 'under')) + '</span></td>' +
+        '<td class="n mono">' + esc(qty(o.cf * B)) + '</td><td class="n mono">' + esc(qty(o.cf)) +
+          '<span class="sub">' + (Math.abs(o.cf - want) < 0.005 ? 'on target' : esc(qty(Math.abs(o.cf - want))) + ' ' + (o.cf > want ? 'over' : 'under')) + '</span></td>' +
         '<td></td><td></td><td class="n mono">' + (known ? esc(money(cost)) : '—') + '</td>' +
         '<td class="n">' + (mine ? '<span class="tag ok">In use</span>' : '<button type="button" class="btn sm" data-optuse="' + esc(l.ingredient_id) + '" data-k="' + k + '">Use</button>') + '</td></tr>';
     }).join('');
@@ -1494,7 +1496,7 @@
       var nOpt = isPart ? [r.fit.down, r.fit.up, r.fit.few].filter(Boolean).length : 0;
       /* A packaged ingredient offers ways to reach its target in packages. They show by themselves until one is
          chosen (or typed), and again whenever the target changes. */
-      var packOpts = ing.source === 'group' && r && Y && !r.loose && !r.missing ? (r.packOptions || []) : [], unchosen = packOpts.length > 0 && isPart && !r.picked;
+      var packOpts = ing.source === 'group' && r && Y && !r.loose && !r.missing ? (r.packOptions || []) : [], unchosen = packOpts.length > 0 && !r.picked;   /* the packages are Dan's to choose, even when the target happens to make whole ones */
       if (ing.source === 'group') {
         dOpen = E.fix[l.ingredient_id] != null ? !!E.fix[l.ingredient_id] : unchosen || !!E.fixAll; hasDetail = packOpts.length > 0; nOpt = packOpts.length;
         if (mainTr && hasDetail && dOpen) mainTr.insertAdjacentHTML('afterend', optionRows(l, r, w, Y));
@@ -1598,6 +1600,8 @@
         '<span title="' + esc(w.man.rows.length ? 'Ingredients ' + money(w.man.cost / Y) + ' + production ' + money(w.prod.cost / Y) + ' per finished yard' : '') + '"><b>' +
           esc(w.man.rows.length ? money((w.man.cost + w.prod.cost) / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard' +
           (w.man.rows.length ? ' <span class="muted">' + (E.processing.length ? 'with production' : 'no production chosen') + '</span>' : '') + '</span>';
+    /* the bar wraps onto a second line when it has to, and the column titles stick just under it */
+    if (bb) document.documentElement.style.setProperty('--barh', (bb.offsetHeight || 38) + 'px');
   }
   /* Where the mix stands with its two approvals, and the partial packages being signed off. */
   function drawAppr(w, Y) {
@@ -1735,7 +1739,7 @@
   function drawSizeRows(l, ing, r, Y, w, mainTr) {
     var id = l.ingredient_id, B = w.batches, old = [].slice.call(document.querySelectorAll('tr.sizerow[data-for="' + id + '"]'));
     var ae = document.activeElement, mine = ae && ae.closest && ae.closest('tr.sizerow[data-for="' + id + '"]');
-    var show = !!(r && Y && !r.missing && num(l.amount) > 0), cfB = show ? r.cf : null, unchosen = show && r.partial && !r.picked && !r.loose;
+    var show = !!(r && Y && !r.missing && num(l.amount) > 0), cfB = show ? r.cf : null, unchosen = show && !r.picked && !r.loose;
     var gt = $('[data-gtot="' + id + '"]'), gp = $('[data-gper="' + id + '"]');
     function setKeep(cell, text) { var keep = cell.querySelector('[hidden]'); cell.textContent = text; if (keep) cell.appendChild(keep); }
     if (gt) setKeep(gt, show && !unchosen ? qty(cfB * B) + ' cu ft' : '—'); if (gp) setKeep(gp, show && !unchosen ? qty(cfB) + ' cu ft' : '—');
@@ -1798,7 +1802,7 @@
     var items = M.eligible(ing.group.items, l.supplier, E.customer_id), counts = {}, had = chosenPacks(l);
     /* start from what is in the boxes: the packages chosen, or whole packages the target already makes */
     if (had) Object.keys(had).forEach(function (k) { counts[k] = had[k]; });
-    else if (r && !r.missing && r.parts && (!r.partial || r.loose)) r.parts.forEach(function (x) { counts[x.item_id] = x.perBatch; });
+    else if (r && !r.missing && r.parts && r.loose) r.parts.forEach(function (x) { counts[x.item_id] = x.perBatch; });
     var typedFor = items.filter(function (x) { return x.id === itemId; })[0];
     if (typedFor && typedFor.by_cf) n = n / M.packCf(typedFor);   /* cubic feet were typed, not packages */
     counts[itemId] = all ? n / B : n;

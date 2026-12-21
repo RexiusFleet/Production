@@ -245,10 +245,10 @@ tr.haspart>td{border-bottom:0}
 /* column titles of the recipe tables stay in view while scrolling down a long recipe */
 @media (min-width:1000px){
   .recipe .scroll{overflow:visible}
-  .recipe .scroll>table>thead th{position:sticky;top:38px;z-index:5;box-shadow:0 1px 0 var(--line)}
+  .recipe .scroll>table>thead th{position:sticky;top:var(--barh,38px);z-index:5;box-shadow:0 1px 0 var(--line)}
   .recipe .scroll>table>thead th:first-child{border-top-left-radius:var(--r)}.recipe .scroll>table>thead th:last-child{border-top-right-radius:var(--r)}
 }
-.batchbar{position:sticky;top:0;z-index:6;display:flex;gap:6px 22px;align-items:center;height:38px;padding:0 18px;overflow:hidden;white-space:nowrap;
+.batchbar{position:sticky;top:0;z-index:6;display:flex;gap:6px 22px;align-items:center;flex-wrap:wrap;min-height:38px;padding:5px 18px;
   background:var(--bar);color:var(--bar-ink);font-size:.88rem;border-radius:var(--r) var(--r) 0 0}
 .batchbar b{font-family:var(--f-mono);font-size:1rem}.batchbar .muted{color:inherit;opacity:.7}.batchbar .badtext{color:#F3B0A8}
 .boardbar{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:0 0 10px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel,#fff);font-size:.9rem}
@@ -294,11 +294,10 @@ tr.sizerow.using .szname{font-weight:700}
 tr.sizerow.haspart>td:first-child{box-shadow:inset 4px 0 0 var(--bad)}
 .pkcell{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.pkin{width:64px}.pku{font-size:.8rem;min-width:34px;text-align:left}
 tr.gdetail td:empty,tr.gdetail .gband:empty{display:none;padding:0}
-tr.opthead>td{font-size:.84rem;padding:8px 12px 4px 12px;border-bottom:0}
-.optbar{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 22px;padding:7px 12px;background:var(--bar);color:var(--bar-ink);border-radius:var(--r)}
-.optbar b{font-family:var(--f-mono);font-size:.95rem}.optbar .muted{color:inherit;opacity:.7}
-.optbar-t{font-family:var(--f-mono);font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;opacity:.75}
-tr.opthead .sub{padding-left:12px}
+tr.opthead>td{padding-top:10px;padding-bottom:6px;border-bottom:1px solid var(--line);vertical-align:bottom}
+.opth{display:block;font-family:var(--f-mono);font-size:.64rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);line-height:1.3}
+tr.opthead b{font-family:var(--f-mono);font-size:.9rem}.optu{font-family:var(--f-mono);font-size:.74rem;color:var(--muted)}
+.recipe table .fixrow td.mono{white-space:normal}tr.opthead .sub{white-space:normal}.recipe table tr.optrow td.mono{white-space:nowrap}tr.opthead td:first-child .opth{font-size:.7rem;color:inherit;font-weight:700}
 /* package boxes carry their unit underneath, so the columns stay as narrow as the yard boxes */
 .recipe table .pkcell{flex-direction:column;align-items:flex-end;gap:1px}.recipe table .pku{min-width:0;font-size:.72rem}
 .recipe .scroll>table>*>tr>td:first-child{overflow-wrap:anywhere}.recipe table .supsel{max-width:180px}tr.optrow.mine>td{background:rgba(46,125,50,.08)}
@@ -313,8 +312,7 @@ tr.opthead .sub{padding-left:12px}
   .recipe table td .costin+.sub{white-space:normal}
   .recipe table .pkcell{flex-direction:column;align-items:flex-end;gap:1px}.recipe table .pkin{width:54px}.recipe table .pku{min-width:0;font-size:.72rem}
   .recipe tfoot td{white-space:normal}
-  .recipe table .fixrow td.mono{white-space:normal}
-  .batchbar{gap:6px 12px;font-size:.76rem;padding:0 10px}.batchbar b{font-size:.84rem}
+  .batchbar{gap:2px 12px;font-size:.76rem;padding:5px 10px}.batchbar b{font-size:.84rem}
 }
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
@@ -374,6 +372,6 @@ tr.opthead .sub{padding-left:12px}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=19"></script>
-<script src="mix-maker.js?v=69"></script>
+<script src="mix-maker.js?v=72"></script>
 </body>
 </html>
