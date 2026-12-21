@@ -120,12 +120,13 @@
   function prodChoices() {
     var a = activeOptions();
     function find(re) { var o = a.find(function (x) { return re.test(x.name); }); return o ? o.id : null; }
-    var bl = find(/^blender$/i), sc = find(/screen from blender/i), so = find(/^screen only/i), bk = find(/bucket/i);
+    var bl = find(/^blender$/i), sc = find(/screen from blender/i), so = find(/^screen only/i), bk = find(/^bucket blend only/i) || find(/^bucket/i), bks = find(/screen from bucket/i);
     var list = [];
     if (bl && sc) list.push({ key: 'bs', label: 'Blender, mix and screen', ids: [bl, sc], board: 'B/S Mix' });
-    if (bl) list.push({ key: 'blend', label: 'Blend only', ids: [bl], board: 'Blender Only' });
+    if (bl) list.push({ key: 'blend', label: 'Blender only (no screen)', ids: [bl], board: 'Blender Only' });
     if (so) list.push({ key: 'screen', label: 'Screen only', ids: [so], board: 'Screen Only' });
     if (bk) list.push({ key: 'bucket', label: 'Bucket blend only', ids: [bk], board: 'Mix Only' });
+    if (bk && bks) list.push({ key: 'bucketscreen', label: 'Bucket blend and screen', ids: [bk, bks], board: '' });
     return list;
   }
   function prodChoiceOf(ids) {
@@ -315,6 +316,14 @@
   function partialList(rows) { return '<ul class="plist">' + rows.map(function (r) { return '<li>' + esc(partialText(r)) + '</li>'; }).join('') + '</ul>'; }
   /* Under a partial line: one row per whole-package fix, laid out under the same columns, so the
      percent, total, per batch and cost it would give can be read straight down. */
+  /* A whole-package option reached by moving a bulk line's loss factor and leaving its percent alone.
+     Null when the line is not a bulk one, or the factor would fall outside 0.5 to 3 (then the percent moves). */
+  function optFactor(l, optAmount) {
+    var ing = ingOf(l, ingMap()), a = num(l.amount);
+    if (!ing || ing.basis !== 'volume' || !(a > 0) || !(optAmount > 0)) return null;
+    var nf = M.round(lineFactor(l, editorRecipe().multiplier) * optAmount / a, 4);
+    return nf >= 0.5 && nf <= 3 ? nf : null;
+  }
   function fixRows(l, r, w, Y) {
     var f = r.fit, vol = r.basis === 'volume', rec = editorRecipe();
     function show(q) { return vol ? qty(f.unit === 'cf' ? q / 27 : q) + ' yd' : qty(q) + ' lb'; }
@@ -323,12 +332,14 @@
       return (x.packs || []).map(function (q) { return whole(q.count) + ' × ' + (q.name ? q.name + ' (' + qty(q.lbs) + ' lb)' : packName(q.package, q.cf, q.count, q.packed)); }).join(' + ');
     }
     return sides.map(function (x, k) {
-      var trial = Object.assign({}, rec, { lines: rec.lines.map(function (y) { return y.ingredient_id === l.ingredient_id ? Object.assign({}, y, { amount: x.amount }) : y; }) });
+      var nf = optFactor(l, x.amount);
+      var trial = Object.assign({}, rec, { lines: rec.lines.map(function (y) { return y.ingredient_id === l.ingredient_id ? Object.assign({}, y, nf != null ? { factor: String(nf) } : { amount: x.amount }) : y; }) });
       var tw = work(trial, Y), tr = tw.man.rows.find(function (y) { return y.ingredient_id === l.ingredient_id; });
       return '<tr class="fixrow" data-for="' + esc(l.ingredient_id) + '"><td><span class="fixopt">&#8627; Whole-package option' + (sides.length > 1 ? ' ' + (k + 1) : '') + '</span> ' +
           (tw.batches !== w.batches ? '<span class="tag warn" title="This option changes the total enough to change the number of batches, so its per-batch amount would no longer be a whole package.">would make it ' + esc(whole(tw.batches)) + ' ' + esc(plural('batch', tw.batches)) + '</span> ' : '') +
           '<b>' + esc(packsText(x) || fitQty(f, x.qty) + ' a batch').replace(/(\([^)]*expanded[^)]*\))/g, '<span class="muted fixexp">$1</span>') + '</b></td>' +
-        '<td class="n mono">' + esc(qty(x.amount, 4)) + (vol ? '%' : ' lb/yd') + '</td>' + (vol ? '<td></td>' : '') +
+        '<td class="n mono">' + (nf != null ? '' : esc(qty(x.amount, 4)) + (vol ? '%' : ' lb/yd')) + '</td>' +
+        (vol ? '<td class="n mono">' + (nf != null ? esc(qty(nf, 4)) : '') + '</td><td class="n mono">' + (tr && tr.yards > 0 && rawSum(tw) > 0 ? esc(qty(tr.yards / rawSum(tw) * 100, 1)) + '%' : '') + '</td>' : '') +
         '<td class="n mono">' + esc(show(x.qty * tw.batches)) + '</td>' +
         '<td class="n mono">' + esc(show(x.qty)) + (f.unit === 'cf' ? '<span class="sub">' + esc(qty(x.qty)) + ' cu ft</span>' : '') + '</td>' +
         '<td></td><td></td><td class="n mono">' + (tr && tr.cost != null ? esc(money(tr.cost)) : '—') + '</td>' +
@@ -341,6 +352,15 @@
       ? ' from ' + r.parts.map(function (x) { return whole(x.perBatch) + ' × ' + packName(x.package, x.cf, x.perBatch, x.packed); }).join(' + ') : '';
     return '<span class="tag bad">Partial package</span> <span class="muted">Each batch uses <b>' + esc(fitQty(r.fit, r.fit.per)) + '</b>' + esc(from) +
       ' · needs ' + esc(STEP.second) + '\'s approval</span>';
+  }
+  /* Yards of bulk material the mix really takes, line by line. */
+  function rawSum(w) { return w.man.rows.reduce(function (t, x) { return t + (x.basis === 'volume' && x.kind !== 'per_yard' && x.yards > 0 ? Number(x.yards) : 0); }, 0); }
+  /* The percent box shows a round number; the exact figure stays behind it and is noted underneath when they differ. */
+  function showPct(l) {
+    var inp = $('[data-amt="' + l.ingredient_id + '"]'), note = $('[data-exact="' + l.ingredient_id + '"]'); if (!inp || !note) return;
+    var v = num(l.amount), rounded = v >= 1 && Math.abs(v - Math.round(v)) > 1e-9;
+    if (inp !== document.activeElement) inp.value = rounded ? String(Math.round(v)) : l.amount;
+    note.textContent = rounded ? 'exact ' + qty(v, 4) : '';
   }
   function detailOpen(id) { return E.fix[id] != null ? !!E.fix[id] : !!E.fixAll; }
   function when(ts) { return ts ? fmtDate(String(ts).slice(0, 10)) : ''; }
@@ -721,9 +741,9 @@
       '<small>Fills in the Loss factor box on every bulk material. Change a line\'s own box to set it apart. 1.3 means 40 finished yards takes 52 yards of that material.</small></label>' +
       '<div class="lfbox">Volume Loss Factor, actual for this mix <span class="readout mono" id="multActual">—</span>' +
       '<small id="multNote"></small></div></div>' +
-      '<div class="scroll"><table><thead><tr><th>Ingredient</th><th class="n">% of mix</th><th class="n">Loss factor</th><th class="n">Total, yd</th>' +
+      '<div class="scroll"><table><thead><tr><th>Ingredient</th><th class="n">% of mix</th><th class="n">Loss factor</th><th class="n" title="The real share this line is of all the bulk material going in, after loss factors and package sizes">Actual %</th><th class="n">Total, yd</th>' +
       '<th class="n">Per batch, yd</th><th class="n">On hand</th><th class="n">Cost each</th><th class="n">Cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
-      '<tfoot><tr><td>All bulk materials</td><td class="n mono" id="bPct"></td><td class="n mono" id="bLf"></td><td class="n mono" id="bTot"></td>' +
+      '<tfoot><tr><td>All bulk materials</td><td class="n mono" id="bPct"></td><td class="n mono" id="bLf"></td><td class="n mono" id="bAct"></td><td class="n mono" id="bTot"></td>' +
       '<td class="n mono" id="bPer"></td><td></td><td></td><td class="n mono" id="bCost"></td><td></td></tr></tfoot></table></div>' +
       '<div class="addrow"><button type="button" class="btn primary addbtn" id="addBulk">+ Add bulk materials</button><button type="button" class="btn" data-custom="cf" title="For something that is not on the list yet. It is added to the Products tool as well.">+ New ingredient not on the list</button></div>' +
       '<small class="from">Bulk materials come from <a href="../products/#bulk">Bulk Inventory</a> and packaged ones from <a href="../products/#fertilizer">Fertilizers</a>, in the Products tool.</small></div>' +
@@ -877,15 +897,25 @@
           if (lfb) { lfb.value = qty(nf, 4); lfb.classList.toggle('err', !(nf >= 0.5 && nf <= 3)); lfb.classList.toggle('changed', nf !== applied); }
           drawCalc(); return;
         }
-        l.amount = qty(ing.basis === 'volume' ? total / (Y * lineFactor(l, editorRecipe().multiplier)) * 100 : total / Y, 3);
+        /* Pounds typed for a batch are the figure everything else follows, so the dose is kept fine enough
+           to give exactly those pounds back; the lb per yd box shows it rounded. */
+        l.amount = ing.basis === 'volume' ? qty(total / (Y * lineFactor(l, editorRecipe().multiplier)) * 100, 3) : String(M.round(total / Y, 6));
         var pin = $('[data-amt="' + id + '"]'); if (pin) { pin.value = l.amount; pin.classList.toggle('err', !(num(l.amount) > 0)); }
         drawCalc();
+      });
+      $(sel).addEventListener('focusin', function (e) {
+        var id = e.target.dataset && e.target.dataset.amt, l = id && E.lines.find(function (x) { return x.ingredient_id === id; });
+        if (l && e.target.value !== String(l.amount)) { e.target.value = l.amount; if (e.target.select) e.target.select(); }   /* the exact figure, ready to type over */
+      });
+      $(sel).addEventListener('focusout', function (e) {
+        var id = e.target.dataset && e.target.dataset.amt, l = id && E.lines.find(function (x) { return x.ingredient_id === id; });
+        if (l) setTimeout(function () { showPct(l); }, 0);
       });
       $(sel).addEventListener('change', function (e) {
         if (e.target.dataset.lf) { drawCalc(); return; }  /* leaving the box: show the factor now in force */
         if (e.target.dataset.pkeach || e.target.dataset.pkall) {   /* packages typed for one size */
           var okPk = setPacks(e.target.dataset.line, e.target.dataset.pkeach || e.target.dataset.pkall, e.target.value, !!e.target.dataset.pkall);
-          e.target.classList.toggle('err', !okPk); if (okPk) drawCalc();
+          e.target.classList.toggle('err', !okPk); e.target.title = okPk ? '' : 'That needs a loss factor outside 0.5 to 3. Change the % of mix instead.'; if (okPk) drawCalc();
           return;
         }
         if (e.target.dataset.uc) {                       /* a cost typed for this mix */
@@ -907,6 +937,8 @@
         var fs = e.target.closest('[data-fitset]');      /* change the recipe to a whole-package amount */
         if (fs) {
           var fl = E.lines.find(function (x) { return x.ingredient_id === fs.dataset.fitset; }); if (!fl) return;
+          var nfU = optFactor(fl, Number(fs.dataset.val));
+          if (nfU != null) { fl.factor = nfU === editorRecipe().multiplier ? '' : String(nfU); fl.round = 'nearest'; drawCalc(); return; }
           fl.amount = String(Number(fs.dataset.val)); fl.round = 'nearest';
           var fin = $('[data-amt="' + fs.dataset.fitset + '"]'); if (fin) { fin.value = fl.amount; fin.classList.remove('err'); }
           drawCalc(); return;
@@ -1264,14 +1296,15 @@
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
       return '<tr class="grow ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-fitnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) +
-        '" aria-label="' + esc('Percent of ' + i.name) + '"></td>' +
+        '" aria-label="' + esc('Percent of ' + i.name) + '"><span class="sub muted" data-exact="' + id + '"></span></td>' +
         '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + id + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="sub badtext" data-lfnote="' + id + '"></span></td>' +
+        '<td class="n mono" data-act="' + id + '"></td>' +
         '<td class="n mono muted" data-gtot="' + id + '"><span data-tot="' + id + '" hidden></span></td>' +
         '<td class="n mono muted" data-gper="' + id + '"><span data-pb="' + id + '" hidden></span></td>' +
         '<td class="n muted" title="Each size is listed underneath">by size</td><td class="n muted" title="Each size is listed underneath">by size</td>' +
         '<td class="n mono" data-cost="' + id + '"></td>' +
         '<td class="n"><button class="btn sm" data-rm="' + id + '" aria-label="Remove ' + esc(i.name) + '" title="Remove">&#10005;</button></td></tr>' +
-        '<tr class="gdetail"><td colspan="9"><div class="gband" data-fit="' + id + '"></div></td></tr>';
+        '<tr class="gdetail"><td colspan="10"><div class="gband" data-fit="' + id + '"></div></td></tr>';
     }
     function row(l) {
       var i = ingOf(l, byId); if (!i) return '';
@@ -1288,8 +1321,8 @@
         '<span class="sub" data-fitnote="' + esc(i.id) + '"></span></td>' +
         '<td class="n">' + (i.basis === 'per_yard' ? '<span class="muted">Applied</span>'
           : '<input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + esc(i.id) +
-            '" value="' + esc(l.amount) + '" aria-label="' + esc((i.basis === 'volume' ? 'Percent of ' : 'Pounds per yard of ') + i.name) + '">') + '</td>' +
-        (i.basis === 'volume' ? '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + esc(i.id) + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="sub badtext" data-lfnote="' + esc(i.id) + '"></span></td>' : '') +
+            '" value="' + esc(l.amount) + '" aria-label="' + esc((i.basis === 'volume' ? 'Percent of ' : 'Pounds per yard of ') + i.name) + '">' + (i.basis === 'volume' ? '<span class="sub muted" data-exact="' + esc(i.id) + '"></span>' : '')) + '</td>' +
+        (i.basis === 'volume' ? '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + esc(i.id) + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="sub badtext" data-lfnote="' + esc(i.id) + '"></span></td><td class="n mono" data-act="' + esc(i.id) + '"></td>' : '') +
         (i.basis === 'per_yard'
           ? '<td class="n mono" data-tot="' + esc(i.id) + '"></td><td class="n mono" data-pb="' + esc(i.id) + '"></td>'
           : '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' total') + '"><span class="sub mono" data-tot="' + esc(i.id) + '"></span></td>' +
@@ -1300,7 +1333,7 @@
     }
     var bulk = E.lines.filter(function (l) { var i = ingOf(l, byId); return i && i.basis === 'volume'; });
     var adds = E.lines.filter(function (l) { var i = ingOf(l, byId); return i && i.basis !== 'volume'; });
-    $('#bulkBody').innerHTML = bulk.map(function (l) { var h = row(l); return h ? h + notesRow(l, ingOf(l, byId), 9) : ''; }).join('') || '<tr><td colspan="9" class="empty">Add the first bulk material below.</td></tr>';
+    $('#bulkBody').innerHTML = bulk.map(function (l) { var h = row(l); return h ? h + notesRow(l, ingOf(l, byId), 10) : ''; }).join('') || '<tr><td colspan="10" class="empty">Add the first bulk material below.</td></tr>';
     $('#addBody').innerHTML = adds.map(function (l) { var h = row(l); return h ? h + notesRow(l, ingOf(l, byId), 8) : ''; }).join('') || '<tr><td colspan="8" class="empty">No additives.</td></tr>';
     var typed = {}; S.lines.concat(E.lines).forEach(function (x) { var t = roleText(x.role); if (t) typed[t.toLowerCase()] = t; });
     var dl = document.getElementById('roleOthers'); if (!dl) { dl = document.createElement('datalist'); dl.id = 'roleOthers'; document.body.appendChild(dl); }
@@ -1376,6 +1409,10 @@
         var lfNote = $('[data-lfnote="' + l.ingredient_id + '"]');
         if (lfNote) lfNote.textContent = lfBad ? 'Has to be 0.5 to 3. Change the percent instead.' : '';
         var a = num(l.amount), total = a > 0 && Y ? (ing.basis === 'volume' ? Y * lfShow * a / 100 : Y * a) : null;
+        if (ing.basis === 'weight') {                     /* the dose box shows three decimals; the exact figure is behind it */
+          var doseIn = $('[data-amt="' + l.ingredient_id + '"]');
+          if (doseIn && doseIn !== document.activeElement && a > 0) doseIn.value = qty(a, 3);
+        }
         fill('[data-pbin="' + l.ingredient_id + '"]', total == null ? null : total / w.batches);
         fill('[data-totin="' + l.ingredient_id + '"]', total);
         /* Under the yards: what that is in whole packages, units or pounds. */
@@ -1395,6 +1432,9 @@
       [].slice.call(document.querySelectorAll('tr.fixrow[data-for="' + l.ingredient_id + '"]')).forEach(function (x) { x.remove(); });
       var mainTr = pb.closest('tr'), isPart = !!(r && Y && r.partial && r.fit);
       /* The whole-package options and the sizes in stock stay folded away until asked for, so the table reads one ingredient a line. */
+      var actEl = $('[data-act="' + l.ingredient_id + '"]');
+      if (actEl) { var allY = rawSum(w); actEl.textContent = r && Y && r.yards > 0 && allY > 0 ? qty(r.yards / allY * 100, 1) + '%' : '—'; }
+      showPct(l);
       var bandEl = $('[data-fit="' + l.ingredient_id + '"]'), dOpen = detailOpen(l.ingredient_id), hasDetail = isPart;
       var nOpt = isPart ? [r.fit.down, r.fit.up, r.fit.few].filter(Boolean).length : 0;
       if (mainTr && isPart && dOpen) mainTr.insertAdjacentHTML('afterend', fixRows(l, r, w, Y));
@@ -1438,6 +1478,7 @@
     $('#bPct').textContent = qty(w.man.pct, good ? 2 : 3) + '%';
     var apart = w.man.rows.filter(function (r) { return r.basis === 'volume' && r.factor && r.factor !== w.man.multiplier; }).length;
     $('#bLf').textContent = bulk.n ? qty(w.man.actualMultiplier, 3) : '—';
+    $('#bAct').textContent = Y && rawSum(w) > 0 ? '100%' : '—';
     $('#multActual').textContent = bulk.n ? qty(w.man.actualMultiplier, 3) : '—';
     $('#multNote').textContent = !bulk.n ? 'Worked out from each bulk material\'s loss factor and its share of the mix.'
       : apart ? apart + ' ' + plural('line', apart) + ' set apart from the applied ' + qty(w.man.multiplier, 3) + '. ' + (Y ? qty(Y) + ' finished yards takes ' + qty(w.man.rawYards) + ' yards of bulk material.' : '')
@@ -1644,7 +1685,7 @@
     var html = items.map(function (x) {
       var cf = M.packCf(x), key = Math.round(cf * 100), first = !seen[key]; seen[key] = 1;
       var u = inUse[x.id], each = u ? u.perBatch : 0, sh = short[x.stockName || x.name];
-      var share = u && rawY > 0 && !r.partial ? qty(each * cf * B / 27 / rawY * 100, 2) + '%' : '';
+      var allRaw = rawSum(w), share = u && allRaw > 0 && !r.partial ? qty(each * cf * B / 27 / allRaw * 100, 1) + '%' : '';
       function box(all) {
         if (!first && !u) return '<span class="muted">not used</span>';
         var n = all ? each * B : each, attr = all ? 'data-pkall' : 'data-pkeach';
@@ -1661,7 +1702,7 @@
       return '<tr class="sizerow' + (u ? ' using' : '') + (r && r.partial ? ' haspart' : '') + '" data-for="' + esc(id) + '"><td><span class="szname">&#8627; ' + esc(x.by_cf ? 'By the cubic foot' : packName(x.package, cf, 1, x.packedCf)) + '</span>' +
         (x.by_cf ? '<span class="sub">Stocked in ' + esc(packName(x.package, cf, 2, x.packedCf)) + ', for inventory only</span>' : '') +
         '<span class="sub">' + esc(x.stockName) + (x.reserved.length ? ' <span class="tag">Held for this customer</span>' : '') + '</span></td>' +
-        '<td class="n mono muted">' + esc(share) + '</td><td></td>' +
+        '<td></td><td></td><td class="n mono muted">' + esc(share) + '</td>' +
         '<td class="n">' + box(true) + '</td><td class="n">' + box(false) + '</td>' +
         '<td class="n">' + onHandText(x) + (sh ? '<span class="sub badtext">needs ' + esc(whole(sh.need)) + '</span>' : '') + '</td><td class="n">' + costBox(l, x) + '</td><td></td><td></td></tr>';
     }).join('');
@@ -1681,6 +1722,12 @@
     counts[itemId] = all ? n / B : n;
     var cf = items.reduce(function (t, x) { return t + (counts[x.id] || 0) * M.packCf(x); }, 0), rawY = Y * lineFactor(l, w.man.multiplier);
     if (!(cf > 0) || !(rawY > 0)) return false;
+    if (num(l.amount) > 0) {                            /* the percent is the recipe: what is really used moves this line's loss factor */
+      var applied = w.man.multiplier, nf = M.round(cf * B / 27 / (Y * num(l.amount) / 100), 4);
+      if (!(nf >= 0.5 && nf <= 3)) return false;
+      l.factor = nf === applied ? '' : String(nf);
+      return true;
+    }
     l.amount = String(M.round(cf * B / 27 / rawY * 100, 4));
     var pin = $('[data-amt="' + lineId + '"]'); if (pin) { pin.value = l.amount; pin.classList.remove('err'); }
     return true;
