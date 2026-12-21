@@ -364,12 +364,11 @@ table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow)
 .recipe .scroll>table.flow>thead>tr:not(.grp)>th{white-space:nowrap;line-height:1.35;vertical-align:bottom;padding-top:7px;padding-bottom:7px}
 table.flow tr.opthead .opth{white-space:nowrap}
 .optv{white-space:nowrap}
-/* the bale-size rows under a packaged ingredient: one step darker than the page, lighter than the options block */
-table.flow{--sizebg:#E8ECE7}
-@media (prefers-color-scheme:dark){table.flow{--sizebg:#232C26}}
-table.flow>tbody>tr.sizerow:not(.notesrow):not(.gdetail)>td,#bulkBody tr.sizerow:hover>td{background-color:var(--sizebg)}
-table.flow>tbody>tr.sizerow:not(.notesrow):not(.gdetail)>td:nth-child(n+4):nth-child(-n+6){background-image:none}
-table.flow>tbody>tr.sizerow:not(.notesrow):not(.gdetail)>td:nth-child(2),table.flow>tbody>tr.sizerow:not(.notesrow):not(.gdetail)>td:nth-child(3){background-image:none}
+/* the bale-size rows under a packaged ingredient share the ingredient line's background; a dashed rule
+   marks where the ingredient ends and its package sizes begin */
+table.flow>tbody>tr.sizerow:not(.notesrow):not(.gdetail)>td,#bulkBody tr.sizerow:hover>td{background-color:var(--surface)}
+table.flow>tbody>tr.ingrow+tr.sizerow>td{border-top:2px dashed var(--muted)}
+table.flow>tbody>tr.ingrow.dopen>td{background-color:var(--surface)}
 /* the sticky batch bar is gold, so it reads as the running summary and not as part of the table */
 .batchbar{background:#E9B93A;color:#1C1A10}
 .batchbar .badtext{color:#9A1F17;font-weight:700}.batchbar .muted{opacity:.75}
@@ -431,6 +430,6 @@ table.flow>tbody>tr.sizerow:not(.notesrow):not(.gdetail)>td:nth-child(2),table.f
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=21"></script>
-<script src="mix-maker.js?v=89"></script>
+<script src="mix-maker.js?v=90"></script>
 </body>
 </html>
