@@ -1768,7 +1768,7 @@
             ' aria-label="' + esc(x.stockName + ' cubic feet' + (all ? ' in all' : ' in each batch')) + '"><span class="muted pku">cu ft</span></span>' +
             (u ? '<span class="sub">' + esc(qty(n)) + ' ' + esc(plural(x.package, 2)) + ' from stock</span>' : '');
         }
-        return '<span class="pkcell"><input class="numin pkin" inputmode="decimal" ' + attr + '="' + esc(x.id) + '" data-line="' + esc(id) + '" value="' + (Y && !unchosen ? esc(qty(n)) : '') + '"' + (Y ? (unchosen ? ' placeholder="choose"' : '') : ' disabled placeholder="needs mix size"') +
+        return '<span class="pkcell"><input class="numin pkin" inputmode="decimal" ' + attr + '="' + esc(x.id) + '" data-line="' + esc(id) + '" value="' + (Y && !unchosen ? esc(qty(n)) : '') + '"' + (Y ? (unchosen ? ' placeholder="—" title="Pick a package option, or type the packages"' : '') : ' disabled placeholder="needs mix size"') +
           ' aria-label="' + esc(packName(x.package, cf, 2, x.packedCf) + (all ? ' in all' : ' in each batch')) + '"><span class="muted pku">' + esc(plural(x.package, n === 1 ? 1 : 2)) + '</span></span>' +
           (x.id === partId ? '<span class="sub"><span class="tag bad">Partial</span> opens ' + esc(whole(opens)) + ', uses ' + esc(qty(partUsed * (all ? B : 1))) + ' of ' + esc(qty(partOf * (all ? B : 1))) + ' cu ft' +
             (all ? '' : ' · <button type="button" class="linkbtn" data-pkwhole="' + esc(x.id) + '" data-line="' + esc(id) + '" data-val="' + esc(each) + '" title="Move this line\'s loss factor so each batch takes exactly the whole packages it opens">use it whole</button>') + '</span>' : '');
