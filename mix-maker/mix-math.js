@@ -414,10 +414,14 @@ var MixMath = (function () {
       out.rows.push(row);
     }
     function qty2(v) { return String(round(v, 2)); }
-    /* The loss factor the mix really has: each bulk line's factor weighted by its share. */
-    var shareSum = 0, weighted = 0;
-    out.rows.forEach(function (r) { if (r.basis === 'volume' && r.amount > 0 && r.factor) { shareSum += r.amount; weighted += r.amount * r.factor; } });
-    out.actualMultiplier = shareSum > 0 ? round(weighted / shareSum, 4) : m;
+    /* The loss factor the mix really has: the yards of bulk material that go in for each finished yard
+       that comes out. 80 yd of material for a 60 yd mix is 1.33, whatever the percents add up to. */
+    var shareSum = 0, weighted = 0, realYards = 0;
+    out.rows.forEach(function (r) {
+      if (r.basis === 'volume' && r.amount > 0 && r.factor) { shareSum += r.amount; weighted += r.amount * r.factor; }
+      if (r.basis === 'volume' && r.kind !== 'per_yard' && r.yards > 0) realYards += Number(r.yards);
+    });
+    out.actualMultiplier = Y > 0 && realYards > 0 ? round(realYards / Y, 4) : shareSum > 0 ? round(weighted / shareSum, 4) : m;
     /* The raw blend is what the bulk lines really add up to, so every change to a percent, a total or
        a loss factor shows in the batches. At 100% this is finished yards × the actual factor. */
     var rawNow = shareSum > 0 ? Y * weighted / 100 : Y * m;

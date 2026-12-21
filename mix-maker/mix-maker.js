@@ -339,7 +339,7 @@
           (tw.batches !== w.batches ? '<span class="tag warn" title="This option changes the total enough to change the number of batches, so its per-batch amount would no longer be a whole package.">would make it ' + esc(whole(tw.batches)) + ' ' + esc(plural('batch', tw.batches)) + '</span> ' : '') +
           '<b>' + esc(packsText(x) || fitQty(f, x.qty) + ' a batch').replace(/(\([^)]*expanded[^)]*\))/g, '<span class="muted fixexp">$1</span>') + '</b></td>' +
         '<td class="n mono">' + (nf != null ? '' : esc(qty(x.amount, 4)) + (vol ? '%' : ' lb/yd')) + '</td>' +
-        (vol ? '<td class="n mono">' + (nf != null ? esc(qty(nf, 4)) : '') + '</td><td class="n mono">' + (tr && tr.yards > 0 && rawSum(tw) > 0 ? esc(qty(tr.yards / rawSum(tw) * 100, 1)) + '%' : '') + '</td>' : '') +
+        (vol ? '<td class="n mono">' + (nf != null ? esc(qty(nf, 2)) : '') + '</td><td class="n mono">' + (tr && tr.yards > 0 && rawSum(tw) > 0 ? esc(actPct(tr.yards / rawSum(tw) * 100)) : '') + '</td>' : '') +
         '<td class="n mono">' + esc(show(x.qty * tw.batches)) + '</td>' +
         '<td class="n mono">' + esc(show(x.qty)) + (f.unit === 'cf' ? '<span class="sub">' + esc(qty(x.qty)) + ' cu ft</span>' : '') + '</td>' +
         '<td></td><td></td><td class="n mono">' + (tr && tr.cost != null ? esc(money(tr.cost)) : '—') + '</td>' +
@@ -354,6 +354,8 @@
       ' · needs ' + esc(STEP.second) + '\'s approval</span>';
   }
   /* Yards of bulk material the mix really takes, line by line. */
+  /* A share of the mix as a whole number; a trace under half a percent reads "<1%", not 0. */
+  function actPct(v) { return (v >= 1 ? String(Math.round(v)) : qty(v, 2)) + '%'; }   /* whole numbers; under 1% keeps its decimals */
   function rawSum(w) { return w.man.rows.reduce(function (t, x) { return t + (x.basis === 'volume' && x.kind !== 'per_yard' && x.yards > 0 ? Number(x.yards) : 0); }, 0); }
   /* The percent box shows a round number; the exact figure stays behind it and is noted underneath when they differ. */
   function showPct(l) {
@@ -894,7 +896,7 @@
           var nf = M.round(total / (Y * num(l.amount) / 100), 4), applied = editorRecipe().multiplier;
           l.factor = nf === applied ? '' : String(nf);
           var lfb = $('[data-lf="' + id + '"]');
-          if (lfb) { lfb.value = qty(nf, 4); lfb.classList.toggle('err', !(nf >= 0.5 && nf <= 3)); lfb.classList.toggle('changed', nf !== applied); }
+          if (lfb) { lfb.value = qty(nf, 2); lfb.classList.toggle('err', !(nf >= 0.5 && nf <= 3)); lfb.classList.toggle('changed', nf !== applied); }
           drawCalc(); return;
         }
         /* Pounds typed for a batch are the figure everything else follows, so the dose is kept fine enough
@@ -915,7 +917,10 @@
         if (e.target.dataset.lf) { drawCalc(); return; }  /* leaving the box: show the factor now in force */
         if (e.target.dataset.pkeach || e.target.dataset.pkall) {   /* packages typed for one size */
           var okPk = setPacks(e.target.dataset.line, e.target.dataset.pkeach || e.target.dataset.pkall, e.target.value, !!e.target.dataset.pkall);
-          e.target.classList.toggle('err', !okPk); e.target.title = okPk ? '' : 'That needs a loss factor outside 0.5 to 3. Change the % of mix instead.'; if (okPk) drawCalc();
+          e.target.classList.toggle('err', !okPk); e.target.title = okPk ? '' : 'That needs a loss factor outside 0.5 to 3. Change the % of mix instead.';
+          var cellPk = e.target.closest('td'), oldMsg = cellPk && cellPk.querySelector('.pkmsg'); if (oldMsg) oldMsg.remove();
+          if (!okPk && cellPk) cellPk.insertAdjacentHTML('beforeend', '<span class="sub badtext pkmsg">Not used. It needs at least one package and a loss factor between 0.5 and 3; change the % of mix if it needs more.</span>');
+          if (okPk) drawCalc();
           return;
         }
         if (e.target.dataset.uc) {                       /* a cost typed for this mix */
@@ -1138,7 +1143,7 @@
   function cleanDec(d) { var o = {}; Object.keys(d || {}).forEach(function (k) { var v = String(d[k] || '').trim(); if (v) o[k] = v; }); return o; }
   function decisionsOf(l, r, applied) {
     var out = [], lf = lineFactor(l, applied);
-    if (String(l.factor || '').trim() !== '' && lf !== applied) out.push({ k: 'factor', text: 'Loss factor ' + qty(lf, 4) + ' where the mix applies ' + qty(applied, 3) });
+    if (String(l.factor || '').trim() !== '' && lf !== applied) out.push({ k: 'factor', text: 'Loss factor ' + qty(lf, 2) + ' where the mix applies ' + qty(applied, 2) });
     if (r && r.partial && r.fit) out.push({ k: 'partial', text: 'Partial package kept: ' + fitQty(r.fit, r.fit.per) + ' a batch' });
     if (l.supplier) out.push({ k: 'supplier', text: l.supplier + ' only' });
     if (Object.keys(l.costs || {}).length) out.push({ k: 'cost', text: 'Cost typed over for this mix' });
@@ -1400,8 +1405,8 @@
         var lfIn = $('[data-lf="' + l.ingredient_id + '"]'), applied = w.man.multiplier, lf = lineFactor(l, applied);
         if (lfIn) {
           var rawLf = String(l.factor || '').trim(), badLf = rawLf !== '' && !(num(rawLf) >= 0.5 && num(rawLf) <= 3);
-          if (lfIn !== document.activeElement) { lfIn.value = badLf ? rawLf : qty(lf, 4); lfIn.classList.toggle('err', badLf); }
-          lfIn.classList.toggle('changed', lf !== applied); lfIn.title = lf !== applied ? 'Set apart from the applied factor of ' + qty(applied, 3) + '. Clear the box to follow it again.' : 'Follows the applied factor';
+          if (lfIn !== document.activeElement) { lfIn.value = badLf ? rawLf : qty(lf, 2); lfIn.classList.toggle('err', badLf); }
+          lfIn.classList.toggle('changed', lf !== applied); lfIn.title = lf !== applied ? 'Set apart from the applied factor of ' + qty(applied, 2) + '. Exact: ' + qty(lf, 4) + '. Clear the box to follow it again.' : 'Follows the applied factor';
         }
         /* A factor outside 0.5 to 3 (usually from yards typed for the line) cannot be used, but the boxes
            still show the yards it stands for, so total and per batch agree with what was typed. */
@@ -1433,7 +1438,7 @@
       var mainTr = pb.closest('tr'), isPart = !!(r && Y && r.partial && r.fit);
       /* The whole-package options and the sizes in stock stay folded away until asked for, so the table reads one ingredient a line. */
       var actEl = $('[data-act="' + l.ingredient_id + '"]');
-      if (actEl) { var allY = rawSum(w); actEl.textContent = r && Y && r.yards > 0 && allY > 0 ? qty(r.yards / allY * 100, 1) + '%' : '—'; }
+      if (actEl) { var allY = rawSum(w); actEl.textContent = r && Y && r.yards > 0 && allY > 0 ? actPct(r.yards / allY * 100) : '—'; }
       showPct(l);
       var bandEl = $('[data-fit="' + l.ingredient_id + '"]'), dOpen = detailOpen(l.ingredient_id), hasDetail = isPart;
       var nOpt = isPart ? [r.fit.down, r.fit.up, r.fit.few].filter(Boolean).length : 0;
@@ -1477,11 +1482,11 @@
     function costCell(b) { return !b.n || !Y ? '—' : money(b.cost) + (b.short ? ' +' : ''); }
     $('#bPct').textContent = qty(w.man.pct, good ? 2 : 3) + '%';
     var apart = w.man.rows.filter(function (r) { return r.basis === 'volume' && r.factor && r.factor !== w.man.multiplier; }).length;
-    $('#bLf').textContent = bulk.n ? qty(w.man.actualMultiplier, 3) : '—';
+    $('#bLf').textContent = bulk.n ? qty(w.man.actualMultiplier, 2) : '—';
     $('#bAct').textContent = Y && rawSum(w) > 0 ? '100%' : '—';
-    $('#multActual').textContent = bulk.n ? qty(w.man.actualMultiplier, 3) : '—';
+    $('#multActual').textContent = bulk.n ? qty(w.man.actualMultiplier, 2) : '—';
     $('#multNote').textContent = !bulk.n ? 'Worked out from each bulk material\'s loss factor and its share of the mix.'
-      : apart ? apart + ' ' + plural('line', apart) + ' set apart from the applied ' + qty(w.man.multiplier, 3) + '. ' + (Y ? qty(Y) + ' finished yards takes ' + qty(w.man.rawYards) + ' yards of bulk material.' : '')
+      : apart ? apart + ' ' + plural('line', apart) + ' set apart from the applied ' + qty(w.man.multiplier, 2) + '. ' + (Y ? qty(Y) + ' finished yards takes ' + qty(w.man.rawYards) + ' yards of bulk material.' : '')
       : 'Every line uses the applied factor.' + (Y ? ' ' + qty(Y) + ' finished yards takes ' + qty(w.man.rawYards) + ' yards of bulk material.' : '');
     $('#bPer').textContent = Y && bulk.n ? qty(bulk.yards / w.batches) + ' yd' : '—';
     $('#bTot').textContent = Y && bulk.n ? qty(bulk.yards) + ' yd' : '—';
@@ -1526,7 +1531,7 @@
         '<span><b>' + esc(qty(w.man.rawPerBatch)) + ' yd</b> per batch</span>' +
         '<span><b>' + esc(qty(w.man.rawYards)) + ' yd</b> of bulk material</span>' +
         '<span><b>' + esc(qty(Y)) + ' yd</b> finished <span class="muted">(' + esc(unitsText(Y)) + ')</span></span>' +
-        '<span>Loss factor, actual <b>' + esc(bulk.n ? qty(w.man.actualMultiplier, 3) : '—') + '</b></span>' +
+        '<span>Loss factor, actual <b>' + esc(bulk.n ? qty(w.man.actualMultiplier, 2) : '—') + '</b></span>' +
         '<span><b>' + esc(w.man.rows.length ? money(w.man.cost / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard</span>';
   }
   /* Where the mix stands with its two approvals, and the partial packages being signed off. */
@@ -1685,10 +1690,12 @@
     var html = items.map(function (x) {
       var cf = M.packCf(x), key = Math.round(cf * 100), first = !seen[key]; seen[key] = 1;
       var u = inUse[x.id], each = u ? u.perBatch : 0, sh = short[x.stockName || x.name];
-      var allRaw = rawSum(w), share = u && allRaw > 0 && !r.partial ? qty(each * cf * B / 27 / allRaw * 100, 1) + '%' : '';
+      var allRaw = rawSum(w), share = u && allRaw > 0 && !r.partial ? actPct(each * cf * B / 27 / allRaw * 100) : '';
       function box(all) {
         if (!first && !u) return '<span class="muted">not used</span>';
-        var n = all ? each * B : each, attr = all ? 'data-pkall' : 'data-pkeach';
+        var n = all ? each * B : each, attr = all ? 'data-pkall' : 'data-pkeach', opens = n;
+        /* A partial shows what the batch really takes (2.96 bales), so whole numbers in these boxes always mean whole packages. */
+        if (x.id === partId && cf > 0) n = M.round((partUsed / cf) * (all ? B : 1), 2);
         if (x.by_cf) {                                    /* measured by the cubic foot: the tote count is for inventory */
           return '<span class="pkcell"><input class="numin pkin" inputmode="decimal" ' + attr + '="' + esc(x.id) + '" data-line="' + esc(id) + '" data-cf="1" value="' + (Y ? esc(qty(n * cf)) : '') + '"' + (Y ? '' : ' disabled placeholder="needs mix size"') +
             ' aria-label="' + esc(x.stockName + ' cubic feet' + (all ? ' in all' : ' in each batch')) + '"><span class="muted pku">cu ft</span></span>' +
@@ -1696,8 +1703,8 @@
         }
         return '<span class="pkcell"><input class="numin pkin" inputmode="decimal" ' + attr + '="' + esc(x.id) + '" data-line="' + esc(id) + '" value="' + (Y ? esc(qty(n)) : '') + '"' + (Y ? '' : ' disabled placeholder="needs mix size"') +
           ' aria-label="' + esc(packName(x.package, cf, 2, x.packedCf) + (all ? ' in all' : ' in each batch')) + '"><span class="muted pku">' + esc(plural(x.package, n === 1 ? 1 : 2)) + '</span></span>' +
-          (x.id === partId ? '<span class="sub"><span class="tag bad">Partial</span> uses ' + esc(qty(partUsed * (all ? B : 1))) + ' of ' + esc(qty(partOf * (all ? B : 1))) + ' cu ft' +
-            (all ? '' : ' · <button type="button" class="linkbtn" data-pkwhole="' + esc(x.id) + '" data-line="' + esc(id) + '" data-val="' + esc(each) + '" title="Change the percent so each batch takes exactly the whole packages shown">use it whole</button>') + '</span>' : '');
+          (x.id === partId ? '<span class="sub"><span class="tag bad">Partial</span> opens ' + esc(whole(opens)) + ', uses ' + esc(qty(partUsed * (all ? B : 1))) + ' of ' + esc(qty(partOf * (all ? B : 1))) + ' cu ft' +
+            (all ? '' : ' · <button type="button" class="linkbtn" data-pkwhole="' + esc(x.id) + '" data-line="' + esc(id) + '" data-val="' + esc(each) + '" title="Move this line\'s loss factor so each batch takes exactly the whole packages it opens">use it whole</button>') + '</span>' : '');
       }
       return '<tr class="sizerow' + (u ? ' using' : '') + (r && r.partial ? ' haspart' : '') + '" data-for="' + esc(id) + '"><td><span class="szname">&#8627; ' + esc(x.by_cf ? 'By the cubic foot' : packName(x.package, cf, 1, x.packedCf)) + '</span>' +
         (x.by_cf ? '<span class="sub">Stocked in ' + esc(packName(x.package, cf, 2, x.packedCf)) + ', for inventory only</span>' : '') +
