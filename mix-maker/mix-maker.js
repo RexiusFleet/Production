@@ -1742,7 +1742,9 @@
       var last = r.parts.reduce(function (m, x) { return !m || x.cf < m.cf ? x : m; }, null);
       partId = last.item_id; partOf = last.perBatch * last.cf; partUsed = Math.max(0, partOf - (opened - r.cf));
     }
-    var seen = {}, rawY = Y ? Y * lineFactor(l, w.man.multiplier) : 0, short = {};
+    var seen = {}, rawY = Y ? Y * lineFactor(l, w.man.multiplier) : 0, short = {}, typedC = typedCosts([l]);
+    /* what each size adds to the line's cost; a partial is charged for what is used, as the line total is */
+    var openedCf = ((show && !unchosen && r.parts) || []).reduce(function (t, x) { return t + x.perBatch * x.cf; }, 0), useScale = show && r.partial && openedCf > 0 ? r.cf / openedCf : 1;
     ((show && r.short) || []).forEach(function (x) { short[x.name] = x; });
     var html = items.map(function (x) {
       var cf = M.packCf(x), key = Math.round(cf * 100), first = !seen[key]; seen[key] = 1;
@@ -1768,7 +1770,13 @@
         '<span class="sub">' + esc(x.stockName) + (x.reserved.length ? ' <span class="tag">Held for this customer</span>' : '') + '</span></td>' +
         '<td></td><td></td><td class="n mono muted">' + esc(share) + '</td>' +
         '<td class="n">' + box(true) + '</td><td class="n">' + box(false) + '</td>' +
-        '<td class="n">' + onHandText(x) + (sh ? '<span class="sub badtext">needs ' + esc(whole(sh.need)) + '</span>' : '') + '</td><td class="n">' + costBox(l, x) + '</td><td></td><td></td></tr>';
+        '<td class="n">' + onHandText(x) + (sh ? '<span class="sub badtext">needs ' + esc(whole(sh.need)) + '</span>' : '') + '</td><td class="n">' + costBox(l, x) + '</td>' +
+        '<td class="n mono" data-sizecost="' + esc(x.id) + '">' + (function () {
+          if (!u) return '';
+          if (x.customerSupplied) return esc(money(0));
+          var c = typedC[x.id] != null ? typedC[x.id] : x.cost;
+          return c == null || isNaN(Number(c)) ? '—' : esc(money(each * B * Number(c) * useScale));
+        })() + '</td><td></td></tr>';
     }).join('');
     mainTr.insertAdjacentHTML('afterend', html);
     if (focusKey) { var k = focusKey.split('='), el = document.querySelector('tr.sizerow[data-for="' + id + '"] [data-' + k[0] + '="' + k[1] + '"]'); if (el) { el.focus(); if (el.select) el.select(); } }

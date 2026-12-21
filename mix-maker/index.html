@@ -295,6 +295,20 @@ tr.sizerow.haspart>td:first-child{box-shadow:inset 4px 0 0 var(--bad)}
 .pkcell{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.pkin{width:64px}.pku{font-size:.8rem;min-width:34px;text-align:left}
 tr.gdetail td:empty,tr.gdetail .gband:empty{display:none;padding:0}
 tr.opthead>td{font-size:.84rem;padding:8px 12px 4px 30px;border-bottom:0}tr.optrow.mine>td{background:rgba(46,125,50,.08)}
+#bulkBody tr.sizerow,#addBody tr.sizerow{cursor:default}#bulkBody tr.sizerow:hover>td{background:rgba(0,0,0,.018)}
+/* the ingredient tables fit the window instead of running off its right edge */
+.recipe .scroll>table>thead th{white-space:normal;line-height:1.25;vertical-align:bottom}
+@media (max-width:1250px){
+  .recipe .scroll>table{font-size:.8rem}
+  .recipe .scroll>table>*>tr>th,.recipe .scroll>table>*>tr>td{padding-left:4px;padding-right:4px}
+  .recipe table .numin{width:58px;padding:4px 5px}.recipe table .lfin{width:48px}.recipe table .costin .numin{width:60px}
+  .recipe table .costin{flex-wrap:wrap;justify-content:flex-end;gap:2px}.recipe table .costin .u{min-width:0}
+  .recipe table td .costin+.sub{white-space:normal}
+  .recipe table .pkcell{flex-direction:column;align-items:flex-end;gap:1px}.recipe table .pkin{width:54px}.recipe table .pku{min-width:0;font-size:.72rem}
+  .recipe tfoot td{white-space:normal}
+  .recipe table .fixrow td.mono{white-space:normal}
+  .batchbar{gap:6px 12px;font-size:.76rem;padding:0 10px}.batchbar b{font-size:.84rem}
+}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -353,6 +367,6 @@ tr.opthead>td{font-size:.84rem;padding:8px 12px 4px 30px;border-bottom:0}tr.optr
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=19"></script>
-<script src="mix-maker.js?v=65"></script>
+<script src="mix-maker.js?v=66"></script>
 </body>
 </html>
