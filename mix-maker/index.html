@@ -319,7 +319,7 @@ tr.opthead b{font-family:var(--f-mono);font-size:.9rem}.optu{font-family:var(--f
    white inside a heavy outline. Colour is left for warnings. */
 table.flow{--work:rgba(0,0,0,.055);--act-line:var(--ink)}
 table.flow thead tr.grp th{white-space:nowrap;overflow:hidden;height:24px;padding-top:4px;padding-bottom:4px;text-align:center;font-size:.66rem;letter-spacing:.12em;background:var(--surface);color:var(--muted)}
-table.flow thead tr.grp th.g-act{background:var(--bar);color:var(--bar-ink);font-weight:700;border-left:2px solid var(--act-line);border-right:2px solid var(--act-line)}
+table.flow thead tr.grp th.g-act{background:var(--accent);color:var(--accent-ink);font-weight:700;border-left:2px solid var(--act-line);border-right:2px solid var(--act-line)}
 @media (min-width:0){.recipe .scroll>table.flow>thead tr.grp+tr th{top:calc(var(--barh,38px) + 24px)}}
 table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(2),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(3),
 table.flow>tfoot>tr>td:nth-child(2),table.flow>tfoot>tr>td:nth-child(3){background-image:linear-gradient(var(--work),var(--work));color:var(--muted)}
@@ -334,8 +334,8 @@ table.flow>tbody>tr.ingrow>td:nth-child(n+4):nth-child(-n+6) .numin,table.flow>t
 table.flow>tbody>tr.ingrow>td:nth-child(2) .numin,table.flow>tbody>tr.ingrow>td:nth-child(3) .numin{background:var(--surface);color:var(--muted)}
 /* package options are choices, not warnings: plain rows, the one in use marked by weight alone */
 /* the package options are the one dark block in the table, so the choice to be made stands out: a soft slate, not the near-black of the bar */
-table.flow{--optbg:#46534B;--optink:#F4F7F3}
-@media (prefers-color-scheme:dark){table.flow{--optbg:#2B362F;--optink:#E8EEE9}}
+table.flow{--optbg:#46534B;--opthd:#37423B;--optink:#F4F7F3}
+@media (prefers-color-scheme:dark){table.flow{--optbg:#2B362F;--opthd:#202923;--optink:#E8EEE9}}
 table.flow>tbody>tr.opthead:not(.notesrow):not(.gdetail)>td,table.flow>tbody>tr.optrow:not(.notesrow):not(.gdetail)>td{background:var(--optbg) !important;background-image:none !important;color:var(--optink) !important;border-bottom:0;box-shadow:none;border-left-color:rgba(255,255,255,.35);border-right-color:rgba(255,255,255,.35)}
 table.flow tr.opthead>td{border-top:0;padding-top:12px}
 table.flow tr.opthead .opth,table.flow tr.opthead .sub,table.flow tr.opthead .optu,table.flow tr.optrow .sub,table.flow tr.optrow .muted,table.flow tr.optrow .fixexp,table.flow tr.optrow .fixopt{color:inherit;opacity:.72}
@@ -349,8 +349,9 @@ table.flow>tbody>tr.optrow:last-of-type>td{padding-bottom:10px}
 .optparts{display:flex;flex-direction:column;gap:5px;min-width:0}
 .optpart{display:block;white-space:nowrap}.optn .fixexp{white-space:nowrap}
 @media (max-width:1000px){.optpart{white-space:normal}}
-.optq{display:inline-block;min-width:1.9em;margin-right:3px;padding:1px 7px;border-radius:4px;background:var(--optink);color:var(--optbg);font-family:var(--f-mono);font-weight:800;font-size:1rem;line-height:1.35;text-align:center}
-.optn{font-weight:400}.optn .fixexp{opacity:.6;font-size:.8rem}
+.optq{display:inline-block;min-width:2.3em;margin-right:3px;padding:1px 7px;border-radius:4px;background:var(--optink);color:var(--optbg);font-family:var(--f-mono);font-weight:800;font-size:1rem;line-height:1.35;text-align:center}
+.optn{font-weight:400}.optn b{font-weight:700}.optn .fixexp{opacity:.6;font-size:.8rem;font-weight:400}
+table.flow>tbody>tr.opthead:not(.notesrow):not(.gdetail)>td{background:var(--opthd) !important}
 .optplus{display:inline-block;width:.9em;opacity:.7;font-weight:700}
 table.flow tr.optrow.mine .optn{font-weight:700}
 /* On hand is hidden in the recipe tables for now. Delete this block to bring the column back. */
@@ -414,6 +415,6 @@ table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow)
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=20"></script>
-<script src="mix-maker.js?v=82"></script>
+<script src="mix-maker.js?v=83"></script>
 </body>
 </html>
