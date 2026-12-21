@@ -301,7 +301,7 @@ tr.opthead b{font-family:var(--f-mono);font-size:.9rem}.optu{font-family:var(--f
 /* package boxes carry their unit underneath, so the columns stay as narrow as the yard boxes */
 .recipe table .pkcell{flex-direction:column;align-items:flex-end;gap:1px}.recipe table .pku{min-width:0;font-size:.72rem}
 .recipe .scroll>table>*>tr>td:first-child{overflow-wrap:anywhere}.recipe table .supsel{max-width:180px}tr.optrow.mine>td{background:rgba(46,125,50,.08)}
-#bulkBody tr.sizerow,#addBody tr.sizerow{cursor:default}#bulkBody tr.sizerow:hover>td{background:rgba(0,0,0,.018)}
+#bulkBody tr.sizerow,#addBody tr.sizerow{cursor:default}#bulkBody tr.sizerow:hover>td{background-color:rgba(0,0,0,.018)}
 /* the ingredient tables fit the window instead of running off its right edge */
 .recipe .scroll>table>thead th{white-space:normal;line-height:1.25;vertical-align:bottom}
 @media (max-width:1300px){
@@ -314,6 +314,25 @@ tr.opthead b{font-family:var(--f-mono);font-size:.9rem}.optu{font-family:var(--f
   .recipe tfoot td{white-space:normal}
   .batchbar{gap:2px 12px;font-size:.76rem;padding:5px 10px}.batchbar b{font-size:.84rem}
 }
+/* The bulk table reads left to right as the work goes: working numbers (target %, loss factor) set the
+   target; the actual columns (actual %, total, per batch) are what goes in. Each group has its own band. */
+table.flow{--work:rgba(183,121,31,.09);--act:rgba(45,106,67,.10);--act-line:rgba(45,106,67,.55)}
+table.flow thead tr.grp th{height:24px;padding-top:4px;padding-bottom:4px;text-align:center;font-size:.66rem;letter-spacing:.12em}
+table.flow thead tr.grp th.g-work{background:rgba(183,121,31,.22);color:var(--ink)}
+table.flow thead tr.grp th.g-act{background:rgba(45,106,67,.28);color:var(--ink);font-weight:700;border-left:2px solid var(--act-line);border-right:2px solid var(--act-line)}
+@media (min-width:0){.recipe .scroll>table.flow>thead tr.grp+tr th{top:calc(var(--barh,38px) + 24px)}}
+table.flow>thead>tr:not(.grp)>th:nth-child(2),table.flow>thead>tr:not(.grp)>th:nth-child(3),
+table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(2),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(3),
+table.flow>tfoot>tr>td:nth-child(2),table.flow>tfoot>tr>td:nth-child(3){background-image:linear-gradient(var(--work),var(--work))}
+table.flow>thead>tr:not(.grp)>th:nth-child(n+4):nth-child(-n+6),
+table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(n+4):nth-child(-n+6),
+table.flow>tfoot>tr>td:nth-child(n+4):nth-child(-n+6){background-image:linear-gradient(var(--act),var(--act))}
+table.flow>thead>tr:not(.grp)>th:nth-child(4),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(4),table.flow>tfoot>tr>td:nth-child(4){border-left:2px solid var(--act-line)}
+table.flow>thead>tr:not(.grp)>th:nth-child(6),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(6),table.flow>tfoot>tr>td:nth-child(6){border-right:2px solid var(--act-line)}
+table.flow>tbody>tr.ingrow>td:nth-child(n+4):nth-child(-n+6),table.flow>tbody>tr.sizerow.using>td:nth-child(n+4):nth-child(-n+6){font-weight:700}
+table.flow>tbody>tr.ingrow>td:nth-child(n+4):nth-child(-n+6) .numin,table.flow>tbody>tr.sizerow>td:nth-child(n+4):nth-child(-n+6) .numin{font-weight:700;background:var(--surface)}
+table.flow>tbody>tr.ingrow>td:nth-child(2) .numin,table.flow>tbody>tr.ingrow>td:nth-child(3) .numin{border-style:dashed}
+table.flow>tbody>tr.opthead>td:nth-child(2),table.flow>tbody>tr.optrow>td:nth-child(2){font-weight:400}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -372,6 +391,6 @@ tr.opthead b{font-family:var(--f-mono);font-size:.9rem}.optu{font-family:var(--f
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=20"></script>
-<script src="mix-maker.js?v=73"></script>
+<script src="mix-maker.js?v=74"></script>
 </body>
 </html>

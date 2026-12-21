@@ -781,7 +781,9 @@
       '<small>Fills in the Loss factor box on every bulk material. Change a line\'s own box to set it apart. 1.3 means 40 finished yards takes 52 yards of that material.</small></label>' +
       '<div class="lfbox">Volume Loss Factor, actual for this mix <span class="readout mono" id="multActual">—</span>' +
       '<small id="multNote"></small></div></div>' +
-      '<div class="scroll"><table><thead><tr><th>Ingredient</th><th class="n">Target % of mix</th><th class="n">Loss factor</th><th class="n" title="The real share this line is of all the bulk material going in, after loss factors and package sizes">Actual %</th><th class="n">Total, yd</th>' +
+      '<div class="scroll"><table class="flow"><thead><tr class="grp"><th></th><th colspan="2" class="g-work" title="What the rep types to set the target: mix size × loss factor × target %">Working · sets the target</th>' +
+      '<th colspan="3" class="g-act" title="What really goes into the mix once packages or amounts are settled">Actual · what goes in</th><th colspan="4"></th></tr>' +
+      '<tr><th>Ingredient</th><th class="n">Target % of mix</th><th class="n">Loss factor</th><th class="n" title="The real share this line is of all the bulk material going in, after loss factors and package sizes">Actual %</th><th class="n">Total, yd</th>' +
       '<th class="n">Per batch, yd</th><th class="n">On hand</th><th class="n">Cost each</th><th class="n">Cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
       '<tfoot><tr><td>All bulk materials</td><td class="n mono" id="bPct"></td><td class="n mono" id="bLf"></td><td class="n mono" id="bAct"></td><td class="n mono" id="bTot"></td>' +
       '<td class="n mono" id="bPer"></td><td></td><td></td><td class="n mono" id="bCost"></td><td></td></tr></tfoot></table></div>' +
