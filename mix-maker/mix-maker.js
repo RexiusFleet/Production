@@ -781,8 +781,8 @@
       '<small>Fills in the Loss factor box on every bulk material. Change a line\'s own box to set it apart. 1.3 means 40 finished yards takes 52 yards of that material.</small></label>' +
       '<div class="lfbox">Volume Loss Factor, actual for this mix <span class="readout mono" id="multActual">—</span>' +
       '<small id="multNote"></small></div></div>' +
-      '<div class="scroll"><table class="flow"><thead><tr class="grp"><th></th><th colspan="2" class="g-work" title="What the rep types to set the target: mix size × loss factor × target %">Working · sets the target</th>' +
-      '<th colspan="3" class="g-act" title="What really goes into the mix once packages or amounts are settled">Actual · what goes in</th><th colspan="4"></th></tr>' +
+      '<div class="scroll"><table class="flow"><thead><tr class="grp"><th></th><th colspan="2" class="g-work" title="What the rep types to set the target: mix size × loss factor × target %">Working</th>' +
+      '<th colspan="3" class="g-act" title="What really goes into the mix once packages or amounts are settled">Actual</th><th colspan="4"></th></tr>' +
       '<tr><th>Ingredient</th><th class="n">Target % of mix</th><th class="n">Loss factor</th><th class="n" title="The real share this line is of all the bulk material going in, after loss factors and package sizes">Actual %</th><th class="n">Total, yd</th>' +
       '<th class="n">Per batch, yd</th><th class="n">On hand</th><th class="n">Cost each</th><th class="n">Cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
       '<tfoot><tr><td>All bulk materials</td><td class="n mono" id="bPct"></td><td class="n mono" id="bLf"></td><td class="n mono" id="bAct"></td><td class="n mono" id="bTot"></td>' +
@@ -899,7 +899,12 @@
     }
     $('#batches').addEventListener('input', function (e) { var v = e.target.value.trim(), okB = v === '' || (Math.round(num(v)) >= 1 && Math.round(num(v)) <= 50); e.target.classList.toggle('err', !okB); if (okB) setBatches(v); });
     $('#batchHelp').addEventListener('click', function (e) { var b = e.target.closest('[data-usebatch]'); if (b) { e.preventDefault(); setBatches(b.dataset.usebatch); } });
-    $('#mult').addEventListener('input', function (e) { E.multiplier = e.target.value; drawCalc(); });
+    $('#mult').addEventListener('input', function (e) {
+      E.multiplier = e.target.value;
+      /* a new applied factor moves the target of every packaged line that follows it: bring their options back */
+      E.lines.forEach(function (l) { if (String(l.factor || '').trim() === '' && chosenPacks(l)) E.fix[l.ingredient_id] = true; });
+      drawCalc();
+    });
     $('#margin').addEventListener('input', function (e) { E.margin = e.target.value; drawCalc(); });
     $('#mPrice').addEventListener('input', function (e) { E.price = e.target.value; drawCalc(); });
     $('#mPriceBag').addEventListener('input', function (e) { E.priceBag = e.target.value; drawCalc(); });
