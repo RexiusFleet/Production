@@ -333,7 +333,7 @@
   function setChosen(l, counts) {
     var k = curPackKey(), clean = {}; if (!k) return;
     Object.keys(counts).forEach(function (id) { if (Number(counts[id]) > 0) clean[id] = M.round(Number(counts[id]), 4); });
-    l.packs = Object.assign({}, l.packs || {}); l.packs[k] = clean; l.factor = '';   /* the packages are what goes in now, not a factor */
+    l.packs = Object.assign({}, l.packs || {}); l.packs[k] = clean;   /* the loss factor stays as set: it belongs to the target, the packages are the actual */
   }
   /* Ways to reach a packaged ingredient's target, one to a row under the same columns, each with what it costs. */
   function optionRows(l, r, w, Y) {
@@ -926,7 +926,7 @@
         if (t.dataset.lf) {                              /* this line's own loss factor; the applied one again when cleared or matched */
           var lv = t.value.trim(), ln = num(lv), okLf = lv === '' || (ln >= 0.5 && ln <= 3);
           l.factor = lv === '' || (okLf && ln === editorRecipe().multiplier) ? '' : lv;
-          if (chosenPacks(l)) delete l.packs[curPackKey()];   /* a factor typed by hand takes over from the packages chosen */
+          if (chosenPacks(l)) E.fix[id] = true;   /* a new factor moves the target: the packages stay, the options come back */
           t.classList.toggle('err', !okLf); drawCalc(); return;
         }
         /* Yards (or pounds) typed for one batch or for the whole order: work back to the percent (or dose). */
@@ -1507,11 +1507,6 @@
       var eachB = '';
       var lead = unchosen ? '<span class="tag warn">Packages not chosen</span> <span class="muted">The target is <b>' + esc(qty(r.cf)) + ' cu ft</b> a batch. Pick an option, or type the packages.</span> '
         : isPart ? partialTag(r) + ' ' : eachB;
-      if (ing.source === 'group' && r && r.picked) {     /* the loss factor that the chosen packages amount to */
-        var lfP = $('[data-lf="' + l.ingredient_id + '"]'), tgtY = Y * num(l.amount) / 100, lfN = $('[data-lfnote="' + l.ingredient_id + '"]');
-        if (lfP && lfP !== document.activeElement && tgtY > 0) { lfP.value = qty(r.yards / tgtY, 2); lfP.classList.remove('err'); lfP.classList.add('changed'); lfP.title = 'From the packages chosen: ' + qty(r.yards / tgtY, 4) + ' times the target. Type a factor here to go back to working from the target.'; }
-        if (lfN) lfN.textContent = '';
-      }
       var fnote = $('[data-fitnote="' + l.ingredient_id + '"]'); if (fnote) fnote.innerHTML = lead +
         (hasDetail && what ? '<button type="button" class="linkbtn dtog" data-dtoggle="' + esc(l.ingredient_id) + '" aria-expanded="' + (dOpen ? 'true' : 'false') + '">' + (dOpen ? '&#9652; Hide ' : '&#9662; Show ') + esc(what) + '</button>' : '');
       if (ing.source === 'group') drawFit(l, ing, r, Y, w.batches);

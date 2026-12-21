@@ -438,7 +438,7 @@ var MixMath = (function () {
           pp.push({ index: idx, cf: packCf(i), count: c });
           if (Math.abs(c - Math.round(c)) > 1e-6 && !(sizes[idx].half && Math.abs(c * 2 - Math.round(c * 2)) < 1e-6)) clean = false;
         });
-        if (pp.length) { picked = { cf: round(pp.reduce(function (t, p) { return t + p.count * p.cf; }, 0), 4), parts: pp, clean: clean }; row.wantCf = round(Y * m * amount / 100 * CF_PER_YARD / B, 2); target = picked.cf; row.targetCf = round(target, 2); row.picked = true; }
+        if (pp.length) { picked = { cf: round(pp.reduce(function (t, p) { return t + p.count * p.cf; }, 0), 4), parts: pp, clean: clean }; row.wantCf = round(target, 2); target = picked.cf;   /* the target keeps the line's loss factor; the packages are the actual */ row.targetCf = round(target, 2); row.picked = true; }
       }
       var f = !items.length ? null : loose ? (function () { var x = { cf: round(target, 4), parts: target > 0 ? [{ index: 0, cf: packCf(items[0]), count: target / packCf(items[0]) }] : [] }; return { down: x, up: x, exact: true, smallest: 0 }; })()
         : picked && picked.clean ? { down: picked, up: picked, exact: true, smallest: 0 }
