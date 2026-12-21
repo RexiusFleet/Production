@@ -333,15 +333,17 @@ table.flow>tbody>tr.ingrow>td:nth-child(n+4):nth-child(-n+6).muted{color:var(--i
 table.flow>tbody>tr.ingrow>td:nth-child(n+4):nth-child(-n+6) .numin,table.flow>tbody>tr.sizerow>td:nth-child(n+4):nth-child(-n+6) .numin{font-weight:700;background:var(--surface);border-color:var(--ink);color:var(--ink)}
 table.flow>tbody>tr.ingrow>td:nth-child(2) .numin,table.flow>tbody>tr.ingrow>td:nth-child(3) .numin{background:var(--surface);color:var(--muted)}
 /* package options are choices, not warnings: plain rows, the one in use marked by weight alone */
-/* the package options are the one dark block in the table, so the choice to be made stands out */
-table.flow>tbody>tr.opthead:not(.notesrow):not(.gdetail)>td,table.flow>tbody>tr.optrow:not(.notesrow):not(.gdetail)>td{background:var(--bar) !important;background-image:none !important;color:var(--bar-ink) !important;border-bottom:0;box-shadow:none;border-left-color:rgba(255,255,255,.35);border-right-color:rgba(255,255,255,.35)}
+/* the package options are the one dark block in the table, so the choice to be made stands out: a soft slate, not the near-black of the bar */
+table.flow{--optbg:#46534B;--optink:#F4F7F3}
+@media (prefers-color-scheme:dark){table.flow{--optbg:#2B362F;--optink:#E8EEE9}}
+table.flow>tbody>tr.opthead:not(.notesrow):not(.gdetail)>td,table.flow>tbody>tr.optrow:not(.notesrow):not(.gdetail)>td{background:var(--optbg) !important;background-image:none !important;color:var(--optink) !important;border-bottom:0;box-shadow:none;border-left-color:rgba(255,255,255,.35);border-right-color:rgba(255,255,255,.35)}
 table.flow tr.opthead>td{border-top:0;padding-top:12px}
 table.flow tr.opthead .opth,table.flow tr.opthead .sub,table.flow tr.opthead .optu,table.flow tr.optrow .sub,table.flow tr.optrow .muted,table.flow tr.optrow .fixexp,table.flow tr.optrow .fixopt{color:inherit;opacity:.72}
 table.flow tr.opthead td:first-child .opth{opacity:1}
 table.flow tr.optrow>td{border-top:1px solid rgba(255,255,255,.14)}
 table.flow tr.optrow.mine>td{font-weight:700}
-table.flow tr.optrow .btn.sm{background:var(--bar-ink);color:var(--bar);border-color:var(--bar-ink);font-weight:700}
-table.flow tr.optrow .tag.ok{background:transparent;color:var(--bar-ink);border-color:var(--bar-ink)}
+table.flow tr.optrow .btn.sm{background:var(--optink);color:var(--optbg);border-color:var(--optink);font-weight:700}
+table.flow tr.optrow .tag.ok{background:transparent;color:var(--optink);border-color:var(--optink)}
 table.flow>tbody>tr.optrow:last-of-type>td{padding-bottom:10px}
 /* On hand is hidden in the recipe tables for now. Delete this block to bring the column back. */
 table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(7),table.flow>tfoot>tr>td:nth-child(7),
@@ -404,6 +406,6 @@ table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow)
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=20"></script>
-<script src="mix-maker.js?v=78"></script>
+<script src="mix-maker.js?v=79"></script>
 </body>
 </html>
