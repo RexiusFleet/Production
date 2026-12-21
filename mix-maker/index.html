@@ -345,6 +345,14 @@ table.flow tr.optrow.mine>td{font-weight:700}
 table.flow tr.optrow .btn.sm{background:var(--optink);color:var(--optbg);border-color:var(--optink);font-weight:700}
 table.flow tr.optrow .tag.ok{background:transparent;color:var(--optink);border-color:var(--optink)}
 table.flow>tbody>tr.optrow:last-of-type>td{padding-bottom:10px}
+.optline{display:flex;gap:8px;align-items:baseline}.optline .fixopt{flex:none;margin-right:0}
+.optparts{display:flex;flex-direction:column;gap:5px;min-width:0}
+.optpart{display:block;white-space:nowrap}.optn .fixexp{white-space:nowrap}
+@media (max-width:1000px){.optpart{white-space:normal}}
+.optq{display:inline-block;min-width:1.9em;margin-right:3px;padding:1px 7px;border-radius:4px;background:var(--optink);color:var(--optbg);font-family:var(--f-mono);font-weight:800;font-size:1rem;line-height:1.35;text-align:center}
+.optn{font-weight:400}.optn .fixexp{opacity:.6;font-size:.8rem}
+.optplus{display:inline-block;width:.9em;opacity:.7;font-weight:700}
+table.flow tr.optrow.mine .optn{font-weight:700}
 /* On hand is hidden in the recipe tables for now. Delete this block to bring the column back. */
 table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(7),table.flow>tfoot>tr>td:nth-child(7),
 #addBody>tr:not(.notesrow)>td:nth-child(5):not([colspan]),table:has(>#addBody)>thead>tr>th:nth-child(5),table:has(>#addBody)>tfoot>tr>td:nth-child(5){display:none}
@@ -406,6 +414,6 @@ table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow)
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=20"></script>
-<script src="mix-maker.js?v=79"></script>
+<script src="mix-maker.js?v=82"></script>
 </body>
 </html>

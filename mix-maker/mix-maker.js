@@ -352,9 +352,13 @@
       var cost = 0, known = true, yd = o.cf * B / 27;
       o.parts.forEach(function (q) { var c = typed[q.item_id] != null ? typed[q.item_id] : q.cost; if (c == null || isNaN(c)) known = false; else cost += q.count * B * c; });
       var mine = !!cur && o.parts.length === Object.keys(cur).length && o.parts.every(function (q) { return Math.abs((Number(cur[q.item_id]) || 0) - q.count) < 1e-6; });
-      var text = o.parts.map(function (q) { return pkn(q.count) + ' × ' + packName(q.package, q.cf, q.count > 1 ? 2 : 1, q.packed); }).join(' + ');
-      return '<tr class="fixrow optrow' + (mine ? ' mine' : '') + '" data-for="' + esc(l.ingredient_id) + '"><td><span class="fixopt">&#8627; ' + esc(String(k + 1)) + '.</span> <b>' +
-          esc(text).replace(/(\([^)]*expanded[^)]*\))/g, '<span class="muted fixexp">$1</span>') + '</b></td>' +
+      /* how many, then what: the count is a chip of its own so it reads apart from the size and name */
+      var text = o.parts.map(function (q, qi) {
+        var pk = Number(q.packed), comp = pk > 0 && Math.abs(pk - Number(q.cf)) > 0.005;   /* a compressed bale: sold size first, expanded after */
+        return '<span class="optpart">' + (qi ? '<span class="optplus">+</span> ' : '') + '<span class="optq">' + esc(pkn(q.count)) + '</span> <span class="optn">× ' +
+          esc(qty(comp ? pk : q.cf) + ' cu ft ' + plural(q.package, q.count > 1 ? 2 : 1)) + (comp ? ' <span class="fixexp">(' + esc(qty(q.cf)) + ' expanded)</span>' : '') + '</span></span>';
+      }).join(' ');
+      return '<tr class="fixrow optrow' + (mine ? ' mine' : '') + '" data-for="' + esc(l.ingredient_id) + '"><td><div class="optline"><span class="fixopt">&#8627; ' + esc(String(k + 1)) + '.</span> <div class="optparts">' + text + '</div></div></td>' +
         '<td></td><td></td><td class="n mono">' + (others + yd > 0 ? esc(actPct(yd / (others + yd) * 100)) : '') + '</td>' +
         '<td class="n mono">' + esc(qty(o.cf * B)) + '</td><td class="n mono">' + esc(qty(o.cf)) +
           '<span class="sub">' + (Math.abs(o.cf - want) < 0.005 ? 'on target' : esc(qty(Math.abs(o.cf - want))) + ' ' + (o.cf > want ? 'over' : 'under')) + '</span></td>' +
