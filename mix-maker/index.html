@@ -294,14 +294,21 @@ tr.sizerow.using .szname{font-weight:700}
 tr.sizerow.haspart>td:first-child{box-shadow:inset 4px 0 0 var(--bad)}
 .pkcell{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.pkin{width:64px}.pku{font-size:.8rem;min-width:34px;text-align:left}
 tr.gdetail td:empty,tr.gdetail .gband:empty{display:none;padding:0}
-tr.opthead>td{font-size:.84rem;padding:8px 12px 4px 30px;border-bottom:0}tr.optrow.mine>td{background:rgba(46,125,50,.08)}
+tr.opthead>td{font-size:.84rem;padding:8px 12px 4px 12px;border-bottom:0}
+.optbar{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 22px;padding:7px 12px;background:var(--bar);color:var(--bar-ink);border-radius:var(--r)}
+.optbar b{font-family:var(--f-mono);font-size:.95rem}.optbar .muted{color:inherit;opacity:.7}
+.optbar-t{font-family:var(--f-mono);font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;opacity:.75}
+tr.opthead .sub{padding-left:12px}
+/* package boxes carry their unit underneath, so the columns stay as narrow as the yard boxes */
+.recipe table .pkcell{flex-direction:column;align-items:flex-end;gap:1px}.recipe table .pku{min-width:0;font-size:.72rem}
+.recipe .scroll>table>*>tr>td:first-child{overflow-wrap:anywhere}.recipe table .supsel{max-width:180px}tr.optrow.mine>td{background:rgba(46,125,50,.08)}
 #bulkBody tr.sizerow,#addBody tr.sizerow{cursor:default}#bulkBody tr.sizerow:hover>td{background:rgba(0,0,0,.018)}
 /* the ingredient tables fit the window instead of running off its right edge */
 .recipe .scroll>table>thead th{white-space:normal;line-height:1.25;vertical-align:bottom}
-@media (max-width:1250px){
-  .recipe .scroll>table{font-size:.8rem}
+@media (max-width:1300px){
+  .recipe .scroll>table{font-size:.82rem}
   .recipe .scroll>table>*>tr>th,.recipe .scroll>table>*>tr>td{padding-left:4px;padding-right:4px}
-  .recipe table .numin{width:58px;padding:4px 5px}.recipe table .lfin{width:48px}.recipe table .costin .numin{width:60px}
+  .recipe table .numin{width:58px;padding:4px 5px}.recipe table .lfin{width:48px}.recipe table .costin .numin{width:70px}
   .recipe table .costin{flex-wrap:wrap;justify-content:flex-end;gap:2px}.recipe table .costin .u{min-width:0}
   .recipe table td .costin+.sub{white-space:normal}
   .recipe table .pkcell{flex-direction:column;align-items:flex-end;gap:1px}.recipe table .pkin{width:54px}.recipe table .pku{min-width:0;font-size:.72rem}
@@ -367,6 +374,6 @@ tr.opthead>td{font-size:.84rem;padding:8px 12px 4px 30px;border-bottom:0}tr.optr
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=19"></script>
-<script src="mix-maker.js?v=66"></script>
+<script src="mix-maker.js?v=68"></script>
 </body>
 </html>

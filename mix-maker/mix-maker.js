@@ -271,7 +271,7 @@
     }
     var share = r.basis === 'volume' ? qty(r.amount, 3) + '%' : r.basis === 'weight' ? qty(r.amount, 3) + ' lb / yd' : 'Per yard';
     if (r.kind === 'yards') return { share: share, total: qty(r.yards) + ' yd' + (r.units != null ? ' (' + qty(r.units) + ' u)' : ''), perBatch: qty(r.perBatchYards) + ' yd' };
-    if (r.kind === 'weighed') return { share: share, total: whole(r.totalLbs) + ' lb (' + qty(r.yards) + ' yd)', perBatch: whole(r.perBatchLbs) + ' lb' };
+    if (r.kind === 'weighed') return { share: share, total: qty(r.yards) + ' yd\n' + whole(r.totalLbs) + ' lb', perBatch: qty(r.yards / batches) + ' yd\n' + whole(r.perBatchLbs) + ' lb' };   /* weighed as well: yards and pounds */
     if (r.kind === 'split' || r.kind === 'package') return { share: share, total: parts('total') || '—', perBatch: parts('perBatch') || '—' };
     if (r.kind === 'fit') {                              /* one package size to a line: "1 × 3 cu ft bale" */
       var sized = function (key) { return (r.parts || []).map(function (x) { return pkn(x[key]) + ' × ' + packName(x.package, x.cf, x[key], x.packed); }).join('\n'); };
@@ -339,8 +339,13 @@
   function optionRows(l, r, w, Y) {
     var B = w.batches, opts = r.packOptions || [], typed = typedCosts([l]), others = rawSum(w) - (r.yards > 0 ? Number(r.yards) : 0);
     var want = r.wantCf != null ? r.wantCf : r.cf, cur = chosenPacks(l);
-    var head = '<tr class="fixrow opthead" data-for="' + esc(l.ingredient_id) + '"><td colspan="10">Package options for the target of <b>' + esc(qty(num(l.amount), 4)) + '%</b>: about <b>' + esc(qty(want)) + ' cu ft</b> a batch' +
-      (B > 1 ? ', ' + esc(whole(B)) + ' batches' : '') + '. Choosing one fills in the packages; the target stays as typed.</td></tr>';
+    /* the target the options are aiming at, across the top */
+    var head = '<tr class="fixrow opthead" data-for="' + esc(l.ingredient_id) + '"><td colspan="10"><div class="optbar">' +
+      '<span class="optbar-t">Package options</span>' +
+      '<span>Target <b>' + esc(qty(num(l.amount), 4)) + '%</b> of mix</span>' +
+      '<span>Total target <b>' + esc(qty(want * B)) + ' cu ft</b> <span class="muted">(' + esc(qty(want * B / 27)) + ' yd)</span></span>' +
+      '<span>Per batch target <b>' + esc(qty(want)) + ' cu ft</b>' + (B > 1 ? ' <span class="muted">× ' + esc(whole(B)) + ' batches</span>' : '') + '</span>' +
+      '</div><span class="sub">Choosing one fills in the packages. The target stays as typed.</span></td></tr>';
     return head + opts.map(function (o, k) {
       var cost = 0, known = true, yd = o.cf * B / 27;
       o.parts.forEach(function (q) { var c = typed[q.item_id] != null ? typed[q.item_id] : q.cost; if (c == null || isNaN(c)) known = false; else cost += q.count * B * c; });
@@ -428,7 +433,7 @@
       var b = bi[p.id]; if (!b || p.source === 'mixed') return;   /* a mix cannot go into another mix */
       out.push({ id: 'p:' + p.id, source: 'bulk', about: p.notes || '', name: p.name, stockName: p.name, basis: 'volume', package: 'yard', yards_per_package: 1,
                  min_yards: b.min_qty == null ? null : b.min_unit === 'cf' ? Number(b.min_qty) / 27 : Number(b.min_qty), unit: b.unit || '',
-                 cost: b.cost_per_yard, needs_cost_check: !!b.needs_cost_check, lbs_per_yard: p.lbs_per_yard, organic_class: b.organic_class || null,
+                 cost: b.cost_per_yard, needs_cost_check: !!b.needs_cost_check, lbs_per_yard: p.lbs_per_yard, measure_in_lbs: !!b.measure_in_lbs, organic_class: b.organic_class || null,
                  active: !!(p.active && b.in_mixes), notes: '', reserved: [], customerSupplied: false });
     });
     /* Lines can share a product name; "Counted in", then the supplier, tells them apart. */
@@ -1468,6 +1473,7 @@
         var packs = r && t && (r.kind === 'split' || r.kind === 'package' || r.kind === 'weighed' || r.kind === 'fit');
         pb.textContent = packs ? t.perBatch + (r.kind === 'split' ? ' (' + qty(r.suggested, 1) + ' ' + plural(r.parts[1].package, r.suggested) + ' worked out)' : '') : '';
         tt.textContent = packs ? t.total.replace(/ \(.*\)$/, '') : r && t && r.units != null ? qty(r.units) + ' u' : '';
+        if (r && Y && r.kind === 'weighed') { pb.textContent = whole(r.perBatchLbs) + ' lb'; tt.textContent = whole(r.totalLbs) + ' lb'; }   /* weighed as well: pounds under the yards */
         if (r && Y && r.kind === 'yards' && r.rounded) {   /* a bulk material taken in steps: what the batch really takes */
           pb.textContent = 'Uses ' + qty(r.perBatchYards) + ' yd · ' + qty(r.minYards) + ' yd steps';
           tt.textContent = 'Uses ' + qty(r.yards) + ' yd';
@@ -1589,7 +1595,9 @@
         '<span><b>' + esc(qty(w.man.rawYards)) + ' yd</b> of bulk material</span>' +
         '<span><b>' + esc(qty(Y)) + ' yd</b> finished <span class="muted">(' + esc(unitsText(Y)) + ')</span></span>' +
         '<span>Loss factor, actual <b>' + esc(bulk.n ? qty(w.man.actualMultiplier, 2) : '—') + '</b></span>' +
-        '<span><b>' + esc(w.man.rows.length ? money(w.man.cost / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard</span>';
+        '<span title="' + esc(w.man.rows.length ? 'Ingredients ' + money(w.man.cost / Y) + ' + production ' + money(w.prod.cost / Y) + ' per finished yard' : '') + '"><b>' +
+          esc(w.man.rows.length ? money((w.man.cost + w.prod.cost) / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard' +
+          (w.man.rows.length ? ' <span class="muted">' + (E.processing.length ? 'with production' : 'no production chosen') + '</span>' : '') + '</span>';
   }
   /* Where the mix stands with its two approvals, and the partial packages being signed off. */
   function drawAppr(w, Y) {

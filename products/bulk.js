@@ -232,6 +232,7 @@
       '<select id="bp-minu" aria-label="Minimum unit" style="width:auto"><option value="yd">yd</option><option value="cf"' + (b.min_unit === 'cf' ? ' selected' : '') + '>cu ft</option></select></span></label>' +
       '<label class="field full"><span>Organic</span><select id="bp-org"><option value="">Not classified</option>' +
       Object.keys(ORG).map(function (k) { return '<option value="' + k + '"' + (b.organic_class === k ? ' selected' : '') + '>' + esc(ORG[k]) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-lbs"' + (b.measure_in_lbs ? ' checked' : '') + '> Weighed as well <span class="muted">— batch and mix sheets show pounds next to yards (needs Lbs per yard)</span></label>' +
       '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-mix"' + (b.in_mixes ? ' checked' : '') + '> In Mix Maker <span class="muted">— offered as a bulk ingredient in a recipe</span></label>' +
       '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-active"' + (p.active ? ' checked' : '') + '> Active <span class="muted">— untick to hide it everywhere without deleting it</span></label>' +
       '</form><div class="hint" id="bp-hint" role="alert"></div>' +
@@ -256,7 +257,7 @@
       this.disabled = true;
       var r = isNew ? await core.from('products').insert(row).select('id').single() : await core.from('products').update(row).eq('id', p.id).select('id').single();
       if (r.error) { this.disabled = false; hint.textContent = r.error.code === '23505' ? 'A product with that name already exists.' : R.friendly(r.error); return; }
-      var inv = { product_id: r.data.id, organic_class: $('#bp-org', m).value || null, in_mixes: $('#bp-mix', m).checked,
+      var inv = { product_id: r.data.id, organic_class: $('#bp-org', m).value || null, in_mixes: $('#bp-mix', m).checked, measure_in_lbs: $('#bp-lbs', m).checked,
                   unit: $('#bp-unit', m).value.trim(), min_qty: minQ, min_unit: minQ === null ? null : $('#bp-minu', m).value };
       /* Typing a cost counts as checking it; leaving it alone keeps its "check" flag. */
       if (cost !== (b.cost_per_yard == null ? null : Number(b.cost_per_yard))) { inv.cost_per_yard = cost; inv.needs_cost_check = false; }
