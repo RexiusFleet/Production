@@ -78,6 +78,8 @@ var MixMath = (function () {
      Everything on the Fertilizers list that is sold by the whole package and
      shares a recipe name is one ingredient: "Peat Moss" may be a 1.5 cu ft bag,
      a 3 cu ft bale, a 10 cu ft bale and a 20 cu ft bale from two suppliers.    */
+  /* Chosen packages are kept per size worked on: "60x4" is a 60 yd mix in 4 batches. */
+  function packKey(yards, batches) { return String(round(Number(yards) || 0, 2)) + 'x' + String(batches); }
   function groupKey(name) { return 'n:' + norm(name); }
   function isGroupKey(id) { return String(id).indexOf('n:') === 0; }
   /* Cubic feet in one package. Entered in cu ft; older rows only have yards. */
@@ -137,13 +139,69 @@ var MixMath = (function () {
      Worked in hundredths of a cubic foot so 1.5 + 3 is exactly 4.5. A recipe
      percent is typed to a few decimals, so a volume within a hair of what was
      asked for (4.501 for 4.5) counts as hitting it exactly.                    */
-  function fit(targetCf, sizes) {
+  /* The amounts whole packages can be taken in, largest first. A size marked `half` may also be taken as
+     half a package (a jumbo bale split between two batches). */
+  function coinsOf(sizes) {
     var seen = {}, coins = [];
     (sizes || []).forEach(function (s, idx) {
       var u = Math.round(Number(s.cf) * 100);
-      if (u > 0 && !seen[u]) { seen[u] = 1; coins.push({ u: u, idx: idx }); }
+      if (u > 0 && !seen[u]) { seen[u] = 1; coins.push({ u: u, idx: idx, full: u }); }
     });
-    coins.sort(function (a, b) { return b.u - a.u; });
+    (sizes || []).forEach(function (s, idx) {
+      var u = Math.round(Number(s.cf) * 100), h = Math.round(u / 2);
+      if (s.half && h > 0 && !seen[h]) { seen[h] = 1; coins.push({ u: h, idx: idx, full: u, half: true }); }
+    });
+    return coins.sort(function (a, b) { return b.u - a.u; });
+  }
+  /* Counts per coin as packages per size: a half coin is half a package of its size. */
+  function partsOf(coins, counts) {
+    var by = {}, parts = [];
+    coins.forEach(function (k, j) {
+      if (!(counts[j] > 0)) return;
+      if (!by[k.idx]) { by[k.idx] = { index: k.idx, cf: k.full / 100, count: 0 }; parts.push(by[k.idx]); }
+      by[k.idx].count += counts[j] * (k.half ? 0.5 : 1);
+    });
+    return parts;
+  }
+  /* A short list of ways to take about `targetCf` a batch from the sizes stocked: one size, or two sizes
+     together, within a fifth of the target either side. Closest first, with a nudge toward fewer packages. */
+  function packOptions(targetCf, sizes, limit) {
+    var T = Number(targetCf) || 0, list = [], seen = {}, uniq = [], sz = {};
+    (sizes || []).forEach(function (s, idx) { var cf = Number(s.cf), k = Math.round(cf * 100); if (cf > 0 && !sz[k]) { sz[k] = 1; uniq.push({ idx: idx, cf: cf, step: s.half ? 0.5 : 1 }); } });
+    if (!(T > 0) || !uniq.length) return [];
+    function add(parts) {
+      parts = parts.filter(function (p) { return p.count > 0; }); if (!parts.length) return;
+      var cf = parts.reduce(function (t, p) { return t + p.count * p.cf; }, 0); if (cf < T * 0.8 - 1e-9 || cf > T * 1.2 + 1e-9) return;
+      var key = parts.map(function (p) { return p.index + ':' + p.count; }).sort().join(',');
+      if (seen[key]) return; seen[key] = 1;
+      var n = parts.reduce(function (t, p) { return t + Math.ceil(p.count); }, 0);
+      list.push({ cf: round(cf, 2), parts: parts, packages: n, score: Math.abs(cf - T) / T + 0.03 * (parts.length - 1) + 0.004 * n });
+    }
+    uniq.forEach(function (a) {
+      var max = Math.ceil(T * 1.2 / a.cf / a.step) * a.step, from = Math.max(0, Math.floor((T * 0.8 / a.cf - 60 * a.step) / a.step) * a.step), q, lone = T / a.cf;
+      [Math.floor(lone / a.step) * a.step, Math.ceil(lone / a.step) * a.step].forEach(function (c) { add([{ index: a.idx, cf: a.cf, count: c }]); });
+      for (q = Math.max(a.step, from); q <= max + 1e-9 && q * a.cf < T * 1.2; q += a.step) {
+        uniq.forEach(function (b) {
+          if (b.cf >= a.cf) return;
+          var rem = (T - q * a.cf) / b.cf; if (rem <= 0) return;
+          [Math.floor(rem), Math.ceil(rem)].forEach(function (c) { add([{ index: a.idx, cf: a.cf, count: q }, { index: b.idx, cf: b.cf, count: c }]); });
+        });
+      }
+    });
+    /* the same volume more than one way: keep the way that opens the fewest packages */
+    var best = {};
+    list.forEach(function (x) { var k = Math.round(x.cf * 100), b = best[k]; if (!b || x.packages < b.packages || (x.packages === b.packages && x.parts.length < b.parts.length)) best[k] = x; });
+    list = Object.keys(best).map(function (k) { return best[k]; });
+    list.sort(function (x, y) { return x.score - y.score; });
+    var top = list.slice(0, limit || 5);
+    /* always offer something under and something over, when there is one */
+    [function (x) { return x.cf < T - 1e-9; }, function (x) { return x.cf > T + 1e-9; }].forEach(function (side) {
+      if (!top.some(side)) { var extra = list.filter(side)[0]; if (extra) top[top.length - 1] = extra; }
+    });
+    return top.sort(function (x, y) { return y.cf - x.cf; });
+  }
+  function fit(targetCf, sizes) {
+    var coins = coinsOf(sizes);
     if (!coins.length) return null;
     var T = Math.max(0, Number(targetCf) || 0) * 100, big = coins[0].u, small = coins[coins.length - 1].u;
     /* A very large amount: set aside whole largest packages first, then fit the rest. */
@@ -160,9 +218,7 @@ var MixMath = (function () {
       var counts = coins.map(function () { return 0; }), x = at;
       while (x > 0) { counts[from[x]]++; x -= coins[from[x]].u; }
       counts[0] += pre;
-      var parts = [];
-      coins.forEach(function (k, j) { if (counts[j] > 0) parts.push({ index: k.idx, cf: k.u / 100, count: counts[j] }); });
-      return { cf: (at + pre * big) / 100, parts: parts };
+      return { cf: (at + pre * big) / 100, parts: partsOf(coins, counts) };
     }
     var d = lo, u = hiWant, hit = -1, x;
     for (x = Math.max(T > 1e-9 ? 1 : 0, Math.ceil(rem - tol)); x <= Math.floor(rem + tol); x++) {   /* close enough to call exact */
@@ -180,9 +236,7 @@ var MixMath = (function () {
      Among answers with the same number of packages, the one with the least left over.
      Nothing that close → null, and the caller falls back to the next whole amount up. */
   function fewest(targetCf, sizes) {
-    var seen = {}, coins = [];
-    (sizes || []).forEach(function (s, idx) { var u = Math.round(Number(s.cf) * 100); if (u > 0 && !seen[u]) { seen[u] = 1; coins.push({ u: u, idx: idx }); } });
-    coins.sort(function (a, b) { return b.u - a.u; });
+    var coins = coinsOf(sizes);
     var T = Math.round(Math.max(0, Number(targetCf) || 0) * 100), cap = Math.floor(T * 1.25);
     if (!coins.length || !(T > 0) || cap > 3e6) return null;
     var cnt = new Int32Array(cap + 1), from = new Int8Array(cap + 1), BIGN = 1e9, v, c, best = -1;
@@ -192,10 +246,9 @@ var MixMath = (function () {
       if (v >= T && cnt[v] < BIGN && (best < 0 || cnt[v] < cnt[best])) best = v;
     }
     if (best < 0) return null;
-    var counts = coins.map(function () { return 0; }), x = best, parts = [];
+    var counts = coins.map(function () { return 0; }), x = best;
     while (x > 0) { counts[from[x]]++; x -= coins[from[x]].u; }
-    coins.forEach(function (k, j) { if (counts[j] > 0) parts.push({ index: k.idx, cf: k.u / 100, count: counts[j] }); });
-    return { cf: best / 100, parts: parts };
+    return { cf: best / 100, parts: partsOf(coins, counts) };
   }
   /* Which of the two to use. "nearest" never picks nothing at all, and a dead
      heat goes up so no batch runs short. */
@@ -374,15 +427,33 @@ var MixMath = (function () {
       /* Measured out by the cubic foot (worm castings): the package is how it is counted in stock, not a step
          the mix keeps to. Any amount is exact, and the packages are a fraction for inventory. */
       var loose = items.length > 0 && items.every(function (i) { return !!i.by_cf; });
+      /* A half package is allowed when the batches come in pairs, so the whole mix takes whole packages. */
+      var sizes = items.map(function (i) { return { cf: packCf(i), half: !!i.halves && B % 2 === 0 }; });
+      /* Packages chosen for this size and number of batches stand in for the target: they are what goes in. */
+      var chose = (l.packs || {})[packKey(Y, B)], picked = null;
+      if (chose && items.length) {
+        var pp = [], clean = true;
+        items.forEach(function (i, idx) {
+          var c = Number(chose[i.id]); if (!(c > 0)) return;
+          pp.push({ index: idx, cf: packCf(i), count: c });
+          if (Math.abs(c - Math.round(c)) > 1e-6 && !(sizes[idx].half && Math.abs(c * 2 - Math.round(c * 2)) < 1e-6)) clean = false;
+        });
+        if (pp.length) { picked = { cf: round(pp.reduce(function (t, p) { return t + p.count * p.cf; }, 0), 4), parts: pp, clean: clean }; row.wantCf = round(Y * m * amount / 100 * CF_PER_YARD / B, 2); target = picked.cf; row.targetCf = round(target, 2); row.picked = true; }
+      }
       var f = !items.length ? null : loose ? (function () { var x = { cf: round(target, 4), parts: target > 0 ? [{ index: 0, cf: packCf(items[0]), count: target / packCf(items[0]) }] : [] }; return { down: x, up: x, exact: true, smallest: 0 }; })()
-        : fit(target, items.map(function (i) { return { cf: packCf(i) }; }));
+        : picked && picked.clean ? { down: picked, up: picked, exact: true, smallest: 0 }
+        : picked ? (function () {                       /* typed by hand and not whole: the sizes typed, opened to the next whole package */
+            function at(fn) { var ps = picked.parts.map(function (p) { return { index: p.index, cf: p.cf, count: fn(p.count - 1e-9 * (fn === Math.ceil ? 1 : -1)) }; }).filter(function (p) { return p.count > 0; }); return { cf: round(ps.reduce(function (t, p) { return t + p.count * p.cf; }, 0), 4), parts: ps }; }
+            return { down: at(Math.floor), up: at(Math.ceil), exact: false, smallest: 0 };
+          })()
+        : fit(target, sizes);
       if (loose) row.loose = true;
       if (!f) {                                          /* nothing stocked fits what was asked for */
         row.missing = true; row.yards = round(yards, 4); row.cf = null;
         out.complete = false; out.lbsKnown = false; out.rows.push(row); return;
       }
       var asked = modeOf(l), part = asked === 'exact' && !f.exact;
-      var fewC = part ? fewest(target, items.map(function (i) { return { cf: packCf(i) }; })) : null;
+      var fewC = part && !picked ? fewest(target, sizes) : null;
       var use = part ? 'up' : pickFit(f, asked === 'exact' ? 'nearest' : asked, target), chosen = part ? (fewC || f.up) : f[use], cost = 0, costKnown = true, lbs = 0, lbsKnown = true;
       var scale = part ? target / chosen.cf : 1;        /* used as written: open the next whole packages up, use part of the last */
       function describe(x) { return { cf: x.cf, parts: x.parts.map(function (p) { return { package: items[p.index].package, cf: p.cf, perBatch: p.count }; }) }; }
@@ -405,6 +476,7 @@ var MixMath = (function () {
       });
       row.yards = round(B * (part ? target : chosen.cf) / CF_PER_YARD, 4);
       row.actualPct = rawOf(l) > 0 ? round(row.yards / rawOf(l) * 100, 2) : null;
+      if (!loose && target > 0) row.packOptions = packOptions(row.wantCf != null ? row.wantCf : target, sizes, 5).map(function (o) { return { cf: o.cf, parts: o.parts.map(function (p) { var i = items[p.index]; return { item_id: i.id, package: i.package, cf: p.cf, packed: i.packedCf || null, count: p.count, cost: n(i.cost) }; }) }; });
       var names = [];
       row.parts.forEach(function (p) { if (names.indexOf(p.name) === -1) names.push(p.name); });
       var lead = row.supplier ? row.supplier + ' only' : suppliersOf(g).length > 1 ? 'Any supplier' : '';
@@ -523,7 +595,7 @@ var MixMath = (function () {
 
   return { rawYards: rawYards, suggestBatches: suggestBatches, perBatch: perBatch, decompose: decompose, defaultSmall: defaultSmall,
            families: families, groups: groups, groupKey: groupKey, isGroupKey: isGroupKey, packCf: packCf, suppliersOf: suppliersOf,
-           eligible: eligible, fit: fit, fewest: fewest, pickFit: pickFit, manifest: manifest, tierRate: tierRate, production: production, price: price, vessels: vessels, organicSuggestion: organicSuggestion,
+           eligible: eligible, fit: fit, fewest: fewest, packOptions: packOptions, packKey: packKey, pickFit: pickFit, manifest: manifest, tierRate: tierRate, production: production, price: price, vessels: vessels, organicSuggestion: organicSuggestion,
            isWhole: isWhole, norm: norm, round: round, money: money };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = MixMath;
