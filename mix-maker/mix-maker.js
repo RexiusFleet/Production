@@ -355,12 +355,12 @@
   }
   /* Yards of bulk material the mix really takes, line by line. */
   /* A share of the mix as a whole number; a trace under half a percent reads "<1%", not 0. */
-  function actPct(v) { return (v >= 1 ? String(Math.round(v)) : qty(v, 2)) + '%'; }   /* whole numbers; under 1% keeps its decimals */
+  function actPct(v) { return qty(v, v >= 1 ? 1 : 2) + '%'; }   /* one decimal; under 1% keeps two */
   function rawSum(w) { return w.man.rows.reduce(function (t, x) { return t + (x.basis === 'volume' && x.kind !== 'per_yard' && x.yards > 0 ? Number(x.yards) : 0); }, 0); }
   /* The percent box shows a round number; the exact figure stays behind it and is noted underneath when they differ. */
   function showPct(l) {
     var inp = $('[data-amt="' + l.ingredient_id + '"]'), note = $('[data-exact="' + l.ingredient_id + '"]'); if (!inp || !note) return;
-    var v = num(l.amount), rounded = v >= 1 && Math.abs(v - Math.round(v)) > 1e-9;
+    var v = num(l.amount), rounded = false;   /* the percent is shown as it is */
     if (inp !== document.activeElement) inp.value = rounded ? String(Math.round(v)) : l.amount;
     note.textContent = rounded ? 'exact ' + qty(v, 4) : '';
   }
