@@ -786,7 +786,7 @@
       '<div class="lfbox">Volume Loss Factor, actual for this mix <span class="readout mono" id="multActual">—</span>' +
       '<small id="multNote"></small></div></div>' +
       '<div class="scroll"><table class="flow"><thead><tr class="grp"><th></th><th colspan="2" class="g-work" title="What the rep types to set the target: mix size × loss factor × target %">Working</th>' +
-      '<th colspan="3" class="g-act" title="What really goes into the mix once packages or amounts are settled">Actual</th><th colspan="4"></th></tr>' +
+      '<th colspan="3" class="g-act" title="What really goes into the mix once packages or amounts are settled">Actual</th><th class="g-hand"></th><th colspan="2" class="g-price" title="Preliminary pricing: what each unit costs and what the line comes to">Pricing</th><th></th></tr>' +
       '<tr><th>Ingredient</th><th class="n">Target %<br>of mix</th><th class="n">Loss<br>factor</th><th class="n" title="The real share this line is of all the bulk material going in, after loss factors and package sizes">Actual %<br>of mix</th><th class="n">Total<br>yd</th>' +
       '<th class="n">Per batch<br>yd</th><th class="n">On hand</th><th class="n">Cost<br>each</th><th class="n">Line<br>cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
       '<tfoot><tr><td>All bulk materials</td><td class="n mono" id="bPct"></td><td class="n mono" id="bLf"></td><td class="n mono" id="bAct"></td><td class="n mono" id="bTot"></td>' +

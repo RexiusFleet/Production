@@ -320,6 +320,7 @@ tr.opthead b{font-family:var(--f-mono);font-size:.9rem}.optu{font-family:var(--f
 table.flow{--work:rgba(0,0,0,.055);--act-line:var(--ink)}
 table.flow thead tr.grp th{white-space:nowrap;overflow:hidden;height:24px;padding-top:4px;padding-bottom:4px;text-align:center;font-size:.66rem;letter-spacing:.12em;background:var(--surface);color:var(--muted)}
 table.flow thead tr.grp th.g-work{background:#8A938C;color:#fff;font-weight:700}
+table.flow thead tr.grp th.g-price{background:#111;color:#fff;font-weight:700}
 table.flow thead tr.grp th.g-act{background:var(--accent);color:var(--accent-ink);font-weight:700;border-left:2px solid var(--act-line);border-right:2px solid var(--act-line)}
 @media (min-width:0){.recipe .scroll>table.flow>thead tr.grp+tr th{top:calc(var(--barh,38px) + 24px)}}
 table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(2),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(3),
@@ -356,6 +357,7 @@ table.flow>tbody>tr.opthead:not(.notesrow):not(.gdetail)>td{background:var(--opt
 .optplus{display:inline-block;width:.9em;opacity:.7;font-weight:700}
 table.flow tr.optrow.mine .optn{font-weight:700}
 /* On hand is hidden in the recipe tables for now. Delete this block to bring the column back. */
+table.flow thead tr.grp th.g-hand{display:none}
 table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(7),table.flow>tfoot>tr>td:nth-child(7),
 #addBody>tr:not(.notesrow)>td:nth-child(5):not([colspan]),table:has(>#addBody)>thead>tr>th:nth-child(5),table:has(>#addBody)>tfoot>tr>td:nth-child(5){display:none}
 /* column titles: two short lines each, never broken mid-phrase, all sitting on the same baseline */
@@ -363,7 +365,7 @@ table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow)
 table.flow tr.opthead .opth{white-space:nowrap}
 .optv{white-space:nowrap}
 /* the bale-size rows under a packaged ingredient: one step darker than the page, lighter than the options block */
-table.flow{--sizebg:#DCE1DB}
+table.flow{--sizebg:#E8ECE7}
 @media (prefers-color-scheme:dark){table.flow{--sizebg:#232C26}}
 table.flow>tbody>tr.sizerow:not(.notesrow):not(.gdetail)>td,#bulkBody tr.sizerow:hover>td{background-color:var(--sizebg)}
 table.flow>tbody>tr.sizerow:not(.notesrow):not(.gdetail)>td:nth-child(n+4):nth-child(-n+6){background-image:none}
@@ -429,6 +431,6 @@ table.flow>tbody>tr.sizerow:not(.notesrow):not(.gdetail)>td:nth-child(2),table.f
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=21"></script>
-<script src="mix-maker.js?v=88"></script>
+<script src="mix-maker.js?v=89"></script>
 </body>
 </html>
