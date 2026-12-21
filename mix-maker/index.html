@@ -319,6 +319,7 @@ tr.opthead b{font-family:var(--f-mono);font-size:.9rem}.optu{font-family:var(--f
    white inside a heavy outline. Colour is left for warnings. */
 table.flow{--work:rgba(0,0,0,.055);--act-line:var(--ink)}
 table.flow thead tr.grp th{white-space:nowrap;overflow:hidden;height:24px;padding-top:4px;padding-bottom:4px;text-align:center;font-size:.66rem;letter-spacing:.12em;background:var(--surface);color:var(--muted)}
+table.flow thead tr.grp th.g-work{background:#8A938C;color:#fff;font-weight:700}
 table.flow thead tr.grp th.g-act{background:var(--accent);color:var(--accent-ink);font-weight:700;border-left:2px solid var(--act-line);border-right:2px solid var(--act-line)}
 @media (min-width:0){.recipe .scroll>table.flow>thead tr.grp+tr th{top:calc(var(--barh,38px) + 24px)}}
 table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(2),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(3),
@@ -343,7 +344,7 @@ table.flow tr.opthead td:first-child .opth{opacity:1}
 table.flow tr.optrow>td{border-top:1px solid rgba(255,255,255,.14)}
 table.flow tr.optrow.mine>td{font-weight:700}
 table.flow tr.optrow .btn.sm{background:var(--optink);color:var(--optbg);border-color:var(--optink);font-weight:700}
-table.flow tr.optrow .tag.ok{background:transparent;color:var(--optink);border-color:var(--optink)}
+table.flow tr.optrow .tag.ok{background:#3FA066;color:#fff;border-color:#3FA066;font-weight:700;padding:5px 9px;border-radius:6px;font-size:.72rem}
 table.flow>tbody>tr.optrow:last-of-type>td{padding-bottom:10px}
 .optline{display:flex;gap:8px;align-items:baseline}.optline .fixopt{flex:none;margin-right:0}
 .optparts{display:flex;flex-direction:column;gap:5px;min-width:0}
@@ -415,6 +416,6 @@ table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow)
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=20"></script>
-<script src="mix-maker.js?v=83"></script>
+<script src="mix-maker.js?v=84"></script>
 </body>
 </html>
