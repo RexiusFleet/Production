@@ -337,6 +337,9 @@ table.flow tr.opthead>td,table.flow tr.optrow>td{background-color:transparent}
 table.flow tr.opthead>td:first-child,table.flow tr.optrow>td:first-child{box-shadow:none}
 table.flow tr.optrow.mine>td{background-color:transparent;font-weight:700}
 table.flow tr.opthead>td{border-top:1px solid var(--line)}
+/* On hand is hidden in the recipe tables for now. Delete this block to bring the column back. */
+table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(7),table.flow>tfoot>tr>td:nth-child(7),
+#addBody>tr:not(.notesrow)>td:nth-child(5):not([colspan]),table:has(>#addBody)>thead>tr>th:nth-child(5),table:has(>#addBody)>tfoot>tr>td:nth-child(5){display:none}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -395,6 +398,6 @@ table.flow tr.opthead>td{border-top:1px solid var(--line)}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=20"></script>
-<script src="mix-maker.js?v=75"></script>
+<script src="mix-maker.js?v=76"></script>
 </body>
 </html>
