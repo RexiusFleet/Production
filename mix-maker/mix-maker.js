@@ -340,13 +340,13 @@
     var B = w.batches, opts = r.packOptions || [], typed = typedCosts([l]), others = rawSum(w) - (r.yards > 0 ? Number(r.yards) : 0);
     var want = r.wantCf != null ? r.wantCf : r.cf, cur = chosenPacks(l);
     /* the target the options are aiming at, as headings over the columns they are compared in */
-    function oh(label, value, unit) { return '<span class="opth">' + label + '</span>' + (value ? '<b>' + value + '</b>' + (unit ? ' <span class="optu">' + unit + '</span>' : '') : ''); }
+    function oh(label, value, unit) { return '<span class="opth">' + label + '</span>' + (value ? '<span class="optv"><b>' + value + '</b>' + (unit ? ' <span class="optu">' + unit + '</span>' : '') + '</span>' : ''); }
     var head = '<tr class="fixrow opthead" data-for="' + esc(l.ingredient_id) + '">' +
       '<td>' + oh('Package options') + '<span class="sub">Choosing one fills in the packages. The target stays as typed.</span></td>' +
       '<td class="n">' + oh('Target %', esc(qty(num(l.amount), 4)) + '%') + '</td><td></td>' +
       '<td class="n">' + oh('Actual %') + '</td>' +
-      '<td class="n">' + oh('Target total', esc(qty(want * B)), 'cu ft') + '</td>' +
-      '<td class="n">' + oh('Target per batch', esc(qty(want)), 'cu ft') + '</td>' +
+      '<td class="n">' + oh('Target<br>total', esc(qty(want * B)), 'cu ft') + '</td>' +
+      '<td class="n">' + oh('Target<br>per batch', esc(qty(want)), 'cu ft') + '</td>' +
       '<td></td><td></td><td class="n">' + oh('Cost') + '</td><td></td></tr>';
     return head + opts.map(function (o, k) {
       var cost = 0, known = true, yd = o.cf * B / 27;
@@ -787,8 +787,8 @@
       '<small id="multNote"></small></div></div>' +
       '<div class="scroll"><table class="flow"><thead><tr class="grp"><th></th><th colspan="2" class="g-work" title="What the rep types to set the target: mix size × loss factor × target %">Working</th>' +
       '<th colspan="3" class="g-act" title="What really goes into the mix once packages or amounts are settled">Actual</th><th colspan="4"></th></tr>' +
-      '<tr><th>Ingredient</th><th class="n">Target % of mix</th><th class="n">Loss factor</th><th class="n" title="The real share this line is of all the bulk material going in, after loss factors and package sizes">Actual %</th><th class="n">Total, yd</th>' +
-      '<th class="n">Per batch, yd</th><th class="n">On hand</th><th class="n">Cost each</th><th class="n">Cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
+      '<tr><th>Ingredient</th><th class="n">Target %<br>of mix</th><th class="n">Loss<br>factor</th><th class="n" title="The real share this line is of all the bulk material going in, after loss factors and package sizes">Actual %<br>of mix</th><th class="n">Total<br>yd</th>' +
+      '<th class="n">Per batch<br>yd</th><th class="n">On hand</th><th class="n">Cost<br>each</th><th class="n">Line<br>cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
       '<tfoot><tr><td>All bulk materials</td><td class="n mono" id="bPct"></td><td class="n mono" id="bLf"></td><td class="n mono" id="bAct"></td><td class="n mono" id="bTot"></td>' +
       '<td class="n mono" id="bPer"></td><td></td><td></td><td class="n mono" id="bCost"></td><td></td></tr></tfoot></table></div>' +
       '<div class="addrow"><button type="button" class="btn primary addbtn" id="addBulk">+ Add bulk materials</button><button type="button" class="btn" data-custom="cf" title="For something that is not on the list yet. It is added to the Products tool as well.">+ New ingredient not on the list</button></div>' +
@@ -853,6 +853,8 @@
     recipeEl.addEventListener('click', function (e) {
       var tg = e.target.closest('[data-ntoggle]'), hs = e.target.closest('[data-nhist]');
       if (hs) { notesHistory(hs.dataset.nhist); return; }
+      var sz = e.target.closest('[data-szshow]');
+      if (sz) { E.sz = E.sz || {}; E.sz[sz.dataset.szshow] = true; drawCalc(); return; }
       var dt = e.target.closest('[data-dtoggle]');
       if (dt) { E.fix[dt.dataset.dtoggle] = dt.getAttribute('aria-expanded') !== 'true'; drawCalc(); return; }
       if (e.target.closest('#fixAll')) { E.fixAll = !E.fixAll; E.fix = {}; drawCalc(); return; }
@@ -1516,7 +1518,7 @@
       if (mainTr) { mainTr.classList.toggle('haspart', isPart); mainTr.classList.toggle('dopen', hasDetail && dOpen); }
       var what = ing.source === 'group' ? (nOpt ? 'package options' : '') : nOpt ? whole(nOpt) + ' whole-package ' + plural('option', nOpt) : '';
       var eachB = '';
-      var lead = unchosen ? '<span class="tag warn">Packages not chosen</span> <span class="muted">The target is <b>' + esc(qty(r.cf)) + ' cu ft</b> a batch. Pick an option, or type the packages.</span> '
+      var lead = unchosen ? '<span class="tag warn">Packages not chosen</span> <span class="muted">The target is <b>' + esc(qty(r.cf)) + ' cu ft</b> a batch. Pick an option' + (E.sz && E.sz[l.ingredient_id] ? ', or type the packages below' : ', or <button type="button" class="linkbtn" data-szshow="' + esc(l.ingredient_id) + '">type the packages by hand</button>') + '.</span> '
         : isPart ? partialTag(r) + ' ' : eachB;
       var fnote = $('[data-fitnote="' + l.ingredient_id + '"]'); if (fnote) fnote.innerHTML = lead +
         (hasDetail && what ? '<button type="button" class="linkbtn dtog" data-dtoggle="' + esc(l.ingredient_id) + '" aria-expanded="' + (dOpen ? 'true' : 'false') + '">' + (dOpen ? '&#9652; Hide ' : '&#9662; Show ') + esc(what) + '</button>' : '');
@@ -1752,6 +1754,8 @@
     if (mine && ae.classList.contains('uc')) return;      /* a cost is being typed in one of these rows */
     var focusKey = mine ? (ae.dataset.pkeach ? 'pkeach=' + ae.dataset.pkeach : ae.dataset.pkall ? 'pkall=' + ae.dataset.pkall : ae.dataset.uc ? 'uc=' + ae.dataset.uc : '') : '';
     old.forEach(function (x) { x.remove(); });
+    /* until packages are chosen the sizes stay folded away: the options are the thing to look at */
+    if (unchosen && (r.packOptions || []).length && !(E.sz && E.sz[id])) return;
     var items = M.eligible(ing.group.items, l.supplier, E.customer_id); if (!items.length) return;
     var inUse = {}; ((show && !unchosen && r.parts) || []).forEach(function (x) { inUse[x.item_id] = x; });
     var partId = null, partUsed = 0, partOf = 0;

@@ -165,22 +165,22 @@ var MixMath = (function () {
   }
   /* A short list of ways to take about `targetCf` a batch from the sizes stocked: one size, or two sizes
      together, within a fifth of the target either side. Closest first, with a nudge toward fewer packages. */
-  function packOptions(targetCf, sizes, limit) {
+  function packOptionsIn(targetCf, sizes, limit, win) {
     var T = Number(targetCf) || 0, list = [], seen = {}, uniq = [], sz = {};
     (sizes || []).forEach(function (s, idx) { var cf = Number(s.cf), k = Math.round(cf * 100); if (cf > 0 && !sz[k]) { sz[k] = 1; uniq.push({ idx: idx, cf: cf, step: s.half ? 0.5 : 1 }); } });
     if (!(T > 0) || !uniq.length) return [];
     function add(parts) {
       parts = parts.filter(function (p) { return p.count > 0; }); if (!parts.length) return;
-      var cf = parts.reduce(function (t, p) { return t + p.count * p.cf; }, 0); if (cf < T * 0.8 - 1e-9 || cf > T * 1.2 + 1e-9) return;
+      var cf = parts.reduce(function (t, p) { return t + p.count * p.cf; }, 0); if (cf < T * (1 - win) - 1e-9 || cf > T * (1 + win) + 1e-9) return;
       var key = parts.map(function (p) { return p.index + ':' + p.count; }).sort().join(',');
       if (seen[key]) return; seen[key] = 1;
       var n = parts.reduce(function (t, p) { return t + Math.ceil(p.count); }, 0);
       list.push({ cf: round(cf, 2), parts: parts, packages: n, score: Math.abs(cf - T) / T + 0.03 * (parts.length - 1) + 0.004 * n });
     }
     uniq.forEach(function (a) {
-      var max = Math.ceil(T * 1.2 / a.cf / a.step) * a.step, from = Math.max(0, Math.floor((T * 0.8 / a.cf - 60 * a.step) / a.step) * a.step), q, lone = T / a.cf;
+      var max = Math.ceil(T * (1 + win) / a.cf / a.step) * a.step, from = Math.max(0, Math.floor((T * (1 - win) / a.cf - 60 * a.step) / a.step) * a.step), q, lone = T / a.cf;
       [Math.floor(lone / a.step) * a.step, Math.ceil(lone / a.step) * a.step].forEach(function (c) { add([{ index: a.idx, cf: a.cf, count: c }]); });
-      for (q = Math.max(a.step, from); q <= max + 1e-9 && q * a.cf < T * 1.2; q += a.step) {
+      for (q = Math.max(a.step, from); q <= max + 1e-9 && q * a.cf < T * (1 + win); q += a.step) {
         uniq.forEach(function (b) {
           if (b.cf >= a.cf) return;
           var rem = (T - q * a.cf) / b.cf; if (rem <= 0) return;
@@ -199,6 +199,13 @@ var MixMath = (function () {
       if (!top.some(side)) { var extra = list.filter(side)[0]; if (extra) top[top.length - 1] = extra; }
     });
     return top.sort(function (x, y) { return y.cf - x.cf; });
+  }
+  /* Within a fifth of the target when anything is; a small target against big packages widens the net
+     until there is at least something to choose. */
+  function packOptions(targetCf, sizes, limit) {
+    var wins = [0.2, 0.5, 1, 3], k, out = [];
+    for (k = 0; k < wins.length && !out.length; k++) out = packOptionsIn(targetCf, sizes, limit, wins[k]);
+    return out;
   }
   function fit(targetCf, sizes) {
     var coins = coinsOf(sizes);

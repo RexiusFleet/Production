@@ -358,6 +358,10 @@ table.flow tr.optrow.mine .optn{font-weight:700}
 /* On hand is hidden in the recipe tables for now. Delete this block to bring the column back. */
 table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow):not(.gdetail)>td:nth-child(7),table.flow>tfoot>tr>td:nth-child(7),
 #addBody>tr:not(.notesrow)>td:nth-child(5):not([colspan]),table:has(>#addBody)>thead>tr>th:nth-child(5),table:has(>#addBody)>tfoot>tr>td:nth-child(5){display:none}
+/* column titles: two short lines each, never broken mid-phrase, all sitting on the same baseline */
+.recipe .scroll>table.flow>thead>tr:not(.grp)>th{white-space:nowrap;line-height:1.35;vertical-align:bottom;padding-top:7px;padding-bottom:7px}
+table.flow tr.opthead .opth{white-space:nowrap}
+.optv{white-space:nowrap}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -415,7 +419,7 @@ table.flow>thead>tr:not(.grp)>th:nth-child(7),table.flow>tbody>tr:not(.notesrow)
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="mix-math.js?v=20"></script>
-<script src="mix-maker.js?v=84"></script>
+<script src="mix-math.js?v=21"></script>
+<script src="mix-maker.js?v=87"></script>
 </body>
 </html>
