@@ -371,7 +371,12 @@ var MixMath = (function () {
                   supplier: String(l.supplier || '').trim(), parts: [], cost: null, note: '', targetCf: round(target, 2), factor: fOf(l) };
       out.pct += amount;
       var items = g ? eligible(g.items, row.supplier, input.customerId) : [];
-      var f = items.length ? fit(target, items.map(function (i) { return { cf: packCf(i) }; })) : null;
+      /* Measured out by the cubic foot (worm castings): the package is how it is counted in stock, not a step
+         the mix keeps to. Any amount is exact, and the packages are a fraction for inventory. */
+      var loose = items.length > 0 && items.every(function (i) { return !!i.by_cf; });
+      var f = !items.length ? null : loose ? (function () { var x = { cf: round(target, 4), parts: target > 0 ? [{ index: 0, cf: packCf(items[0]), count: target / packCf(items[0]) }] : [] }; return { down: x, up: x, exact: true, smallest: 0 }; })()
+        : fit(target, items.map(function (i) { return { cf: packCf(i) }; }));
+      if (loose) row.loose = true;
       if (!f) {                                          /* nothing stocked fits what was asked for */
         row.missing = true; row.yards = round(yards, 4); row.cf = null;
         out.complete = false; out.lbsKnown = false; out.rows.push(row); return;

@@ -271,6 +271,7 @@
     if (r.kind === 'split' || r.kind === 'package') return { share: share, total: parts('total') || '—', perBatch: parts('perBatch') || '—' };
     if (r.kind === 'fit') {                              /* one package size to a line: "1 × 3 cu ft bale" */
       var sized = function (key) { return (r.parts || []).map(function (x) { return whole(x[key]) + ' × ' + packName(x.package, x.cf, x[key], x.packed); }).join('\n'); };
+      if (r.loose) return { share: share, total: qty(r.cf * batches) + ' cu ft', perBatch: qty(r.cf) + ' cu ft' };
       if (r.partial) return { share: share, total: qty(r.cf * batches) + ' cu ft\nfrom ' + sized('total'), perBatch: qty(r.cf) + ' cu ft\nfrom ' + sized('perBatch') };
       return { share: share, total: sized('total') || '—', perBatch: sized('perBatch') || '—' };
     }
@@ -390,7 +391,7 @@
       var c = fc[f.id] || {}, mine = m.owner === 'customer';
       out.push({ id: 'f:' + f.id, source: 'fert', about: m.notes || '', name: (m.mix_name || '').trim() || f.name, stockName: stockLabel(f, m), basis: m.basis,
                  package: m.basis === 'weight' ? 'lb' : m.basis === 'per_yard' ? 'yard' : m.package, yards_per_package: m.yards_per_package,
-                 package_cf: m.package_cf, min_lbs: m.min_lbs, supplier: (m.supplier || '').trim(),
+                 package_cf: m.package_cf, min_lbs: m.min_lbs, by_cf: !!m.by_cf, supplier: (m.supplier || '').trim(),
                  nextCost: mine || c.next_cost == null ? null : Number(c.next_cost),
                  cost: mine ? 0 : c.cost, needs_cost_check: !mine && !!c.needs_cost_check, lbs_per_yard: m.lbs_per_yard,
                  organic_class: m.organic_class || null, active: !!f.active, notes: mine ? 'Customer-supplied' : '',
@@ -410,7 +411,7 @@
       db.from('orders').select('*').order('number', { ascending: false }),
       core.from('bulk_inventory').select('*'),
       core.rpc('fert_inventory'),
-      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf,notes'),
+      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf,notes,by_cf'),
       core.from('fert_costs').select('*'),
       core.from('fert_reserved').select('*'),
       db.rpc('my_approvals'),
@@ -979,7 +980,7 @@
   /* Just the ingredient lists, after one was added from here. */
   async function reloadIngredients() {
     var res = await Promise.all([core.from('products').select('id,name,category,lbs_per_yard,active,source,notes').order('name'), core.from('bulk_inventory').select('*'), core.rpc('fert_inventory'),
-      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf,notes'),
+      core.from('fert_items').select('id,basis,package,yards_per_package,package_cf,min_lbs,supplier,lbs_per_yard,mix_name,organic_class,owner,package_lbs,yield_cf,packed_cf,notes,by_cf'),
       core.from('fert_costs').select('*'), core.from('fert_reserved').select('*')]);
     S.ingredients = buildIngredients(must(res[0]), must(res[1]), must(res[2]) || [], must(res[3]), must(res[4]), must(res[5]));
   }
@@ -1647,12 +1648,18 @@
       function box(all) {
         if (!first && !u) return '<span class="muted">not used</span>';
         var n = all ? each * B : each, attr = all ? 'data-pkall' : 'data-pkeach';
+        if (x.by_cf) {                                    /* measured by the cubic foot: the tote count is for inventory */
+          return '<span class="pkcell"><input class="numin pkin" inputmode="decimal" ' + attr + '="' + esc(x.id) + '" data-line="' + esc(id) + '" data-cf="1" value="' + (Y ? esc(qty(n * cf)) : '') + '"' + (Y ? '' : ' disabled placeholder="needs mix size"') +
+            ' aria-label="' + esc(x.stockName + ' cubic feet' + (all ? ' in all' : ' in each batch')) + '"><span class="muted pku">cu ft</span></span>' +
+            (u ? '<span class="sub">' + esc(qty(n)) + ' ' + esc(plural(x.package, 2)) + ' from stock</span>' : '');
+        }
         return '<span class="pkcell"><input class="numin pkin" inputmode="decimal" ' + attr + '="' + esc(x.id) + '" data-line="' + esc(id) + '" value="' + (Y ? esc(qty(n)) : '') + '"' + (Y ? '' : ' disabled placeholder="needs mix size"') +
           ' aria-label="' + esc(packName(x.package, cf, 2, x.packedCf) + (all ? ' in all' : ' in each batch')) + '"><span class="muted pku">' + esc(plural(x.package, n === 1 ? 1 : 2)) + '</span></span>' +
           (x.id === partId ? '<span class="sub"><span class="tag bad">Partial</span> uses ' + esc(qty(partUsed * (all ? B : 1))) + ' of ' + esc(qty(partOf * (all ? B : 1))) + ' cu ft' +
             (all ? '' : ' · <button type="button" class="linkbtn" data-pkwhole="' + esc(x.id) + '" data-line="' + esc(id) + '" data-val="' + esc(each) + '" title="Change the percent so each batch takes exactly the whole packages shown">use it whole</button>') + '</span>' : '');
       }
-      return '<tr class="sizerow' + (u ? ' using' : '') + (r && r.partial ? ' haspart' : '') + '" data-for="' + esc(id) + '"><td><span class="szname">&#8627; ' + esc(packName(x.package, cf, 1, x.packedCf)) + '</span>' +
+      return '<tr class="sizerow' + (u ? ' using' : '') + (r && r.partial ? ' haspart' : '') + '" data-for="' + esc(id) + '"><td><span class="szname">&#8627; ' + esc(x.by_cf ? 'By the cubic foot' : packName(x.package, cf, 1, x.packedCf)) + '</span>' +
+        (x.by_cf ? '<span class="sub">Stocked in ' + esc(packName(x.package, cf, 2, x.packedCf)) + ', for inventory only</span>' : '') +
         '<span class="sub">' + esc(x.stockName) + (x.reserved.length ? ' <span class="tag">Held for this customer</span>' : '') + '</span></td>' +
         '<td class="n mono muted">' + esc(share) + '</td><td></td>' +
         '<td class="n">' + box(true) + '</td><td class="n">' + box(false) + '</td>' +
@@ -1669,6 +1676,8 @@
     var w = work(editorRecipe(), Y), r = w.man.rows.find(function (x) { return x.ingredient_id === lineId; }), B = w.batches;
     var items = M.eligible(ing.group.items, l.supplier, E.customer_id), counts = {};
     ((r && !r.missing && r.parts) || []).forEach(function (x) { counts[x.item_id] = x.perBatch; });
+    var typedFor = items.filter(function (x) { return x.id === itemId; })[0];
+    if (typedFor && typedFor.by_cf) n = n / M.packCf(typedFor);   /* cubic feet were typed, not packages */
     counts[itemId] = all ? n / B : n;
     var cf = items.reduce(function (t, x) { return t + (counts[x.id] || 0) * M.packCf(x); }, 0), rawY = Y * lineFactor(l, w.man.multiplier);
     if (!(cf > 0) || !(rawY > 0)) return false;

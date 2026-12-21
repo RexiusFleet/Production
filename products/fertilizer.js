@@ -112,7 +112,7 @@
       listView();
     } catch (err) { S.loaded = false; failScreen(err); }
   }
-  var MORE = 'id,basis,package,yards_per_package,package_cf,min_lbs,supplier,supplier_id,lbs_per_yard,mix_name,organic_class,owner,package_lbs,packed_cf,yield_cf';
+  var MORE = 'id,basis,package,yards_per_package,package_cf,min_lbs,supplier,supplier_id,lbs_per_yard,mix_name,organic_class,owner,package_lbs,packed_cf,yield_cf,by_cf';
   /* Cubic feet in one package: entered in cu ft; rows from before that only have yards. */
   function cfOf(i) { return i.package_cf != null ? Number(i.package_cf) : i.yards_per_package != null ? Math.round(Number(i.yards_per_package) * 2700) / 100 : null; }
   var DOSE = { weight: 'Additive, dosed by the pound', per_yard: 'Additive, applied per finished yard', volume: 'Packaged bulk material (perlite, peat)' };
@@ -815,6 +815,7 @@
         '<label class="field" id="i-orgW"><span>Organic</span>' + sel('i-org', ORG, i.organic_class || '', 'Not classified') + '</label>' +
         '<label class="field" id="i-packW"><span>Package</span>' + sel('i-pack', packMap, i.package || 'bag') + '</label>' +
         '<label class="field" id="i-ypW"><span>Cubic feet in one package <small>(a 2 yd tote is 54)</small></span><input id="i-yp" inputmode="decimal" value="' + esc(cfOf(i) == null ? '' : cfOf(i)) + '"></label>' +
+        '<label class="chk full" id="i-bycfW"><input type="checkbox" id="i-bycf"' + (i.by_cf ? ' checked' : '') + '> Measured by the cubic foot in a mix <small>(the package is for inventory only, so a mix can take any amount. Worm castings.)</small></label>' +
         '<label class="field" id="i-lbW"><span>Weight, lbs per yard <small>(optional)</small></span><input id="i-lbs" inputmode="decimal" value="' + esc(i.lbs_per_yard == null ? '' : Number(i.lbs_per_yard)) + '"></label>' +
         '<label class="field full" id="i-mnW"><span>Name in a recipe / family <small>(optional)</small></span><input id="i-mixname" maxlength="160" value="' + esc(i.mix_name || '') + '">' +
         '<small>Give every size and supplier of one material the same name here (Peat Moss): the list shows them as one line with a sub line per item, and Mix Maker treats them as one ingredient worked out in whole packages.</small></label>' +
@@ -840,7 +841,7 @@
       $('#i-ownerNote', m).textContent = own ? 'Counted like anything else. Its cost is never used in mix pricing.' : '';
       $('#i-costW', m).hidden = own;
       $('#i-costL', m).textContent = b === 'weight' ? 'Cost per pound' : b === 'per_yard' ? 'Cost per finished yard' : b === 'volume' ? 'Cost per ' + $('#i-pack', m).value : 'Cost';
-      ['#i-packW', '#i-ypW', '#i-lbW'].forEach(function (x) { $(x, m).hidden = b !== 'volume'; });
+      ['#i-packW', '#i-ypW', '#i-lbW', '#i-bycfW'].forEach(function (x) { $(x, m).hidden = b !== 'volume'; });
       $('#i-orgW', m).hidden = !b;
     }
     if (S.can) {
@@ -893,7 +894,7 @@
       if (pkg !== null && !(pkg > 0 && pkg <= 10000)) { hint.textContent = 'Pounds in one package has to be a number, or blank.'; return; }
       var row = { name: name, grp: $('#i-grp', m).value.trim(), unit: $('#i-unit', m).value.trim(), package_lbs: pkg,
                   notes: $('#i-notes', m).value.trim(), active: $('#i-active', m).checked, owner: own, basis: basis,
-                  package: vol ? $('#i-pack', m).value : null, yards_per_package: yp, package_cf: vol ? cf : null,
+                  package: vol ? $('#i-pack', m).value : null, yards_per_package: yp, package_cf: vol ? cf : null, by_cf: vol && $('#i-bycf', m).checked,
                   supplier: $('#i-sup', m).value.trim(), supplier_id: supplierIdFor($('#i-sup', m).value), lbs_per_yard: lbs,
                   organic_class: basis ? $('#i-org', m).value || null : null, mix_name: $('#i-mixname', m).value.trim() };
       this.disabled = true;
