@@ -12,6 +12,8 @@
    the boxes: typing offers its IDs and names, an ID on the list shows its name underneath, a line
    with no ID shows the closest items to pick from, and "Auto-match" fills the lines whose name
    says the same thing as exactly one item (match.js).
+   A second tab, Production flow, draws what has been entered under Production as a flow chart
+   (flow.js) and keeps itself current: it re-reads the list every half minute while it is showing.
    See sql/core_019_inventory_ids.sql and sql/core_020_ingredient_production.sql, sql/core_022_production_inputs.sql. */
 (function () {
   'use strict';
@@ -19,7 +21,7 @@
   var $ = function (s, el) { return (el || document).querySelector(s); };
   if (!R || R.problem) { app.innerHTML = '<div class="panel notice"><h2>Couldn\'t start</h2><p>' + (R && R.problem ? R.esc(R.problem) : 'The shared files did not load. Reload the page.') + '</p></div>'; return; }
   var esc = R.esc, core = R.client.schema('core');
-  var S = { rows: [], q: '', missing: false, made: false, items: [], byId: {} };
+  var S = { rows: [], q: '', missing: false, made: false, items: [], byId: {}, tab: 'list', fq: '', asOf: null };
   var M = window.RexiusInvMatch;
   var modalRoot = document.getElementById('modalRoot');
   var SECT = [['bulk', 'Bulk Materials'], ['adds', 'Additives']];
@@ -62,13 +64,21 @@
     var it = await core.from('inventory_items').select('invt_id,descr').order('invt_id');
     S.items = it.error ? [] : (it.data || []).map(function (x) { return { id: x.invt_id, descr: x.descr }; });   /* no list yet: the page still works, without suggestions */
     S.byId = {}; S.items.forEach(function (x) { S.byId[x.id.toLowerCase()] = x; });
+    S.asOf = new Date();
     S.rows = (r.data || []).map(function (x) { return Object.assign({}, x, { inventory_id: x.inventory_id || '' }); })
       .sort(function (a, b) { return a.ingredient.localeCompare(b.ingredient) || a.line.localeCompare(b.line) || a.counted_in.localeCompare(b.counted_in); });
   }
 
   function shell() {
     app.innerHTML =
-      '<div class="head"><h1>Inventory IDs</h1><span class="count" id="count"></span></div>' +
+      '<nav class="tabs" aria-label="Sections"><a href="#list" aria-current="page">Inventory IDs</a><a href="#flow">Production flow</a></nav>' +
+      '<div id="v-flow" hidden><div class="head"><h1>Production flow</h1><span class="count" id="f-count"></span></div>' +
+      '<p class="muted" style="margin:0 0 10px">What we receive, on the left, and what it is made into, on the right. Point at a box to follow its flow. Click a finished product to change what it is made from.</p>' +
+      '<div class="tools"><input type="search" id="f-q" placeholder="Search product or ID" aria-label="Search the production flow">' +
+      '<span class="legend"><span class="key raw"></span>Received<span class="key mid"></span>Made, then used again<span class="key out"></span>Finished</span><span class="sp"></span>' +
+      '<span class="muted" id="f-asof" style="font-size:.8rem"></span><button type="button" class="btn sm" id="f-refresh">Refresh</button></div>' +
+      '<div id="f-chart"></div></div>' +
+      '<div id="v-list"><div class="head"><h1>Inventory IDs</h1><span class="count" id="count"></span></div>' +
       '<p class="muted" style="margin:0 0 10px">Type the inventory ID for each Mix Maker ingredient. A box saves by itself when you move to the next one. Tab or Enter moves down the list. ' +
       'If a product is made from other products we receive, add its production.</p>' +
       '<div class="tools"><input type="search" id="q" placeholder="Search ingredient, supplier or ID" aria-label="Search">' +
@@ -79,8 +89,14 @@
       SECT.map(function (s) {
         return '<section class="sec" id="s-' + s[0] + '"><div class="sechead"><h2>' + s[1] + '</h2><span class="count" id="c-' + s[0] + '"></span></div>' +
           '<div class="scroll"><table><thead><tr><th>Ingredient</th><th>Supplier</th><th>Inventory ID</th><th title="Only for a product that is made from other products">Production</th></tr></thead><tbody id="r-' + s[0] + '"></tbody></table></div></section>';
-      }).join('');
+      }).join('') + '</div>';
     $('#q').addEventListener('input', function (e) { S.q = e.target.value; draw(); });
+    $('#f-q').addEventListener('input', function (e) { S.fq = e.target.value; flow(); });
+    $('#f-refresh').addEventListener('click', function () { refresh(true); });
+    window.addEventListener('hashchange', tab); tab();
+    /* live: the flow re-reads itself while it is the tab showing and nothing is being edited */
+    setInterval(function () { if (S.tab === 'flow' && !document.hidden && !modalRoot.firstChild) refresh(false); }, 30000);
+    document.addEventListener('visibilitychange', function () { if (S.tab === 'flow' && !document.hidden && !modalRoot.firstChild) refresh(false); });
     $('#missing').addEventListener('change', function (e) { S.missing = e.target.checked; draw(); });
     $('#made').addEventListener('change', function (e) { S.made = e.target.checked; draw(); });
     if ($('#auto')) $('#auto').addEventListener('click', autoMatch);
@@ -121,6 +137,29 @@
       if (!r.error) { todo[i].inventory_id = todo[i].ideas[0].id; todo[i].justSaved = true; ok++; }
     }
     draw(); toast(ok + ' filled in.' + (ok < todo.length ? ' ' + (todo.length - ok) + ' could not be saved.' : ''));
+  }
+
+  /* ---------- tabs, and the Production flow ---------- */
+  function tab() {
+    S.tab = location.hash === '#flow' ? 'flow' : 'list';
+    $('#v-list').hidden = S.tab !== 'list'; $('#v-flow').hidden = S.tab !== 'flow';
+    Array.prototype.forEach.call(app.querySelectorAll('nav.tabs a'), function (a) {
+      if (a.getAttribute('href') === '#' + S.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    if (S.tab === 'flow') refresh(false); else draw();
+  }
+  function flow() {
+    if (!window.RexiusFlow) return;
+    var n = window.RexiusFlow.draw($('#f-chart'), S.rows, { byId: S.byId, q: S.fq, onEdit: prodDialog });
+    $('#f-count').textContent = n.outs + (n.outs === 1 ? ' finished product' : ' finished products') + ' made from ' + n.raws + ' received';
+    if (S.asOf) $('#f-asof').textContent = 'Live · updated ' + S.asOf.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  var busy = false;
+  async function refresh(loud) {
+    if (busy) return; busy = true;
+    try { await load(); flow(); if (loud) toast('Up to date.'); }
+    catch (err) { flow(); if (loud) toast('Couldn\'t refresh: ' + R.friendly(err)); }
+    busy = false;
   }
 
   /* IDs typed on more than one line: worth a second look, not blocked. */
@@ -209,7 +248,7 @@
       var r = await core.rpc('save_ingredient_production', { p_ref: row.ref, p_inputs: list });
       if (r.error) { hint.textContent = 'Not saved: ' + R.friendly(r.error); return; }
       row.production = list.length ? { inputs: list } : null;
-      closeModal(); draw(); toast(list.length ? 'Production saved.' : 'Production removed.');
+      closeModal(); draw(); if (S.tab === 'flow') flow(); toast(list.length ? 'Production saved.' : 'Production removed.');
     }
     $('#p-save', m).addEventListener('click', function () {
       var list = Array.prototype.map.call(m.querySelectorAll('.steprow'), function (el) { return { name: $('.nm', el).value.trim(), inventory_id: $('.iid', el).value.trim() }; })
