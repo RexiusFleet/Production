@@ -602,7 +602,7 @@
       status: mix && !copy ? mix.status : 'draft',
       yards: mix && mix.default_yards != null ? qty(mix.default_yards) : '',
       batches: mix && mix.batches ? String(mix.batches) : '',
-      multiplier: mix ? qty(mix.multiplier) : '1',
+      multiplier: mix ? qty(mix.multiplier, 4) : '1',
       processing: mix ? (mix.processing || []).slice() : [],
       margin: mix && mix.target_margin != null ? qty(mix.target_margin) : '',
       freight: mix && Number(mix.freight) ? qty(mix.freight) : '',
@@ -964,7 +964,7 @@
         }
         /* Pounds typed for a batch are the figure everything else follows, so the dose is kept fine enough
            to give exactly those pounds back; the lb per yd box shows it rounded. */
-        l.amount = ing.basis === 'volume' ? qty(total / (Y * lineFactor(l, editorRecipe().multiplier)) * 100, 3) : String(M.round(total / Y, 6));
+        l.amount = String(M.round(ing.basis === 'volume' ? total / (Y * lineFactor(l, editorRecipe().multiplier)) * 100 : total / Y, 6));
         var pin = $('[data-amt="' + id + '"]'); if (pin) { pin.value = l.amount; pin.classList.toggle('err', !(num(l.amount) > 0)); }
         drawCalc();
       });
@@ -1837,7 +1837,7 @@
     var cf = items.reduce(function (t, x) { return t + (Number(counts[x.id]) || 0) * M.packCf(x); }, 0), rawY = Y * lineFactor(l, w.man.multiplier);
     if (!(cf > 0) || !(rawY > 0)) return false;
     if (!(num(l.amount) > 0)) {                         /* no target yet: the packages typed set it */
-      l.amount = String(M.round(cf * B / 27 / rawY * 100, 4));
+      l.amount = String(M.round(cf * B / 27 / rawY * 100, 6));
       var pin = $('[data-amt="' + lineId + '"]'); if (pin) { pin.value = l.amount; pin.classList.remove('err'); }
     }
     setChosen(l, counts);                               /* the target stays; these are what goes in */
@@ -2045,7 +2045,7 @@
   }
   function newOrder(mix) {
     O = { id: null, number: null, status: 'draft', mix_id: mix.id, customer_id: mix.customer_id, mix_name: mix.name, customer_name: custName(mix.customer_id),
-          yards: mix.default_yards != null ? qty(mix.default_yards) : '', multiplier: qty(mix.multiplier), batches: '', date: '', overrides: {},
+          yards: mix.default_yards != null ? qty(mix.default_yards) : '', multiplier: qty(mix.multiplier, 4), batches: '', date: '', overrides: {},
           price: mix.price_per_yard != null ? String(mix.price_per_yard) : '', freight: Number(mix.freight) ? qty(mix.freight) : '',
           other: otherIn(mix.other_charges),
           notes: '', saved: null, checks: {} };
@@ -2062,7 +2062,7 @@
     } catch (err) { toast(R.friendly(err)); return; }
     var p = o.pricing || {};
     O = { id: o.id, number: o.number, status: o.status, mix_id: o.mix_id, customer_id: o.customer_id, mix_name: o.mix_name, customer_name: o.customer_name,
-          yards: qty(o.finished_yards), multiplier: qty(o.multiplier), batches: String(o.batch_count), date: o.mix_date || '',
+          yards: qty(o.finished_yards), multiplier: qty(o.multiplier, 4), batches: String(o.batch_count), date: o.mix_date || '',
           overrides: Object.assign({}, o.overrides || {}), price: o.price_per_yard != null ? String(o.price_per_yard) : '',
           freight: Number(p.freight) ? qty(p.freight) : '',
           other: otherIn(p.other),

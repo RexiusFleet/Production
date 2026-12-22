@@ -175,7 +175,7 @@ var MixMath = (function () {
       var key = parts.map(function (p) { return p.index + ':' + p.count; }).sort().join(',');
       if (seen[key]) return; seen[key] = 1;
       var n = parts.reduce(function (t, p) { return t + Math.ceil(p.count); }, 0);
-      list.push({ cf: round(cf, 2), parts: parts, packages: n, score: Math.abs(cf - T) / T + 0.03 * (parts.length - 1) + 0.004 * n });
+      list.push({ cf: round(cf, 2), parts: parts, packages: n, score: Math.abs(cf - T) / T + 0.02 * (parts.length - 1) + 0.012 * n });   /* every package opened counts against an option, so towers and jumbos lead and long runs of small bales fall back */
     }
     uniq.forEach(function (a) {
       var max = Math.ceil(T * (1 + win) / a.cf / a.step) * a.step, from = Math.max(0, Math.floor((T * (1 - win) / a.cf - 60 * a.step) / a.step) * a.step), q, lone = T / a.cf;
@@ -184,7 +184,7 @@ var MixMath = (function () {
         uniq.forEach(function (b) {
           if (b.cf >= a.cf) return;
           var rem = (T - q * a.cf) / b.cf; if (rem <= 0) return;
-          [Math.floor(rem), Math.ceil(rem)].forEach(function (c) { add([{ index: a.idx, cf: a.cf, count: q }, { index: b.idx, cf: b.cf, count: c }]); });
+          [Math.floor(rem / b.step) * b.step, Math.ceil(rem / b.step) * b.step].forEach(function (c) { add([{ index: a.idx, cf: a.cf, count: q }, { index: b.idx, cf: b.cf, count: c }]); });   /* the second size may be a half bale too */
         });
       }
     });
@@ -193,6 +193,12 @@ var MixMath = (function () {
     list.forEach(function (x) { var k = Math.round(x.cf * 100), b = best[k]; if (!b || x.packages < b.packages || (x.packages === b.packages && x.parts.length < b.parts.length)) best[k] = x; });
     list = Object.keys(best).map(function (k) { return best[k]; });
     list.sort(function (x, y) { return x.score - y.score; });
+    /* A long run of a small package (more than six of anything but the biggest size) is a last resort:
+       shown only when there are few other ways, and then only the best one or so. */
+    var biggest = uniq.reduce(function (m, u) { return Math.max(m, u.cf); }, 0);
+    function longRun(x) { return x.parts.some(function (p) { return p.count > 6 && p.cf < biggest - 1e-9; }); }
+    var lead = list.filter(function (x) { return !longRun(x); }), runs = list.filter(longRun);
+    list = lead.concat(runs.slice(0, lead.length >= 4 ? 0 : lead.length >= 2 ? 1 : 3));
     var top = list.slice(0, limit || 5);
     /* always offer something under and something over, when there is one */
     [function (x) { return x.cf < T - 1e-9; }, function (x) { return x.cf > T + 1e-9; }].forEach(function (side) {
@@ -292,7 +298,7 @@ var MixMath = (function () {
       return input.exact ? 'exact' : 'nearest';
     }
     function fitOf(unit, per, down, up, toAmount) {
-      function side(q) { return q > 0 ? { qty: round(q, 4), amount: round(toAmount(q), 4) } : null; }
+      function side(q) { return q > 0 ? { qty: round(q, 4), amount: round(toAmount(q), 6) } : null; }
       return { unit: unit, per: round(per, 4), down: side(down), up: side(up), side: side };
     }
     /* say which packages each whole-package amount is, and add the fewest-packages answer when it is a third one */
