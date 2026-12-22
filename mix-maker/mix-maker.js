@@ -232,16 +232,20 @@
     var y = Number(z.yards), w = work(recipe, y), base = Number(baseYards) > 0 ? work(recipe, Number(baseYards)) : null;
     var ps = partialsOf(w), key = function (ww) { return partialsOf(ww).map(function (r) { return r.ingredient_id; }).sort().join(','); };
     var isBase = base && Math.abs(y - Number(baseYards)) < 0.005;
-    var same = !!base && Math.abs(w.man.rawPerBatch - base.man.rawPerBatch) < 0.005 && key(w) === key(base);
-    var sig = [y, w.batches, w.man.rawPerBatch].join('|') + '|' + recipe.lines.map(function (l) { return [l.ingredient_id, l.amount, l.factor || '', l.supplier || ''].join(':'); }).join(',') +
+    var packed = w.man.rows.filter(function (r) { return r.kind === 'fit' && !r.loose; });
+    var same = !!base && !packed.length && Math.abs(w.man.rawPerBatch - base.man.rawPerBatch) < 0.005 && key(w) === key(base);
+    var pk = M.packKey(y, w.batches), auto = recipe.lines.some(function (l) { var c = (l.packs || {})[pk]; return !!(c && c._auto); });
+    var sig = [y, w.batches, w.man.rawPerBatch].join('|') + '|' + packed.map(function (r) { return r.ingredient_id + '~' + (r.parts || []).map(function (x) { return x.item_id + 'x' + x.perBatch; }).join('+'); }).join(',') + '|' + recipe.lines.map(function (l) { return [l.ingredient_id, l.amount, l.factor || '', l.supplier || ''].join(':'); }).join(',') +
       '|' + ps.map(function (r) { return r.ingredient_id + '=' + r.fit.per; }).sort().join(',');
     var has = w.man.rows.length > 0, done = !!z.confirmed_at && z.confirm_sig === sig;
-    return { w: w, partials: ps, isBase: isBase, same: same, sig: sig, has: has, done: done, needs: has && !isBase && !same && !done };
+    return { w: w, partials: ps, isBase: isBase, same: same, sig: sig, has: has, done: done, needs: has && !isBase && !same && !done, auto: auto, unpicked: packed.some(function (r) { return !r.picked; }) };
   }
   /* One run size of a mix: approved, waiting, or still a draft, and why. */
   function sizeState(c, mixStatus) {
     if (!c.has) return { key: 'draft', label: 'Draft', why: 'No ingredients yet' };
-    if (c.needs) return { key: 'draft', label: 'Draft: not complete', why: !c.w.chosen ? 'Choose its number of batches, then confirm it' : c.w.over ? 'Its batches do not fit the screen' : 'Its batches differ from the mix size and have not been confirmed' };
+    if (c.needs) return { key: 'draft', label: 'Needs review', why: !c.w.chosen ? 'Choose its number of batches, then confirm it' : c.w.over ? 'Its batches do not fit the screen'
+      : c.unpicked ? 'Packages still to choose at this size' : c.auto ? 'Packages filled in from another size: check them, then confirm' : 'Not confirmed at this size yet' };
+    if (c.done && mixStatus !== 'active' && mixStatus !== 'pending') return { key: 'ok', label: 'Confirmed', why: 'Size confirmed; the mix itself is not approved yet' };
     if (mixStatus === 'active') return { key: 'ok', label: 'Approved', why: c.isBase ? 'The mix size' : c.same ? 'Same batches as the mix size' : '' };
     if (mixStatus === 'pending') return { key: 'wait', label: 'Waiting for ' + STEP.second, why: '' };
     return { key: 'draft', label: 'Draft', why: 'The mix is not approved yet' };
@@ -332,8 +336,46 @@
   function chosenPacks(l) { var k = curPackKey(), c = k && l.packs ? l.packs[k] : null; return c && Object.keys(c).length ? c : null; }
   function setChosen(l, counts) {
     var k = curPackKey(), clean = {}; if (!k) return;
-    Object.keys(counts).forEach(function (id) { if (Number(counts[id]) > 0) clean[id] = M.round(Number(counts[id]), 8); });   /* fine enough that cubic feet typed for a by-the-cu-ft item come back exactly */
+    Object.keys(counts).forEach(function (id) { if (id.charAt(0) !== '_' && Number(counts[id]) > 0) clean[id] = M.round(Number(counts[id]), 8); });   /* fine enough that cubic feet typed for a by-the-cu-ft item come back exactly */
     l.packs = Object.assign({}, l.packs || {}); l.packs[k] = clean;   /* the loss factor stays as set: it belongs to the target, the packages are the actual */
+  }
+  /* Once one size is worked out, the other run sizes are filled in from it: the same recipe, the batches
+     recommended for that size, and for each packaged ingredient the same kinds of package scaled to that
+     batch (to whole packages, or halves where allowed). They are proposals, marked `_auto`, for Dan to look
+     over and confirm; a size already confirmed, or packages somebody chose by hand, are left alone. */
+  function proposeSizes() {
+    if (!E.id) return 0;
+    var baseY = curYards(); if (!baseY) return 0;
+    var recipe = editorRecipe(), baseB = work(recipe, baseY).batches, baseKey = M.packKey(baseY, baseB), byId = ingMap(), made = 0;
+    var targets = sizesOf(E.id).map(function (z) { return { z: z, y: Number(z.yards) }; });
+    if (E.runId && num(E.yards) > 0 && !targets.some(function (t) { return Math.abs(t.y - num(E.yards)) < 0.005; })) targets.push({ z: null, y: num(E.yards) });
+    targets.forEach(function (t) {
+      if (Math.abs(t.y - baseY) < 0.005) return;
+      if (t.z && t.z.confirmed_at && sizeCheck(editorRecipe(), num(E.yards), t.z).done) return;      /* confirmed: not touched */
+      var w0 = work(editorRecipe(), t.y), B = w0.batches;
+      if (t.z && !(Number(t.z.batches) >= 1)) {            /* hold the recommended batches so the proposal has something to stand on */
+        t.z.batches = B; db.from('mix_sizes').update({ batches: B }).eq('id', t.z.id).then(function (r) { if (r.error) toast(friendly(r.error)); });
+      } else if (!t.z && !(Math.round(num(E.batches)) >= 1)) E.batches = String(B);
+      var key = M.packKey(t.y, B), scale = (t.y / B) / (baseY / baseB), did = false;
+      E.lines.forEach(function (l) {
+        var ing = ingOf(l, byId), base = (l.packs || {})[baseKey]; if (!ing || !ing.group || !base || !(num(l.amount) > 0)) return;
+        var have = (l.packs || {})[key]; if (have && !have._auto && Object.keys(have).length) return;   /* chosen by hand */
+        var items = M.eligible(ing.group.items, l.supplier, E.customer_id), next = { _auto: 1 }, cf = 0, baseCf = 0;
+        items.forEach(function (x) {
+          var c = Number(base[x.id]) || 0; if (!(c > 0)) return;
+          var step = x.by_cf ? 0 : x.halves && B % 2 === 0 ? 0.5 : 1, n = step ? Math.round(c * scale / step) * step : c * scale;
+          baseCf += c * M.packCf(x); if (n > 0) { next[x.id] = M.round(n, 8); cf += n * M.packCf(x); }
+        });
+        var want = baseCf * scale;
+        if (!(cf > 0) || Math.abs(cf - want) / want > 0.15) {  /* the same packages do not scale to this batch: take the nearest option */
+          var o = M.packOptions(want, items.map(function (x) { return { cf: M.packCf(x), half: !!x.halves && B % 2 === 0 }; }), 6).sort(function (a, b) { return Math.abs(a.cf - want) - Math.abs(b.cf - want); })[0];
+          if (!o) return; next = { _auto: 1 }; o.parts.forEach(function (q) { next[items[q.index].id] = q.count; });
+        }
+        l.packs = Object.assign({}, l.packs || {}); l.packs[key] = next; did = true;
+      });
+      if (did) made++;
+    });
+    return made;
   }
   /* Ways to reach a packaged ingredient's target, one to a row under the same columns, each with what it costs. */
   function optionRows(l, r, w, Y) {
@@ -342,7 +384,8 @@
     /* the target the options are aiming at, as headings over the columns they are compared in */
     function oh(label, value, unit) { return '<span class="opth">' + label + '</span>' + (value ? '<span class="optv"><b>' + value + '</b>' + (unit ? ' <span class="optu">' + unit + '</span>' : '') + '</span>' : ''); }
     var head = '<tr class="fixrow opthead" data-for="' + esc(l.ingredient_id) + '">' +
-      '<td>' + oh('Package options') + '<span class="sub">Choosing one fills in the packages. The target stays as typed.</span></td>' +
+      '<td>' + oh('Package options') + '<span class="sub">Choosing one fills in the packages. The target stays as typed.</span>' +
+        '<div class="optcols"><span title="Packages in each batch">Batch</span><span title="Packages in the whole mix">' + (B > 1 ? 'All ' + esc(whole(B)) : 'Total') + '</span><span>Package</span></div></td>' +
       '<td class="n">' + oh('Target %', esc(qty(num(l.amount), 4)) + '%') + '</td><td></td>' +
       '<td class="n">' + oh('Actual %') + '</td>' +
       '<td class="n">' + oh('Target<br>total', esc(qty(want * B)), 'cu ft') + '</td>' +
@@ -351,11 +394,11 @@
     return head + opts.map(function (o, k) {
       var cost = 0, known = true, yd = o.cf * B / 27;
       o.parts.forEach(function (q) { var c = typed[q.item_id] != null ? typed[q.item_id] : q.cost; if (c == null || isNaN(c)) known = false; else cost += q.count * B * c; });
-      var mine = !!cur && o.parts.length === Object.keys(cur).length && o.parts.every(function (q) { return Math.abs((Number(cur[q.item_id]) || 0) - q.count) < 1e-6; });
+      var mine = !!cur && o.parts.length === Object.keys(cur).filter(function (k) { return k.charAt(0) !== '_'; }).length && o.parts.every(function (q) { return Math.abs((Number(cur[q.item_id]) || 0) - q.count) < 1e-6; });
       /* how many, then what: the count is a chip of its own so it reads apart from the size and name */
       var text = o.parts.map(function (q, qi) {
         var pk = Number(q.packed), comp = pk > 0 && Math.abs(pk - Number(q.cf)) > 0.005;   /* a compressed bale: sold size first, expanded after */
-        return '<span class="optpart"><span class="optq">' + esc(pkn(q.count)) + '</span> <span class="optn">× <b>' +
+        return '<span class="optpart"><span class="optq" title="Each batch">' + esc(pkn(q.count)) + '</span> <span class="optq optqt" title="All ' + esc(whole(B)) + ' ' + esc(plural('batch', B)) + '">' + esc(pkn(q.count * B)) + '</span> <span class="optn">× <b>' +
           esc(qty(comp ? pk : q.cf) + ' cu ft ' + plural(q.package, q.count > 1 ? 2 : 1)) + '</b>' + (comp ? ' <span class="fixexp">(' + esc(qty(q.cf)) + ' expanded)</span>' : '') + '</span></span>';
       }).join(' ');
       return '<tr class="fixrow optrow' + (mine ? ' mine' : '') + '" data-for="' + esc(l.ingredient_id) + '"><td><div class="optline"><span class="fixopt">&#8627; ' + esc(String(k + 1)) + '.</span> <div class="optparts">' + text + '</div></div></td>' +
@@ -778,7 +821,7 @@
       '<fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset></div>' +
 
       /* Bulk materials and additives: two parts of one recipe, in one frame. */
-      '<div class="panel recipe"><div class="batchbar" id="batchBar" aria-live="polite"></div><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
+      '<div class="panel recipe"><div class="batchbar" id="batchBar" aria-live="polite"></div><div class="runstrip" id="runStrip" hidden></div><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
       '<span class="muted">Type each material\'s percent. Typing its total or per-batch yards instead changes that line\'s loss factor to match. Bags, bales and totes are worked out in whole packages per batch. Cost each starts at the on-hand cost; type over it to price this mix differently.</span>' +
       '<span class="sp"></span><button type="button" class="linkbtn" id="fixAll"></button><span class="mono" id="pctTotal"></span></div>' +
       '<div class="lfbar"><label class="lfbox">Volume Loss Factor, applied <input class="numin" id="mult" inputmode="decimal" autocomplete="off">' +
@@ -1040,6 +1083,11 @@
     });
     if ($('#sendBack')) $('#sendBack').addEventListener('click', sendBackDialog);
     $('#sizesPanel').addEventListener('click', sizeAction);
+    $('#runStrip').addEventListener('click', function (e) {
+      var v = e.target.closest('[data-zview]');
+      if (v) { if (E.runId !== v.dataset.zview) { E.runId = v.dataset.zview; E.sizeEdit = ''; drawCalc(); } return; }
+      sizeAction(e);                                     /* back to the mix size, or confirm the size on screen */
+    });
     /* a new yardage typed for a run size */
     $('#sizesPanel').addEventListener('change', async function (e) {
       var t = e.target; if (!t.dataset.zval) return;
@@ -1664,6 +1712,24 @@
         '<button type="button" class="btn sm" data-zedit="' + esc(z.id) + '" title="Change the yards of this run size">Edit</button> ' +
         (z.board_product_id ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
     }).join('') : '<tr><td colspan="5" class="empty">' + (S.sizesErr ? 'The run sizes could not be read: ' + esc(S.sizesErr) : 'No run sizes yet. Add the sizes this mix is made at.') + '</td></tr>';
+    /* the same sizes as a strip over the recipe: which one is on screen, and where each one stands */
+    var strip = $('#runStrip');
+    if (strip) {
+      var onMix = !E.runId, mixIn = zs.some(function (z) { return Math.abs(Number(z.yards) - baseY) < 0.005; });
+      var pills = zs.map(function (z) {
+        var c = sizeCheck(recipe, baseY, z), st = sizeState(c, mixSt), on = E.runId === z.id || (onMix && Math.abs(Number(z.yards) - baseY) < 0.005);
+        var cls = st.label === 'Needs review' ? 'review' : st.key === 'ok' ? 'ok' : st.key === 'wait' ? 'wait' : 'draft';
+        return '<button type="button" class="runpill ' + cls + (on ? ' on' : '') + '" ' + (Math.abs(Number(z.yards) - baseY) < 0.005 ? 'data-zback="1"' : 'data-zview="' + esc(z.id) + '"') + ' aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(st.why || st.label) + '">' +
+          '<span class="runy">' + esc(qty(z.yards)) + ' yd</span><span class="runb">' + (c.has ? esc(whole(c.w.batches)) + ' ' + esc(plural('batch', c.w.batches)) : 'no recipe yet') + '</span>' +
+          '<span class="runs">' + (on ? 'Working on this · ' : '') + esc(st.label) + '</span></button>';
+      });
+      if (baseY && !mixIn) pills.unshift('<button type="button" class="runpill draft' + (onMix ? ' on' : '') + '" data-zback="1" aria-pressed="' + (onMix ? 'true' : 'false') + '"><span class="runy">' + esc(qty(baseY)) + ' yd</span><span class="runb">mix size</span><span class="runs">' + (onMix ? 'Working on this' : 'Mix size') + '</span></button>');
+      strip.hidden = pills.length < 2;
+      var cur = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null, cc = cur ? sizeCheck(recipe, baseY, cur) : null;
+      strip.innerHTML = '<span class="runlab">Run sizes</span>' + pills.join('') +
+        (cc && cc.needs && S.can.first ? '<button type="button" class="btn sm addbtn runok" data-zok="' + esc(cur.id) + '" data-sig="' + esc(cc.sig) + '">Confirm the ' + esc(qty(cur.yards)) + ' yd size</button>' : '') +
+        '<span class="runhelp">Click a size to work on it. Each one is confirmed on its own.</span>';
+    }
     var run = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null;
     $('#sizeSum').innerHTML = (zs.length ? '<b>' + n.ok + ' of ' + zs.length + ' run ' + plural('size', zs.length) + ' approved</b>' +
         (n.wait ? '<span>' + n.wait + ' waiting for ' + esc(STEP.second) + '</span>' : '') + (n.draft ? '<span class="badtext">' + n.draft + ' draft or not complete</span>' : '') : '') +
@@ -1794,7 +1860,7 @@
         if (!first && !u) return '<span class="muted">not used</span>';
         var n = all ? each * B : each, attr = all ? 'data-pkall' : 'data-pkeach', opens = n;
         /* A partial shows what the batch really takes (2.96 bales), so whole numbers in these boxes always mean whole packages. */
-        if (x.id === partId && cf > 0) n = M.round((partUsed / cf) * (all ? B : 1), 2);
+        if (x.id === partId && cf > 0) { n = M.round((partUsed / cf) * (all ? B : 1), 4); if (all) opens = Math.ceil(partUsed / cf * B - 1e-6); }   /* over the whole mix, only what is really opened */
         if (x.by_cf) {                                    /* measured by the cubic foot: the tote count is for inventory */
           return '<span class="pkcell"><input class="numin pkin" inputmode="decimal" ' + attr + '="' + esc(x.id) + '" data-line="' + esc(id) + '" data-cf="1" value="' + (Y ? esc(qty(n * cf)) : '') + '"' + (Y ? '' : ' disabled placeholder="needs mix size"') +
             ' aria-label="' + esc(x.stockName + ' cubic feet' + (all ? ' in all' : ' in each batch')) + '"><span class="muted pku">cu ft</span></span>' +
@@ -1829,7 +1895,7 @@
     var w = work(editorRecipe(), Y), r = w.man.rows.find(function (x) { return x.ingredient_id === lineId; }), B = w.batches;
     var items = M.eligible(ing.group.items, l.supplier, E.customer_id), counts = {}, had = chosenPacks(l);
     /* start from what is in the boxes: the packages chosen, or whole packages the target already makes */
-    if (had) Object.keys(had).forEach(function (k) { counts[k] = had[k]; });
+    if (had) Object.keys(had).forEach(function (k) { if (k.charAt(0) !== '_') counts[k] = had[k]; });
     else if (r && !r.missing && r.parts && r.loose) r.parts.forEach(function (x) { counts[x.item_id] = x.perBatch; });
     var typedFor = items.filter(function (x) { return x.id === itemId; })[0];
     if (typedFor && typedFor.by_cf) n = n / M.packCf(typedFor);   /* cubic feet were typed, not packages */
@@ -1930,6 +1996,7 @@
     var yards = E.yards.trim() === '' ? null : num(E.yards), mult = num(E.multiplier);
     var margin = E.margin.trim() === '' ? null : num(E.margin), freight = E.freight.trim() === '' ? 0 : num(E.freight);
     var approving = then === 'approve1';
+    var proposed = proposeSizes();                       /* the other run sizes follow from the one just worked out */
     if (!name && approving) return stop('Give the mix a name.', '#name');
     if (!name) name = 'Untitled mix ' + new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     if (yards !== null && !(yards > 0)) return stop('Mix size has to be a number of yards.', '#yards');
@@ -1984,10 +2051,11 @@
       if (then === 'order' && now === 'active') { newOrder(mixById(saved.id)); toast('Mix saved.'); }
       else {
         render();
-        toast(now === 'draft' && wasStatus !== 'draft' && wasStatus !== 'archived' ? 'Saved. What gets mixed changed, so this mix is a draft again and needs both approvals.'
+        toast((now === 'draft' && wasStatus !== 'draft' && wasStatus !== 'archived' ? 'Saved. What gets mixed changed, so this mix is a draft again and needs both approvals.'
           : now === 'draft' ? 'Draft saved.' + (todo.length ? ' Before it can be approved it needs ' + todo.join('; ') + '.' : ' It is ready for ' + STEP.first + '\'s approval.')
           : now === 'pending' && then === 'approve1' ? 'Approved. It is now waiting for ' + STEP.second + '.'
-          : now === 'active' && then === 'approve2' ? 'Approved. This mix can now be ordered.' : 'Mix saved.');
+          : now === 'active' && then === 'approve2' ? 'Approved. This mix can now be ordered.' : 'Mix saved.') +
+          (proposed ? ' ' + proposed + ' other run ' + plural('size', proposed) + ' ' + (proposed === 1 ? 'was' : 'were') + ' filled in from this one and ' + (proposed === 1 ? 'needs' : 'need') + ' review.' : ''));
       }
     } catch (err) {
       btns.forEach(function (b) { b.disabled = false; });

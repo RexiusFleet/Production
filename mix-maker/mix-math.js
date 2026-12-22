@@ -508,7 +508,9 @@ var MixMath = (function () {
         row.missing = true; row.yards = round(yards, 4); row.cf = null;
         out.complete = false; out.lbsKnown = false; out.rows.push(row); return;
       }
-      var asked = modeOf(l), part = asked === 'exact' && !f.exact;
+      /* packages typed by hand are what goes in, whatever rounding the line once asked for: a count that is not
+         whole (3 towers over 4 batches) is used as typed and flagged, never rounded away to nothing */
+      var asked = picked && !picked.clean ? 'exact' : modeOf(l), part = asked === 'exact' && !f.exact;
       var fewC = part && !picked ? fewest(target, sizes) : null;
       var use = part ? 'up' : pickFit(f, asked === 'exact' ? 'nearest' : asked, target), chosen = part ? (fewC || f.up) : f[use], cost = 0, costKnown = true, lbs = 0, lbsKnown = true;
       var scale = part ? target / chosen.cf : 1;        /* used as written: open the next whole packages up, use part of the last */

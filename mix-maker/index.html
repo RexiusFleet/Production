@@ -381,6 +381,23 @@ table.flow>tfoot>tr>td{background:#111 !important;background-image:none !importa
 table.flow>tfoot>tr>td:nth-child(4),table.flow>tfoot>tr>td:nth-child(6){border-color:#111}
 table.flow>tfoot>tr>td:nth-child(n+4):nth-child(-n+6){border-bottom:2px solid #111}
 .batchbar .barsave{margin-left:auto;background:#fff;color:#1C1A10;border-color:#1C1A10;font-weight:700;padding:5px 14px;font-size:.8rem}
+/* package options: how many a batch, how many in all, then what */
+.optq.optqt{background:transparent;color:var(--optink);box-shadow:inset 0 0 0 1.5px var(--optink)}
+.optcols{display:grid;grid-template-columns:48px 48px 1fr;gap:0 10px;margin:8px 0 0 39px;font-family:var(--f-mono);font-size:.6rem;letter-spacing:.06em;text-transform:uppercase;opacity:.8;white-space:nowrap}
+.optcols span{text-align:center}.optcols span:last-child{text-align:left}
+.optpart .optq{width:48px;min-width:0;margin-right:6px;padding-left:0;padding-right:0;box-sizing:border-box}
+/* the run sizes of this mix, over the recipe: which is on screen and where each stands */
+.runstrip{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--surface)}
+.runstrip[hidden]{display:none}
+.runlab{align-self:center;font-family:var(--f-mono);font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-right:4px}
+.runpill{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:118px;padding:6px 12px 7px;border:2px solid var(--line);border-left-width:6px;border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer;text-align:left}
+.runpill .runy{font-family:var(--f-mono);font-weight:800;font-size:1rem}.runpill .runb{font-size:.76rem;color:var(--muted)}
+.runpill .runs{font-size:.7rem;font-weight:700;letter-spacing:.02em;margin-top:2px}
+.runpill.ok{border-color:#2D6A43}.runpill.ok .runs{color:#2D6A43}
+.runpill.review{border-color:#C8891A}.runpill.review .runs{color:#9A6408}
+.runpill.wait{border-color:#8A938C}.runpill.draft{border-color:#B9BFB9}.runpill.draft .runs{color:var(--muted)}
+.runpill.on{background:#111;color:#fff;border-color:#111;border-left-color:#E9B93A}.runpill.on .runb{color:#fff;opacity:.75}.runpill.on .runs{color:#E9B93A}
+.runok{align-self:center}.runhelp{align-self:center;font-size:.78rem;color:var(--muted);margin-left:auto}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
 .pkrow input{width:18px;height:18px;flex:none}.pkname{flex:1;min-width:0}.pkname .sub{display:block;font-size:.78rem;color:var(--muted)}
@@ -438,7 +455,7 @@ table.flow>tfoot>tr>td:nth-child(n+4):nth-child(-n+6){border-bottom:2px solid #1
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="mix-math.js?v=24"></script>
-<script src="mix-maker.js?v=96"></script>
+<script src="mix-math.js?v=25"></script>
+<script src="mix-maker.js?v=97"></script>
 </body>
 </html>
