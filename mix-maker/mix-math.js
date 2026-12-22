@@ -206,12 +206,55 @@ var MixMath = (function () {
     });
     return top.sort(function (x, y) { return y.cf - x.cf; });
   }
-  /* Within a fifth of the target when anything is; a small target against big packages widens the net
-     until there is at least something to choose. */
-  function packOptions(targetCf, sizes, limit) {
+  /* Any mix of the sizes near the target; a small target against big packages widens the net until there
+     is at least something to choose. */
+  function packOptionsAny(targetCf, sizes, limit) {
     var wins = [0.2, 0.5, 1, 3], k, out = [];
     for (k = 0; k < wins.length && !out.length; k++) out = packOptionsIn(targetCf, sizes, limit, wins[k]);
     return out;
+  }
+  /* The options offered for a packaged ingredient. The big packages (towers, jumbos) come first:
+       1. one size on its own, the nearest count of each;
+       2. two big sizes together.
+     Small packages (a fifth the size of the biggest, or less: the 3.8 cu ft bale) are for small batches, so
+     they only appear when no big package comes within a fifth of the target, or as one top-up option when
+     the big ones all miss by more than a tenth. */
+  function packOptions(targetCf, sizes, limit) {
+    var T = Number(targetCf) || 0, uniq = [], sz = {};
+    (sizes || []).forEach(function (s, idx) { var cf = Number(s.cf), k = Math.round(cf * 100); if (cf > 0 && !sz[k]) { sz[k] = 1; uniq.push({ idx: idx, cf: cf, step: s.half ? 0.5 : 1 }); } });
+    if (!(T > 0) || !uniq.length) return [];
+    var biggest = uniq.reduce(function (m, u) { return Math.max(m, u.cf); }, 0);
+    var bigs = uniq.filter(function (u) { return uniq.length === 1 || u.cf > biggest * 0.2 + 1e-9; }).sort(function (x, y) { return y.cf - x.cf; });
+    function near(cf) { return cf >= T * 0.8 - 1e-9 && cf <= T * 1.2 + 1e-9; }
+    function opt(parts) { var cf = parts.reduce(function (t, p) { return t + p.count * p.cf; }, 0); return { cf: round(cf, 2), parts: parts, packages: parts.reduce(function (t, p) { return t + Math.ceil(p.count); }, 0), off: Math.abs(cf - T) / T }; }
+    var singles = [], mixed = {}, a, b, q, c;
+    bigs.forEach(function (u) {
+      var lone = T / u.cf, best = null;
+      [Math.floor(lone / u.step) * u.step, Math.ceil(lone / u.step) * u.step].forEach(function (n) {
+        if (!(n > 0) || !near(n * u.cf)) return;
+        var o = opt([{ index: u.idx, cf: u.cf, count: n }]); if (!best || o.off < best.off) best = o;
+      });
+      if (best) singles.push(best);
+    });
+    for (a = 0; a < bigs.length; a++) for (b = a + 1; b < bigs.length; b++) {
+      for (q = bigs[a].step; q * bigs[a].cf < T * 1.2; q += bigs[a].step) {
+        var rem = (T - q * bigs[a].cf) / bigs[b].cf;
+        [Math.floor(rem / bigs[b].step) * bigs[b].step, Math.ceil(rem / bigs[b].step) * bigs[b].step].forEach(function (n) {
+          if (!(n > 0)) return;
+          var o = opt([{ index: bigs[a].idx, cf: bigs[a].cf, count: q }, { index: bigs[b].idx, cf: bigs[b].cf, count: n }]); if (!near(o.cf)) return;
+          var k = Math.round(o.cf * 100), had = mixed[k]; if (!had || o.packages < had.packages) mixed[k] = o;   /* the same volume two ways: fewest packages */
+        });
+      }
+    }
+    var mixes = Object.keys(mixed).map(function (k) { return mixed[k]; }).sort(function (x, y) { return (x.off + 0.012 * x.packages) - (y.off + 0.012 * y.packages); });
+    singles.sort(function (x, y) { return x.off - y.off; });
+    var max = limit || 6, out = singles.slice(0, max).concat(mixes.slice(0, Math.max(0, Math.min(3, max - singles.length))));
+    if (!out.length) return packOptionsAny(T, sizes, limit);                 /* a small batch: only the small packages reach it */
+    if (bigs.length < uniq.length && out.every(function (o) { return o.off > 0.1; })) {
+      var topUp = packOptionsAny(T, sizes, 8).filter(function (o) { return Math.abs(o.cf - T) / T <= 0.1; }).sort(function (x, y) { return Math.abs(x.cf - T) - Math.abs(y.cf - T); })[0];
+      if (topUp) out.push({ cf: topUp.cf, parts: topUp.parts });
+    }
+    return out.map(function (o) { return { cf: o.cf, parts: o.parts }; });
   }
   function fit(targetCf, sizes) {
     var coins = coinsOf(sizes);
@@ -489,7 +532,7 @@ var MixMath = (function () {
       });
       row.yards = round(B * (part ? target : chosen.cf) / CF_PER_YARD, 4);
       row.actualPct = rawOf(l) > 0 ? round(row.yards / rawOf(l) * 100, 2) : null;
-      if (!loose && target > 0) row.packOptions = packOptions(row.wantCf != null ? row.wantCf : target, sizes, 5).map(function (o) { return { cf: o.cf, parts: o.parts.map(function (p) { var i = items[p.index]; return { item_id: i.id, package: i.package, cf: p.cf, packed: i.packedCf || null, count: p.count, cost: n(i.cost) }; }) }; });
+      if (!loose && target > 0) row.packOptions = packOptions(row.wantCf != null ? row.wantCf : target, sizes, 6).map(function (o) { return { cf: o.cf, parts: o.parts.map(function (p) { var i = items[p.index]; return { item_id: i.id, package: i.package, cf: p.cf, packed: i.packedCf || null, count: p.count, cost: n(i.cost) }; }) }; });
       var names = [];
       row.parts.forEach(function (p) { if (names.indexOf(p.name) === -1) names.push(p.name); });
       var lead = row.supplier ? row.supplier + ' only' : suppliersOf(g).length > 1 ? 'Any supplier' : '';
