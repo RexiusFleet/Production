@@ -1023,9 +1023,9 @@
         if (e.target.dataset.lf) { drawCalc(); return; }  /* leaving the box: show the factor now in force */
         if (e.target.dataset.pkeach || e.target.dataset.pkall) {   /* packages typed for one size */
           var okPk = setPacks(e.target.dataset.line, e.target.dataset.pkeach || e.target.dataset.pkall, e.target.value, !!e.target.dataset.pkall);
-          e.target.classList.toggle('err', !okPk); e.target.title = okPk ? '' : 'That needs a loss factor outside 0.5 to 3. Change the % of mix instead.';
+          e.target.classList.toggle('err', !okPk); e.target.title = okPk ? '' : packWhy || 'That needs a loss factor outside 0.5 to 3. Change the % of mix instead.';
           var cellPk = e.target.closest('td'), oldMsg = cellPk && cellPk.querySelector('.pkmsg'); if (oldMsg) oldMsg.remove();
-          if (!okPk && cellPk) cellPk.insertAdjacentHTML('beforeend', '<span class="sub badtext pkmsg">Not used. It needs at least one package and a loss factor between 0.5 and 3; change the % of mix if it needs more.</span>');
+          if (!okPk && cellPk) cellPk.insertAdjacentHTML('beforeend', '<span class="sub badtext pkmsg">' + (packWhy ? 'Not used. ' + esc(packWhy) : 'Not used. It needs at least one package and a loss factor between 0.5 and 3; change the % of mix if it needs more.') + '</span>');
           if (okPk) drawCalc();
           return;
         }
@@ -1888,7 +1888,11 @@
     if (focusKey) { var k = focusKey.split('='), el = document.querySelector('tr.sizerow[data-for="' + id + '"] [data-' + k[0] + '="' + k[1] + '"]'); if (el) { el.focus(); if (el.select) el.select(); } }
   }
   /* A number of packages typed for one size: the percent of the mix that makes exactly that. */
+  /* A tower is only ever used whole: it cannot be split between batches. */
+  function isTower(x) { return /tower/i.test([x.name, x.stockName, x.package].join(' ')); }
+  var packWhy = '';
   function setPacks(lineId, itemId, raw, all) {
+    packWhy = '';
     var l = E.lines.find(function (x) { return x.ingredient_id === lineId; }), ing = l && ingOf(l, ingMap()), Y = curYards();
     if (!l || !ing || !ing.group || !Y) return false;
     var n = String(raw).trim() === '' ? 0 : num(raw); if (!(n >= 0)) return false;
@@ -1900,6 +1904,11 @@
     var typedFor = items.filter(function (x) { return x.id === itemId; })[0];
     if (typedFor && typedFor.by_cf) n = n / M.packCf(typedFor);   /* cubic feet were typed, not packages */
     counts[itemId] = all ? n / B : n;
+    if (typedFor && isTower(typedFor) && Math.abs(counts[itemId] - Math.round(counts[itemId])) > 1e-6) {
+      var lo = Math.floor(counts[itemId]), hi = lo + 1;
+      packWhy = 'A tower cannot be split. ' + (all ? qty(n) + ' over ' + whole(B) + ' ' + plural('batch', B) + ' is ' + qty(counts[itemId]) + ' a batch. ' : '') + 'Use whole towers in each batch: ' + (lo > 0 ? whole(lo * (all ? B : 1)) + ' or ' : '') + whole(hi * (all ? B : 1)) + (all ? ' in all' : ' a batch') + '.';
+      return false;
+    }
     var cf = items.reduce(function (t, x) { return t + (Number(counts[x.id]) || 0) * M.packCf(x); }, 0), rawY = Y * lineFactor(l, w.man.multiplier);
     if (!(cf > 0) || !(rawY > 0)) return false;
     if (!(num(l.amount) > 0)) {                         /* no target yet: the packages typed set it */
