@@ -215,9 +215,9 @@
       var list = Array.prototype.map.call(m.querySelectorAll('.steprow'), function (el) { return { name: $('.nm', el).value.trim(), inventory_id: $('.iid', el).value.trim() }; })
         .filter(function (i) { return i.name || i.inventory_id; });
       if (!list.length) { if (had) send([]); else closeModal(); return; }
-      var mine = row.inventory_id.toLowerCase(), seen = {}, twice = false;
+      /* an input may carry the same inventory ID as the finished product: some items keep their ID through processing */
+      var seen = {}, twice = false;
       list.forEach(function (i) { var k = i.inventory_id.toLowerCase(); if (k) { if (seen[k]) twice = true; seen[k] = 1; } });
-      if (mine && seen[mine]) { $('#p-hint', m).textContent = 'One of these has the same inventory ID as the finished product. A product made from others gets its own ID.'; return; }
       if (twice) { $('#p-hint', m).textContent = 'The same inventory ID is listed twice.'; return; }
       send(list);
     });
