@@ -386,6 +386,7 @@ table.flow>tfoot>tr>td:nth-child(n+4):nth-child(-n+6){border-bottom:2px solid #1
 .optcols{display:grid;grid-template-columns:48px 48px 1fr;gap:0 10px;margin:8px 0 0 39px;font-family:var(--f-mono);font-size:.6rem;letter-spacing:.06em;text-transform:uppercase;opacity:.8;white-space:nowrap}
 .optcols span{text-align:center}.optcols span:last-child{text-align:left}
 .optpart .optq{width:48px;min-width:0;margin-right:6px;padding-left:0;padding-right:0;box-sizing:border-box}
+@media (max-width:1100px){.optpart .optq{width:34px;margin-right:3px;font-size:.85em}.optcols{grid-template-columns:34px 34px 1fr;gap:0 7px;margin-left:30px}.optcols span:last-child{display:none}}
 /* the run sizes of this mix, over the recipe: which is on screen and where each stands */
 .runstrip{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--surface)}
 .runstrip[hidden]{display:none}
@@ -456,6 +457,6 @@ table.flow>tfoot>tr>td:nth-child(n+4):nth-child(-n+6){border-bottom:2px solid #1
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=25"></script>
-<script src="mix-maker.js?v=97"></script>
+<script src="mix-maker.js?v=98"></script>
 </body>
 </html>
