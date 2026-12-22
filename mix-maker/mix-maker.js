@@ -332,7 +332,7 @@
   function chosenPacks(l) { var k = curPackKey(), c = k && l.packs ? l.packs[k] : null; return c && Object.keys(c).length ? c : null; }
   function setChosen(l, counts) {
     var k = curPackKey(), clean = {}; if (!k) return;
-    Object.keys(counts).forEach(function (id) { if (Number(counts[id]) > 0) clean[id] = M.round(Number(counts[id]), 4); });
+    Object.keys(counts).forEach(function (id) { if (Number(counts[id]) > 0) clean[id] = M.round(Number(counts[id]), 8); });   /* fine enough that cubic feet typed for a by-the-cu-ft item come back exactly */
     l.packs = Object.assign({}, l.packs || {}); l.packs[k] = clean;   /* the loss factor stays as set: it belongs to the target, the packages are the actual */
   }
   /* Ways to reach a packaged ingredient's target, one to a row under the same columns, each with what it costs. */
