@@ -324,7 +324,7 @@
   function optFactor(l, optAmount) {
     var ing = ingOf(l, ingMap()), a = num(l.amount);
     if (!ing || ing.basis !== 'volume' || !(a > 0) || !(optAmount > 0)) return null;
-    var nf = M.round(lineFactor(l, editorRecipe().multiplier) * optAmount / a, 4);
+    var nf = M.round(lineFactor(l, editorRecipe().multiplier) * optAmount / a, 8);
     return nf >= 0.5 && nf <= 3 ? nf : null;
   }
   /* The packages chosen for a line at the size and batches on screen, or null. */
@@ -950,7 +950,7 @@
         if (ing.basis === 'volume' && num(l.amount) > 0) {
           /* A bulk material with its percent set: the yards typed are what it really takes, so the
              line's loss factor moves to match and the percent stays as the recipe has it. */
-          var nf = M.round(total / (Y * num(l.amount) / 100), 4), applied = editorRecipe().multiplier;
+          var nf = M.round(total / (Y * num(l.amount) / 100), 8), applied = editorRecipe().multiplier;   /* fine enough that the yards typed come back exactly */
           l.factor = nf === applied ? '' : String(nf);
           var lfb = $('[data-lf="' + id + '"]');
           if (lfb) { lfb.value = qty(nf, 2); lfb.classList.toggle('err', !(nf >= 0.5 && nf <= 3)); lfb.classList.toggle('changed', nf !== applied); }
