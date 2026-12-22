@@ -905,6 +905,12 @@
     }
     $('#batches').addEventListener('input', function (e) { var v = e.target.value.trim(), okB = v === '' || (Math.round(num(v)) >= 1 && Math.round(num(v)) <= 50); e.target.classList.toggle('err', !okB); if (okB) setBatches(v); });
     $('#batchHelp').addEventListener('click', function (e) { var b = e.target.closest('[data-usebatch]'); if (b) { e.preventDefault(); setBatches(b.dataset.usebatch); } });
+    $('#batchBar').addEventListener('click', function (e) {
+      if (!e.target.closest('#barSave')) return;
+      $('#save').click();
+      /* anything the save needs first is said at the bottom of the page: bring it up here too */
+      setTimeout(function () { var hn = $('#hint'), msg = hn ? hn.textContent.trim() : ''; if (msg) toast(msg); }, 60);
+    });
     $('#mult').addEventListener('input', function (e) {
       E.multiplier = e.target.value;
       /* a new applied factor moves the target of every packaged line that follows it: bring their options back */
@@ -1479,7 +1485,7 @@
         var lfIn = $('[data-lf="' + l.ingredient_id + '"]'), applied = w.man.multiplier, lf = lineFactor(l, applied);
         if (lfIn) {
           var rawLf = String(l.factor || '').trim(), badLf = rawLf !== '' && !(num(rawLf) >= 0.5 && num(rawLf) <= 3);
-          if (lfIn !== document.activeElement) { lfIn.value = badLf ? rawLf : qty(lf, 2); lfIn.classList.toggle('err', badLf); }
+          if (lfIn !== document.activeElement) { lfIn.value = badLf ? (isNaN(num(rawLf)) ? rawLf : qty(num(rawLf), 2)) : qty(lf, 2); lfIn.classList.toggle('err', badLf); }
           lfIn.classList.toggle('changed', lf !== applied); lfIn.title = lf !== applied ? 'Set apart from the applied factor of ' + qty(applied, 2) + '. Exact: ' + qty(lf, 4) + '. Clear the box to follow it again.' : 'Follows the applied factor';
         }
         /* A factor outside 0.5 to 3 (usually from yards typed for the line) cannot be used, but the boxes
@@ -1618,6 +1624,8 @@
         '<span title="' + esc(w.man.rows.length ? 'Ingredients ' + money(w.man.cost / Y) + ' + production ' + money(w.prod.cost / Y) + ' per finished yard' : '') + '"><b>' +
           esc(w.man.rows.length ? money((w.man.cost + w.prod.cost) / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard' +
           (w.man.rows.length ? ' <span class="muted">' + (E.processing.length ? 'with production' : 'no production chosen') + '</span>' : '') + '</span>';
+    /* Save is always within reach in the bar; it presses the same Save as the bottom of the page. */
+    if (bb && $('#save')) bb.insertAdjacentHTML('beforeend', '<button type="button" class="btn sm barsave" id="barSave">' + esc($('#save').textContent) + '</button>');
     /* the bar wraps onto a second line when it has to, and the column titles stick just under it */
     if (bb) document.documentElement.style.setProperty('--barh', (bb.offsetHeight || 38) + 'px');
   }
