@@ -387,6 +387,11 @@ table.flow>tfoot>tr>td:nth-child(n+4):nth-child(-n+6){border-bottom:2px solid #1
 .optcols span{text-align:center}.optcols span:last-child{text-align:left}
 .optpart .optq{width:48px;min-width:0;margin-right:6px;padding-left:0;padding-right:0;box-sizing:border-box}
 @media (max-width:1100px){.optpart .optq{width:34px;margin-right:3px;font-size:.85em}.optcols{grid-template-columns:34px 34px 1fr;gap:0 7px;margin-left:30px}.optcols span:last-child{display:none}}
+/* every figure names its unit underneath. Drawn by the stylesheet, so the unit is never part of the number. */
+.unit,.recipe td[data-unit]::after{display:block;font-family:var(--f-body,inherit);font-size:.72rem;font-weight:400;line-height:1.25;letter-spacing:0;color:var(--muted);margin-top:1px;white-space:nowrap}
+.unit::after{content:attr(data-u)}
+.recipe td[data-unit]::after{content:attr(data-unit)}
+tr.optrow .unit{color:var(--optink);opacity:.7}
 /* the run sizes of this mix, over the recipe: which is on screen and where each stands */
 .runstrip{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--surface)}
 .runstrip[hidden]{display:none}
@@ -457,6 +462,6 @@ table.flow>tfoot>tr>td:nth-child(n+4):nth-child(-n+6){border-bottom:2px solid #1
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=25"></script>
-<script src="mix-maker.js?v=99"></script>
+<script src="mix-maker.js?v=100"></script>
 </body>
 </html>

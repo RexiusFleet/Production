@@ -402,8 +402,8 @@
           esc(qty(comp ? pk : q.cf) + ' cu ft ' + plural(q.package, q.count > 1 ? 2 : 1)) + '</b>' + (comp ? ' <span class="fixexp">(' + esc(qty(q.cf)) + ' expanded)</span>' : '') + '</span></span>';
       }).join(' ');
       return '<tr class="fixrow optrow' + (mine ? ' mine' : '') + '" data-for="' + esc(l.ingredient_id) + '"><td><div class="optline"><span class="fixopt">&#8627; ' + esc(String(k + 1)) + '.</span> <div class="optparts">' + text + '</div></div></td>' +
-        '<td></td><td></td><td class="n mono">' + (others + yd > 0 ? esc(actPct(yd / (others + yd) * 100)) : '') + '</td>' +
-        '<td class="n mono">' + esc(qty(o.cf * B)) + '</td><td class="n mono">' + esc(qty(o.cf)) +
+        '<td></td><td></td><td class="n mono">' + (others + yd > 0 ? esc(actPct(yd / (others + yd) * 100)) + '<span class="unit" data-u="of mix"></span>' : '') + '</td>' +
+        '<td class="n mono">' + esc(qty(o.cf * B)) + '<span class="unit" data-u="cu ft"></span></td><td class="n mono">' + esc(qty(o.cf)) + '<span class="unit" data-u="cu ft"></span>' +
           '<span class="sub">' + (Math.abs(o.cf - want) < 0.005 ? 'on target' : esc(qty(Math.abs(o.cf - want))) + ' ' + (o.cf > want ? 'over' : 'under')) + '</span></td>' +
         '<td></td><td></td><td class="n mono">' + (known ? esc(money(cost)) : '—') + '</td>' +
         '<td class="n">' + (mine ? '<span class="tag ok">In use</span>' : '<button type="button" class="btn sm" data-optuse="' + esc(l.ingredient_id) + '" data-k="' + k + '">Use</button>') + '</td></tr>';
@@ -1419,9 +1419,9 @@
     function pickRow(l, i) {
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
       return '<tr class="ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-using="' + id + '"></span><span class="sub" data-fitnote="' + id + '"></span></td>' +
-        '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) + '" aria-label="' + esc('Pounds per yard of ' + i.name) + '"></td>' +
-        '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span class="sub mono" data-tot="' + id + '"></span></td>' +
-        '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="sub mono" data-pb="' + id + '"></span></td>' +
+        '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) + '" aria-label="' + esc('Pounds per yard of ' + i.name) + '"><span class="unit" data-u="lb / yd"></span></td>' +
+        '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span class="unit" data-u="lb"></span><span class="sub mono" data-tot="' + id + '"></span></td>' +
+        '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="unit" data-u="lb"></span><span class="sub mono" data-pb="' + id + '"></span></td>' +
         '<td class="n" data-oh="' + id + '"></td><td class="n" data-ucbox="' + id + '"></td><td class="n mono" data-cost="' + id + '"></td>' +
         '<td class="n"><button class="btn sm" data-rm="' + id + '" aria-label="Remove ' + esc(i.name) + '" title="Remove">&#10005;</button></td></tr>';
     }
@@ -1429,9 +1429,9 @@
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
       return '<tr class="grow ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-fitnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) +
-        '" aria-label="' + esc('Percent of ' + i.name) + '"><span class="sub muted" data-exact="' + id + '"></span></td>' +
-        '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + id + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="sub badtext" data-lfnote="' + id + '"></span></td>' +
-        '<td class="n mono" data-act="' + id + '"></td>' +
+        '" aria-label="' + esc('Percent of ' + i.name) + '"><span class="unit" data-u="%"></span><span class="sub muted" data-exact="' + id + '"></span></td>' +
+        '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + id + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="unit" data-u="factor"></span><span class="sub badtext" data-lfnote="' + id + '"></span></td>' +
+        '<td class="n mono" data-act="' + id + '" data-unit="of mix"></td>' +
         '<td class="n mono muted" data-gtot="' + id + '"><span data-tot="' + id + '" hidden></span></td>' +
         '<td class="n mono muted" data-gper="' + id + '"><span data-pb="' + id + '" hidden></span></td>' +
         '<td class="n muted" title="Each size is listed underneath">by size</td><td class="n muted" title="Each size is listed underneath">by size</td>' +
@@ -1454,12 +1454,12 @@
         '<span class="sub" data-fitnote="' + esc(i.id) + '"></span></td>' +
         '<td class="n">' + (i.basis === 'per_yard' ? '<span class="muted">Applied</span>'
           : '<input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + esc(i.id) +
-            '" value="' + esc(l.amount) + '" aria-label="' + esc((i.basis === 'volume' ? 'Percent of ' : 'Pounds per yard of ') + i.name) + '">' + (i.basis === 'volume' ? '<span class="sub muted" data-exact="' + esc(i.id) + '"></span>' : '')) + '</td>' +
-        (i.basis === 'volume' ? '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + esc(i.id) + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="sub badtext" data-lfnote="' + esc(i.id) + '"></span></td><td class="n mono" data-act="' + esc(i.id) + '"></td>' : '') +
+            '" value="' + esc(l.amount) + '" aria-label="' + esc((i.basis === 'volume' ? 'Percent of ' : 'Pounds per yard of ') + i.name) + '"><span class="unit" data-u="' + (i.basis === 'volume' ? '%' : 'lb / yd') + '"></span>' + (i.basis === 'volume' ? '<span class="sub muted" data-exact="' + esc(i.id) + '"></span>' : '')) + '</td>' +
+        (i.basis === 'volume' ? '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + esc(i.id) + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="unit" data-u="factor"></span><span class="sub badtext" data-lfnote="' + esc(i.id) + '"></span></td><td class="n mono" data-act="' + esc(i.id) + '" data-unit="of mix"></td>' : '') +
         (i.basis === 'per_yard'
           ? '<td class="n mono" data-tot="' + esc(i.id) + '"></td><td class="n mono" data-pb="' + esc(i.id) + '"></td>'
-          : '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' total') + '"><span class="sub mono" data-tot="' + esc(i.id) + '"></span></td>' +
-            '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="sub mono" data-pb="' + esc(i.id) + '"></span></td>') +
+          : '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' total') + '"><span class="unit" data-u="' + (i.basis === 'volume' ? 'yd' : 'lb') + '"></span><span class="sub mono" data-tot="' + esc(i.id) + '"></span></td>' +
+            '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="unit" data-u="' + (i.basis === 'volume' ? 'yd' : 'lb') + '"></span><span class="sub mono" data-pb="' + esc(i.id) + '"></span></td>') +
         '<td class="n">' + onHandText(i) + '</td><td class="n" data-ucbox="' + esc(i.id) + '">' + (f ? '<span class="muted">—</span>' : '') + '</td>' +
         '<td class="n mono" data-cost="' + esc(i.id) + '"></td>' +
         '<td class="n"><button class="btn sm" data-rm="' + esc(i.id) + '" aria-label="Remove ' + esc(i.name) + '" title="Remove">&#10005;</button></td></tr>';
@@ -1834,7 +1834,10 @@
     var show = !!(r && Y && !r.missing && num(l.amount) > 0), cfB = show ? r.cf : null, unchosen = show && !r.picked && !r.loose;
     var gt = $('[data-gtot="' + id + '"]'), gp = $('[data-gper="' + id + '"]');
     function setKeep(cell, text) { var keep = cell.querySelector('[hidden]'); cell.textContent = text; if (keep) cell.appendChild(keep); }
-    if (gt) setKeep(gt, show && !unchosen ? qty(cfB * B) + ' cu ft' : '—'); if (gp) setKeep(gp, show && !unchosen ? qty(cfB) + ' cu ft' : '—');
+    /* the number in the cell, its unit underneath like every other column */
+    function setUnit(cell, on) { if (on) cell.setAttribute('data-unit', 'cu ft'); else cell.removeAttribute('data-unit'); }
+    if (gt) { setKeep(gt, show && !unchosen ? qty(cfB * B) : '—'); setUnit(gt, show && !unchosen); }
+    if (gp) { setKeep(gp, show && !unchosen ? qty(cfB) : '—'); setUnit(gp, show && !unchosen); }
     if (mine && ae.classList.contains('uc')) return;      /* a cost is being typed in one of these rows */
     var focusKey = mine ? (ae.dataset.pkeach ? 'pkeach=' + ae.dataset.pkeach : ae.dataset.pkall ? 'pkall=' + ae.dataset.pkall : ae.dataset.uc ? 'uc=' + ae.dataset.uc : '') : '';
     old.forEach(function (x) { x.remove(); });
@@ -1874,7 +1877,7 @@
       return '<tr class="sizerow' + (u ? ' using' : '') + (r && r.partial && !unchosen ? ' haspart' : '') + '" data-for="' + esc(id) + '"><td><span class="szname">&#8627; ' + esc(x.by_cf ? 'By the cubic foot' : packName(x.package, cf, 1, x.packedCf)) + '</span>' +
         (x.by_cf ? '<span class="sub">Stocked in ' + esc(packName(x.package, cf, 2, x.packedCf)) + ', for inventory only</span>' : '') +
         '<span class="sub">' + esc(x.stockName) + (x.reserved.length ? ' <span class="tag">Held for this customer</span>' : '') + '</span></td>' +
-        '<td></td><td></td><td class="n mono muted">' + esc(share) + '</td>' +
+        '<td></td><td></td><td class="n mono muted"' + (share ? ' data-unit="of mix"' : '') + '>' + esc(share) + '</td>' +
         '<td class="n">' + box(true) + '</td><td class="n">' + box(false) + '</td>' +
         '<td class="n">' + onHandText(x) + (sh ? '<span class="sub badtext">needs ' + esc(whole(sh.need)) + '</span>' : '') + '</td><td class="n">' + costBox(l, x) + '</td>' +
         '<td class="n mono" data-sizecost="' + esc(x.id) + '">' + (function () {
