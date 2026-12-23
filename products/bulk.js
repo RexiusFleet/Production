@@ -38,6 +38,7 @@
   }
   function byId(id) { return S.products.find(function (p) { return p.id === id; }); }
 
+  var HAS_CF = false;
   async function load() {
     var res = await Promise.all([core.from('products').select('*').order('name'), core.from('bulk_inventory').select('*'),
                                  core.from('product_suppliers').select('*'), core.from('suppliers').select('id,name,active'),
@@ -46,6 +47,7 @@
     (res[5].data || []).forEach(function (a) { appName[a.slug] = a.name; });
     (res[4].data || []).forEach(function (a) { if (appName[a.app_slug]) (apps[a.product_id] = apps[a.product_id] || []).push(appName[a.app_slug]); });
     must(res[1]).forEach(function (b) { inv[b.product_id] = b; });
+    HAS_CF = (res[1].data || []).some(function (b) { return 'measure_in_cf' in b; });   /* offered once the database knows the column */
     /* Suppliers come with sql/core_010_suppliers.sql; until then the column just stays empty. */
     (res[3].data || []).forEach(function (x) { if (x.active) supName[x.id] = x.name; });
     (res[2].data || []).forEach(function (l) {
@@ -232,6 +234,7 @@
       '<select id="bp-minu" aria-label="Minimum unit" style="width:auto"><option value="yd">yd</option><option value="cf"' + (b.min_unit === 'cf' ? ' selected' : '') + '>cu ft</option></select></span></label>' +
       '<label class="field full"><span>Organic</span><select id="bp-org"><option value="">Not classified</option>' +
       Object.keys(ORG).map(function (k) { return '<option value="' + k + '"' + (b.organic_class === k ? ' selected' : '') + '>' + esc(ORG[k]) + '</option>'; }).join('') + '</select></label>' +
+      (HAS_CF ? '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-cf"' + (b.measure_in_cf ? ' checked' : '') + '> Can be measured by the cubic foot <span class="muted">— a mix can take it in cu ft as well as yards</span></label>' : '') +
       '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-lbs"' + (b.measure_in_lbs ? ' checked' : '') + '> Weighed as well <span class="muted">— batch and mix sheets show pounds next to yards (needs Lbs per yard)</span></label>' +
       '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-mix"' + (b.in_mixes ? ' checked' : '') + '> In Mix Maker <span class="muted">— offered as a bulk ingredient in a recipe</span></label>' +
       '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-active"' + (p.active ? ' checked' : '') + '> Active <span class="muted">— untick to hide it everywhere without deleting it</span></label>' +
@@ -259,6 +262,7 @@
       if (r.error) { this.disabled = false; hint.textContent = r.error.code === '23505' ? 'A product with that name already exists.' : R.friendly(r.error); return; }
       var inv = { product_id: r.data.id, organic_class: $('#bp-org', m).value || null, in_mixes: $('#bp-mix', m).checked, measure_in_lbs: $('#bp-lbs', m).checked,
                   unit: $('#bp-unit', m).value.trim(), min_qty: minQ, min_unit: minQ === null ? null : $('#bp-minu', m).value };
+      if (HAS_CF && $('#bp-cf', m)) inv.measure_in_cf = $('#bp-cf', m).checked;
       /* Typing a cost counts as checking it; leaving it alone keeps its "check" flag. */
       if (cost !== (b.cost_per_yard == null ? null : Number(b.cost_per_yard))) { inv.cost_per_yard = cost; inv.needs_cost_check = false; }
       var r2 = await core.from('bulk_inventory').upsert(inv, { onConflict: 'product_id' });

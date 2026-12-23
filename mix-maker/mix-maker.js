@@ -88,11 +88,14 @@
   function ingOf(l, byId) {
     return byId[l.ingredient_id] || (M.isGroupKey(l.ingredient_id) ? groupIng(l.ingredient_id, l.name || l.ingredient_id.slice(2)) : null);
   }
+  /* A loose bulk material this line measures by the cubic foot: its boxes read and take cu ft. */
+  function byCf(l, ing) { return !!(l && ing && l.unit === 'cf' && ing.measure_in_cf); }
   function lineOf(l, amount) {
     return { ingredient_id: l.ingredient_id, amount: amount, use_large: l.use_large !== false,
              name: l.name || '', supplier: l.supplier || '', round: l.round === 'down' || l.round === 'up' ? l.round : 'nearest',
              factor: l.factor == null ? '' : String(l.factor), costs: Object.assign({}, l.costs || {}),
              role: l.role || '', why: l.why || '', dec: Object.assign({}, l.dec || {}),
+             unit: l.unit === 'cf' ? 'cf' : '',
              packs: JSON.parse(JSON.stringify(l.packs || {})) };
   }
   /* The loss factor a bulk line uses: its own when set apart, otherwise the one applied to the mix. */
@@ -274,6 +277,7 @@
       return p.map(function (x) { return whole(x[key]) + ' ' + plural(x.package, x[key]); }).join(' + ');
     }
     var share = r.basis === 'volume' ? qty(r.amount, 3) + '%' : r.basis === 'weight' ? qty(r.amount, 3) + ' lb / yd' : 'Per yard';
+    if (r.kind === 'yards' && r.unit === 'cf') return { share: share, total: qty(r.yards * 27) + ' cu ft', perBatch: qty(r.perBatchYards * 27) + ' cu ft' };   /* measured by the cubic foot */
     if (r.kind === 'yards') return { share: share, total: qty(r.yards) + ' yd' + (r.units != null ? ' (' + qty(r.units) + ' u)' : ''), perBatch: qty(r.perBatchYards) + ' yd' };
     if (r.kind === 'weighed') return { share: share, total: qty(r.yards) + ' yd\n' + whole(r.totalLbs) + ' lb', perBatch: qty(r.yards / batches) + ' yd\n' + whole(r.perBatchLbs) + ' lb' };   /* weighed as well: yards and pounds */
     if (r.kind === 'split' || r.kind === 'package') return { share: share, total: parts('total') || '—', perBatch: parts('perBatch') || '—' };
@@ -482,7 +486,7 @@
       var b = bi[p.id]; if (!b || p.source === 'mixed') return;   /* a mix cannot go into another mix */
       out.push({ id: 'p:' + p.id, source: 'bulk', about: p.notes || '', name: p.name, stockName: p.name, basis: 'volume', package: 'yard', yards_per_package: 1,
                  min_yards: b.min_qty == null ? null : b.min_unit === 'cf' ? Number(b.min_qty) / 27 : Number(b.min_qty), unit: b.unit || '',
-                 cost: b.cost_per_yard, needs_cost_check: !!b.needs_cost_check, lbs_per_yard: p.lbs_per_yard, measure_in_lbs: !!b.measure_in_lbs, organic_class: b.organic_class || null,
+                 cost: b.cost_per_yard, needs_cost_check: !!b.needs_cost_check, lbs_per_yard: p.lbs_per_yard, measure_in_lbs: !!b.measure_in_lbs, measure_in_cf: !!b.measure_in_cf, organic_class: b.organic_class || null,
                  active: !!(p.active && b.in_mixes), notes: '', reserved: [], customerSupplied: false });
     });
     /* Lines can share a product name; "Counted in", then the supplier, tells them apart. */
@@ -995,7 +999,7 @@
         var v = num(t.value), Y = curYards(), ing = ingOf(l, ingMap());
         t.classList.toggle('err', !(v > 0));
         if (!(v > 0) || !Y || !ing) return;
-        var w = work(editorRecipe(), Y), total = t.dataset.pbin ? v * w.batches : v;
+        var w = work(editorRecipe(), Y), total = (t.dataset.pbin ? v * w.batches : v) / (byCf(l, ing) ? 27 : 1);
         if (ing.basis === 'volume' && num(l.amount) > 0) {
           /* A bulk material with its percent set: the yards typed are what it really takes, so the
              line's loss factor moves to match and the percent stays as the recipe has it. */
@@ -1035,6 +1039,8 @@
           if (okCost) { e.target.blur(); drawCalc(); }
           return;
         }
+        var lu = e.target.dataset.lunit;                 /* this line by the cubic yard or the cubic foot: same amount, read the other way */
+        if (lu != null) { var ll = E.lines.find(function (x) { return x.ingredient_id === lu; }); if (ll) { ll.unit = e.target.value === 'cf' ? 'cf' : ''; drawLines(); drawCalc(); } return; }
         var sup = e.target.dataset.sup;                  /* one supplier, or anything stocked */
         if (sup != null) { E.lines.find(function (x) { return x.ingredient_id === sup; }).supplier = e.target.value; drawCalc(); return; }
         var id = e.target.dataset.large; if (!id) return;
@@ -1232,7 +1238,7 @@
     });
     $('#pk-cancel', m).addEventListener('click', closeModal);
     add.addEventListener('click', function () {
-      var ids = list.filter(function (o) { return chosen[o.id]; }).map(function (o) { return o.id; });
+      var ids = Object.keys(chosen);                      /* in the order they were ticked, not the order of the list */
       closeModal(); addLines(ids);
     });
     draw(); count(); q.focus();
@@ -1451,6 +1457,7 @@
         (i.reserved.length ? ' <span class="tag' + (heldFor(i) ? ' ok' : ' bad') + '" title="This stock is held for specific customers">' +
           esc(heldFor(i) ? 'Reserved for this customer' : 'Reserved for ' + i.reserved.map(custName).filter(Boolean).join(', ')) + '</span>' : '') +
         (i.source === 'fert' && i.stockName !== i.name ? '<span class="sub">' + esc(i.stockName) + '</span>' : '') +
+        (i.measure_in_cf ? '<label class="sub unitpick">Measured by <select class="supsel" data-lunit="' + esc(i.id) + '" aria-label="' + esc('Unit for ' + i.name) + '"><option value="">cubic yard</option><option value="cf"' + (l.unit === 'cf' ? ' selected' : '') + '>cubic foot</option></select></label>' : '') +
         '<span class="sub" data-fitnote="' + esc(i.id) + '"></span></td>' +
         '<td class="n">' + (i.basis === 'per_yard' ? '<span class="muted">Applied</span>'
           : '<input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + esc(i.id) +
@@ -1458,8 +1465,8 @@
         (i.basis === 'volume' ? '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + esc(i.id) + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="unit" data-u="factor"></span><span class="sub badtext" data-lfnote="' + esc(i.id) + '"></span></td><td class="n mono" data-act="' + esc(i.id) + '" data-unit="of mix"></td>' : '') +
         (i.basis === 'per_yard'
           ? '<td class="n mono" data-tot="' + esc(i.id) + '"></td><td class="n mono" data-pb="' + esc(i.id) + '"></td>'
-          : '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' total') + '"><span class="unit" data-u="' + (i.basis === 'volume' ? 'yd' : 'lb') + '"></span><span class="sub mono" data-tot="' + esc(i.id) + '"></span></td>' +
-            '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="unit" data-u="' + (i.basis === 'volume' ? 'yd' : 'lb') + '"></span><span class="sub mono" data-pb="' + esc(i.id) + '"></span></td>') +
+          : '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' total') + '"><span class="unit" data-u="' + (i.basis === 'volume' ? (byCf(l, i) ? 'cu ft' : 'yd') : 'lb') + '"></span><span class="sub mono" data-tot="' + esc(i.id) + '"></span></td>' +
+            '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + esc(i.id) + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="unit" data-u="' + (i.basis === 'volume' ? (byCf(l, i) ? 'cu ft' : 'yd') : 'lb') + '"></span><span class="sub mono" data-pb="' + esc(i.id) + '"></span></td>') +
         '<td class="n">' + onHandText(i) + '</td><td class="n" data-ucbox="' + esc(i.id) + '">' + (f ? '<span class="muted">—</span>' : '') + '</td>' +
         '<td class="n mono" data-cost="' + esc(i.id) + '"></td>' +
         '<td class="n"><button class="btn sm" data-rm="' + esc(i.id) + '" aria-label="Remove ' + esc(i.name) + '" title="Remove">&#10005;</button></td></tr>';
@@ -1546,8 +1553,9 @@
           var doseIn = $('[data-amt="' + l.ingredient_id + '"]');
           if (doseIn && doseIn !== document.activeElement && a > 0) doseIn.value = qty(a, 3);
         }
-        fill('[data-pbin="' + l.ingredient_id + '"]', total == null ? null : total / w.batches);
-        fill('[data-totin="' + l.ingredient_id + '"]', total);
+        var kU = byCf(l, ing) ? 27 : 1;                  /* cubic feet in the boxes when the line is measured that way */
+        fill('[data-pbin="' + l.ingredient_id + '"]', total == null ? null : total / w.batches * kU);
+        fill('[data-totin="' + l.ingredient_id + '"]', total == null ? null : total * kU);
         /* Under the yards: what that is in whole packages, units or pounds. */
         var packs = r && t && (r.kind === 'split' || r.kind === 'package' || r.kind === 'weighed' || r.kind === 'fit');
         pb.textContent = packs ? t.perBatch + (r.kind === 'split' ? ' (' + qty(r.suggested, 1) + ' ' + plural(r.parts[1].package, r.suggested) + ' worked out)' : '') : '';
@@ -1557,6 +1565,7 @@
           pb.textContent = 'Uses ' + qty(r.perBatchYards) + ' yd · ' + qty(r.minYards) + ' yd steps';
           tt.textContent = 'Uses ' + qty(r.yards) + ' yd';
         }
+        if (kU > 1 && total != null) { pb.textContent = qty(total / w.batches, 3) + ' yd'; tt.textContent = qty(total, 3) + ' yd'; }   /* by the cubic foot: the yards it comes to, underneath */
         /* Weighed out in steps (whole 50 lb bags, or to the pound): say what the batch really takes. */
         if (r && Y && r.kind === 'lbs' && r.rounded) {
           pb.textContent = 'Uses ' + qty(r.perBatchLbs) + ' lb · ' + qty(r.minLbs) + ' lb steps';
@@ -2051,7 +2060,7 @@
       E.id = saved.id;
       /* The recipe lines are replaced in one step, so a failed save never leaves a mix half written. */
       must(await db.rpc('save_mix_lines', { p_mix: saved.id, p_lines: lines.map(function (l) {
-        return { ref: l.ingredient_id, amount: l.amount, use_large: l.use_large !== false, name: l.name, supplier: l.supplier, round: l.round, costs: l.costs || {}, factor: lineFactor(l, 0) || '', packs: l.packs || {}, role: l.role || '', why: (l.why || '').trim(), decisions: cleanDec(l.dec) };
+        return { ref: l.ingredient_id, amount: l.amount, use_large: l.use_large !== false, name: l.name, supplier: l.supplier, round: l.round, costs: l.costs || {}, factor: lineFactor(l, 0) || '', packs: l.packs || {}, unit: l.unit === 'cf' ? 'cf' : '', role: l.role || '', why: (l.why || '').trim(), decisions: cleanDec(l.dec) };
       }) }));
       /* The two approvals. The second is only given to what the first approved: if this save changed the recipe, it is a draft again. */
       var cur = must(await db.from('mixes').select('status').eq('id', saved.id).single()).status;
