@@ -402,7 +402,9 @@ var MixMath = (function () {
           var stepY = n(ing.min_yards), perY = yards / B;  /* taken in steps: a quarter-yard bucket, a whole tote */
           var inCf = l.unit === 'cf' && !!ing.measure_in_cf;   /* measured by the cubic foot: taken as typed, no yard steps */
           if (inCf) row.unit = 'cf';
-          if (!inCf && ok(stepY) && stepY > 0 && perY > 0) {
+          var inLb = l.unit === 'lb' && !!ing.measure_in_lbs && !!lbsYd;   /* set by weight: the pounds typed stand, no yard steps */
+          if (inLb) row.unit = 'lb';
+          if (!inCf && !inLb && ok(stepY) && stepY > 0 && perY > 0) {
             var sy = stepped(perY, stepY, modeOf(l)), eachY = sy.each;
             row.minYards = stepY; row.targetYards = round(perY, 4); row.rounded = !!sy.rounded && Math.abs(eachY - perY) > 0.0005;
             if (!sy.on && !sy.rounded && Math.min(perY - sy.down, sy.up - perY) > 0.0005) { row.partial = true; row.fit = fitOf('yd', perY, sy.down, sy.up, pctFor(l)); delete row.fit.side; }
