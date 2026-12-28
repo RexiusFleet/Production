@@ -705,9 +705,9 @@
       var ing = ingOf(l, byId), dose = !!ing && ing.basis === 'weight';
       if (!k) { l.baseA = l.amount; l.baseF = l.factor; return; }
       if (!dose || !(num(l.baseA) > 0)) l.baseA = l.amount;            /* a percent is the recipe's; so is the first dose a new line gets */
-      var o = {};
-      if (String(l.factor == null ? '' : l.factor) !== String(l.baseF == null ? '' : l.baseF) && l.factor !== '' && l.factor != null) o.f = l.factor;
-      if (dose && num(l.amount) > 0 && num(l.amount) !== num(l.baseA)) o.a = l.amount;
+      var o = {}, had = l.bySize[k] || {};               /* once a size has a number of its own it keeps one, even when it matches the recipe's */
+      if (l.factor !== '' && l.factor != null && (had.f != null || String(l.factor) !== String(l.baseF == null ? '' : l.baseF))) o.f = l.factor;
+      if (dose && num(l.amount) > 0 && (had.a != null || num(l.amount) !== num(l.baseA))) o.a = l.amount;
       if (Object.keys(o).length) l.bySize[k] = o; else delete l.bySize[k];
     });
   }
