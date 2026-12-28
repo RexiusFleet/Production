@@ -397,6 +397,7 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 /* typed or calculated: said beside the unit, and a calculated number reads lighter */
 .unit[data-src]::after{content:attr(data-u) " · " attr(data-src)}
 .unit[data-src="typed"]{color:var(--ink);font-weight:600}
+.unit[data-src],.recipe td[data-unit*="·"]::after{white-space:normal}
 .recipe .numin.calcnum{font-style:italic;color:var(--muted);border-style:dashed}
 .recipe td.calcnum{font-style:italic;color:var(--muted)}
 /* the run sizes of this mix, over the recipe: which is on screen and where each stands */
