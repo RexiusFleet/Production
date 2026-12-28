@@ -5415,7 +5415,8 @@ function renderReqQueue(){
       <span class="qchev">${outMin ? '▸' : '▾'}</span><b>Product requests</b><span class="dir">→ going out to Retail Yard</span>
       <span class="qsum">${esc(outSum)}</span>
       <button class="btn sm" id="qLog" title="For a request that came by radio or in person">+ Log a request</button>
-      <button class="btn sm" id="qPull" title="Read requests, bin levels and the pile from Retail Yard now">Check Retail Yard</button></div>
+      <button class="btn sm" id="qPull" title="Read requests, bin levels and the pile from Retail Yard now">Check Retail Yard</button>${
+        Bins.configured && DB.binsPulledAt ? ` <span class="muted small" title="Bin levels are read from Retail Yard every ${clamp(num(DB.settings.trackerPollMin, 10), 1, 120)} minutes, when you come back to this window, and when you press Check Retail Yard">bin levels as of ${esc(shortTime(DB.binsPulledAt))}</span>` : ''}</div>
     <div class="qhead"><b>Open requests</b>
       <span class="muted small">${open.length} waiting · Jeff's order</span>
       <label class="small muted" style="display:inline-flex;align-items:center;gap:6px;margin-left:auto">Loads sized for
@@ -12166,7 +12167,21 @@ function startTrackerPolling(){
   if(TRACKER_TIMER) clearInterval(TRACKER_TIMER);
   const mins = clamp(num(DB.settings.trackerPollMin, 10), 1, 120);
   if(!Tracker.configured) return;
-  TRACKER_TIMER = setInterval(async ()=>{
+  TRACKER_TIMER = setInterval(trackerBeat, mins*60000);
+  /* Ten minutes is a long time when Jeff has just recounted a bin and Kevin flips over to book the
+   * load. Coming back to this window reads Retail Yard again straight away (at most twice a minute). */
+  if(!startTrackerPolling._wired){
+    startTrackerPolling._wired = true;
+    const back = ()=>{ if(document.hidden || !Tracker.configured) return;
+      const signedOut = (document.getElementById('appShell')||{}).hidden; if(signedOut) return;
+      if(Date.now() - new Date(DB.binsPulledAt || DB.trackerPulledAt || 0).getTime() < 30000) return;
+      trackerBeat(); };
+    document.addEventListener('visibilitychange', back); window.addEventListener('focus', back);
+  }
+}
+let TRACKER_BUSY = false;
+async function trackerBeat(){
+    if(TRACKER_BUSY) return; TRACKER_BUSY = true;
     Piles.refresh();
     try{
       const r = await Tracker.pull();
@@ -12181,8 +12196,7 @@ function startTrackerPolling(){
       // a poll that keeps failing has to be visible, not a line in the console
       DB.trackerError = DB.trackerError || e.message;
       renderRequests();
-    }
-  }, mins*60000);
+    }finally{ TRACKER_BUSY = false; }
 }
 
 /* ----------------------------------------------------- yard requests tab */
