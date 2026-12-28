@@ -608,7 +608,7 @@
       '<select id="fstatus" aria-label="Filter by status"><option value="open">Draft and approved</option>' +
       '<option value="draft">Draft</option><option value="pending">Waiting for ' + esc(STEP.second) + '</option><option value="active">Approved</option><option value="archived">Archived</option><option value="board">Still to confirm</option></select>' +
       '<span class="sp"></span><button class="btn primary" id="newMix">New mix</button></div><div id="boardNote"></div><div id="waitNote"></div>' +
-      '<div class="scroll"><table><thead><tr><th>Mix</th><th>Customer</th><th class="n">Mix size</th><th class="n">Cost / yd</th>' +
+      '<div class="scroll"><table><thead><tr><th>Mix</th><th>Customer</th><th class="n">Run sizes</th><th class="n">Cost / yd</th>' +
       '<th class="n">Suggested / yd</th><th class="n">Price / yd</th><th class="n">Margin</th><th>Status</th></tr></thead>' +
       '<tbody id="rows"></tbody></table></div>';
     $('#q').value = S.q; $('#fstatus').value = S.status;
@@ -650,9 +650,10 @@
           (bstate[m.id].todo ? ' <span class="tag warn">' + bstate[m.id].todo + ' run ' + plural('size', bstate[m.id].todo) + ' to confirm</span>' : '') : '') +
         '<span class="sub">' + esc(prodLabel(m.processing)) + ' · ' + esc(ORGANIC[m.organic_status] || 'Organic not set') + '</span></td>' +
         '<td>' + (m.customer_id ? esc(custName(m.customer_id)) : '<span class="muted">House mix</span>') + '</td>' +
-        '<td class="n mono">' + (sized ? esc(qty(m.default_yards)) + ' yd<span class="sub">' + esc(unitsText(m.default_yards)) + '</span>' : '<span class="tag">Not set</span>') +
-          (bstate[m.id] && bstate[m.id].sizes.length ? '<span class="sub rslist">Run sizes ' + bstate[m.id].sizes.map(function (z) {
-            return '<span class="rs ' + z.state.key + '" title="' + esc(qty(z.yards) + ' yd: ' + z.state.label + (z.state.why ? '. ' + z.state.why : '')) + '">' + esc(qty(z.yards)) + '</span>'; }).join('') + '</span>' : '') + '</td>' +
+        /* the sizes the mix is run at; a mix with none listed shows its own size */
+        '<td class="n mono">' + (bstate[m.id] && bstate[m.id].sizes.length ? '<span class="rslist">' + bstate[m.id].sizes.map(function (z) {
+            return '<span class="rs ' + z.state.key + '" title="' + esc(qty(z.yards) + ' yd, ' + unitsText(z.yards) + ': ' + z.state.label + (z.state.why ? '. ' + z.state.why : '')) + '">' + esc(qty(z.yards)) + ' yd</span>'; }).join('') + '</span>'
+          : sized ? esc(qty(m.default_yards)) + ' yd<span class="sub">' + esc(unitsText(m.default_yards)) + '</span>' : '<span class="tag">Not set</span>') + '</td>' +
         '<td class="n mono">' + (has ? esc(money(p.costPerYard)) : '—') +
         (has && !w.man.complete ? ' <span class="tag bad">Incomplete</span>' : '') +
         (has && w.man.unchecked ? ' <span class="tag warn" title="Uses an ingredient whose cost has not been checked">Check costs</span>' : '') + '</td>' +

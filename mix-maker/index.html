@@ -264,7 +264,7 @@ tr.haspart>td{border-bottom:0}
 .runnote{margin-left:auto;padding:4px 10px;border:1px solid #2D6A43;border-radius:var(--r);background:rgba(45,106,67,.06)}
 tr.sizerow{cursor:pointer}tr.sizerow:hover>td{background:rgba(45,106,67,.04)}tr.sizerow.on>td{background:rgba(45,106,67,.09)}
 tr.sizerow.on>td:first-child{box-shadow:inset 4px 0 0 #2D6A43}
-.rslist{white-space:normal}.rs{display:inline-block;margin:1px 0 0 4px;padding:0 6px;border-radius:999px;border:1px solid var(--line);font-family:var(--f-mono);font-size:.72rem}
+.rslist{white-space:normal;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}.rs{display:inline-block;padding:1px 8px;border-radius:999px;border:1px solid var(--line);font-family:var(--f-mono);font-size:.82rem;white-space:nowrap}
 .rs.ok{border-color:#2D6A43;color:#2D6A43;background:rgba(45,106,67,.08)}.rs.wait{border-color:var(--warn,#b7791f);color:var(--warn,#b7791f)}.rs.draft{border-style:dashed;color:var(--muted)}
 /* notes on a mix */
 .nbar{display:flex;gap:6px;align-items:center;margin-top:4px}
@@ -477,6 +477,6 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=27"></script>
-<script src="mix-maker.js?v=110"></script>
+<script src="mix-maker.js?v=111"></script>
 </body>
 </html>
