@@ -98,6 +98,7 @@
              factor: l.factor == null ? '' : String(l.factor), costs: Object.assign({}, l.costs || {}),
              role: l.role || '', why: l.why || '', dec: Object.assign({}, l.dec || {}),
              unit: l.unit === 'cf' || l.unit === 'lb' ? l.unit : '',
+             bySize: JSON.parse(JSON.stringify(l.bySize || l.by_size || {})),
              packs: JSON.parse(JSON.stringify(l.packs || {})) };
   }
   /* The loss factor a bulk line uses: its own when set apart, otherwise the one applied to the mix. */
@@ -183,8 +184,22 @@
     });
     return out;
   }
+  /* A run size can carry numbers of its own: a loss factor (bulk materials) or a dose (additives) typed while that
+     size was on screen. They are kept on the line under the size's yards and used whenever that size is worked out.
+     The mix's own size never has any: it is the recipe as saved, and sizes with nothing of their own follow it. */
+  function sizeKey(y) { return String(Math.round(Number(y) * 100) / 100); }
+  function linesAt(recipe, Y) {
+    if (!(Y > 0) || (Number(recipe.baseYards) > 0 && Math.abs(Number(recipe.baseYards) - Y) < 0.005)) return recipe.lines;
+    var k = sizeKey(Y);
+    return recipe.lines.map(function (l) {
+      var o = l.bySize && l.bySize[k]; if (!o) return l;
+      var c = Object.assign({}, l); if (o.f != null && o.f !== '') c.factor = o.f; if (o.a != null && o.a !== '') c.amount = Number(o.a);
+      return c;
+    });
+  }
   function work(recipe, yards, batches, overrides) {
     var Y = Number(yards) || 0, m = Number(recipe.multiplier) || 1;
+    recipe = Object.assign({}, recipe, { lines: linesAt(recipe, Y) });
     var screen = screenFor(recipe.organic), suggested = 1;
     /* a number of batches somebody chose for this size holds, whatever the ingredients do */
     if (!(batches > 0) && recipe.batchesFor) batches = recipe.batchesFor(Y) || 0;
@@ -218,7 +233,7 @@
     return { man: man, prod: prod, price: price, batches: B, suggested: suggested, chosen: batches > 0, over: over, edited: edited, screen: screen };
   }
   function recipeOfMix(m) {
-    return { multiplier: m.multiplier, processing: m.processing || [], margin: marginOf(m.target_margin), freight: m.freight,
+    return { multiplier: m.multiplier, baseYards: Number(m.default_yards) || 0, processing: m.processing || [], margin: marginOf(m.target_margin), freight: m.freight,
              other: m.other_charges || [], price: m.price_per_yard, customerId: m.customer_id || null, organic: m.organic_status || '',
              lines: linesOf(m.id).filter(function (l) { return Number(l.amount) > 0; }).map(function (l) { return lineOf(l, Number(l.amount)); }),
              batchesFor: function (Y) {
@@ -257,7 +272,7 @@
   }
   /* The size the editor is working at: a run size being worked on, otherwise the mix's own size. */
   function curYards() {
-    if (E && E.runId) { var z = (S.sizes || []).find(function (x) { return x.id === E.runId; }); if (z) return Number(z.yards); E.runId = ''; }
+    if (E && E.runId) { var z = (S.sizes || []).find(function (x) { return x.id === E.runId; }); if (z) return Number(z.yards); E.runId = ''; swapIn(); }
     return E && num(E.yards) > 0 ? num(E.yards) : 0;
   }
   /* Where a Mix Board product stands. */
@@ -669,12 +684,49 @@
     };
     /* Reopen on the run size that was on screen when this mix was last saved here, so the numbers read as they were left. */
     if (E.id) { try { var lastRun = window.localStorage.getItem('mm.run.' + E.id); if (lastRun && sizesOf(E.id).some(function (z) { return z.id === lastRun; })) E.runId = lastRun; } catch (e) { /* no storage: the mix size shows */ } }
+    swapIn();
     O = null; render(); window.scrollTo(0, 0);
   }
   function closeEditor() { E = null; render(); }
+  /* In the editor each line shows the numbers of the size on screen. Behind them it keeps the recipe's own
+     (baseF, baseA) and each run size's own (bySize). stash() files what is on screen where it belongs;
+     swapIn() puts a size's numbers on screen. */
+  function runKey() {
+    if (!E || !E.runId) return '';
+    var z = (S.sizes || []).find(function (x) { return x.id === E.runId; });
+    return z && !(num(E.yards) > 0 && Math.abs(num(E.yards) - Number(z.yards)) < 0.005) ? sizeKey(z.yards) : '';
+  }
+  function stash() {
+    if (!E) return;
+    var k = runKey(), byId = ingMap();
+    E.lines.forEach(function (l) {
+      if (!l.bySize) l.bySize = {};
+      if (!('baseA' in l)) { l.baseA = l.amount; l.baseF = l.factor; return; }
+      var ing = ingOf(l, byId), dose = !!ing && ing.basis === 'weight';
+      if (!k) { l.baseA = l.amount; l.baseF = l.factor; return; }
+      if (!dose || !(num(l.baseA) > 0)) l.baseA = l.amount;            /* a percent is the recipe's; so is the first dose a new line gets */
+      var o = {};
+      if (String(l.factor == null ? '' : l.factor) !== String(l.baseF == null ? '' : l.baseF) && l.factor !== '' && l.factor != null) o.f = l.factor;
+      if (dose && num(l.amount) > 0 && num(l.amount) !== num(l.baseA)) o.a = l.amount;
+      if (Object.keys(o).length) l.bySize[k] = o; else delete l.bySize[k];
+    });
+  }
+  function swapIn() {
+    var k = runKey();
+    E.lines.forEach(function (l) {
+      if (!('baseA' in l)) { l.baseA = l.amount; l.baseF = l.factor; }
+      var o = k && l.bySize ? l.bySize[k] : null;
+      l.factor = o && o.f != null && o.f !== '' ? o.f : l.baseF;
+      l.amount = o && o.a != null && o.a !== '' ? String(o.a) : l.baseA;
+    });
+  }
+  /* Work on another size (or '' for the mix's own): what is on screen is filed first. */
+  function setRun(id) { stash(); E.runId = id || ''; swapIn(); }
+  function baseLine(l) { return Object.assign({}, l, { factor: l.baseF, amount: l.baseA }); }
   function cleanLines() {
-    return E.lines.filter(function (l) { return num(l.amount) > 0; })
-      .map(function (l) { return lineOf(l, num(l.amount)); });
+    stash();
+    return E.lines.filter(function (l) { return num(l.baseA) > 0; })
+      .map(function (l) { return lineOf(baseLine(l), num(l.baseA)); });
   }
   /* An addition is a quantity at a price. Ones saved before that were a single amount: one at that price. */
   function otherIn(list) {
@@ -690,7 +742,7 @@
     });
   }
   function editorRecipe() {
-    return { multiplier: num(E.multiplier) > 0 ? num(E.multiplier) : 1, processing: E.processing, margin: marginOf(E.margin),
+    return { multiplier: num(E.multiplier) > 0 ? num(E.multiplier) : 1, baseYards: num(E.yards) > 0 ? num(E.yards) : 0, processing: E.processing, margin: marginOf(E.margin),
              freight: num(E.freight) > 0 ? num(E.freight) : 0, other: cleanOther(E.other), price: num(E.price), lines: cleanLines(), customerId: E.customer_id || null, organic: E.organic || '',
              batchesFor: function (Y) {
                var z = E.id ? sizesOf(E.id).filter(function (x) { return Math.abs(Number(x.yards) - Y) < 0.005; })[0] : null;
@@ -1098,7 +1150,7 @@
     $('#sizesPanel').addEventListener('click', sizeAction);
     $('#runStrip').addEventListener('click', function (e) {
       var v = e.target.closest('[data-zview]');
-      if (v) { if (E.runId !== v.dataset.zview) { E.runId = v.dataset.zview; E.sizeEdit = ''; drawCalc(); } return; }
+      if (v) { if (E.runId !== v.dataset.zview) { setRun(v.dataset.zview); E.sizeEdit = ''; drawLines(); drawCalc(); } return; }
       sizeAction(e);                                     /* back to the mix size, or confirm the size on screen */
     });
     /* a new yardage typed for a run size */
@@ -1752,7 +1804,7 @@
       var cur = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null, cc = cur ? sizeCheck(recipe, baseY, cur) : null;
       strip.innerHTML = '<span class="runlab">Run sizes</span>' + pills.join('') +
         (cc && cc.needs && S.can.first ? '<button type="button" class="btn sm addbtn runok" data-zok="' + esc(cur.id) + '" data-sig="' + esc(cc.sig) + '">Confirm the ' + esc(qty(cur.yards)) + ' yd size</button>' : '') +
-        '<span class="runhelp">Click a size to work on it. Each one is confirmed on its own.</span>';
+        '<span class="runhelp">Click a size to work on it. Loss factors, totals and per-batch numbers typed on a size stay with that size.</span>';
     }
     var run = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null;
     $('#sizeSum').innerHTML = (zs.length ? '<b>' + n.ok + ' of ' + zs.length + ' run ' + plural('size', zs.length) + ' approved</b>' +
@@ -1765,20 +1817,20 @@
   async function sizeAction(e) {
     var okb = e.target.closest('[data-zok]'), rm = e.target.closest('[data-zrm]'), hint = $('#sizeHint'); hint.textContent = '';
     if (e.target.closest('[data-zval]')) return;                       /* typing a new size */
-    if (e.target.closest('[data-zback]')) { E.runId = ''; drawCalc(); return; }
+    if (e.target.closest('[data-zback]')) { setRun(''); drawLines(); drawCalc(); return; }
     var ed = e.target.closest('[data-zedit]'); if (ed) { E.sizeEdit = ed.dataset.zedit; drawCalc(); return; }
     var vw = !okb && !rm && e.target.id !== 'sizeAdd' && !e.target.closest('.addbar') ? e.target.closest('[data-zview]') : null;
-    if (vw) { E.runId = E.runId === vw.dataset.zview ? '' : vw.dataset.zview; E.sizeEdit = ''; drawCalc(); return; }
+    if (vw) { setRun(E.runId === vw.dataset.zview ? '' : vw.dataset.zview); E.sizeEdit = ''; drawLines(); drawCalc(); return; }
     try {
       if (okb) {
-        var saved = mixById(E.id), dirty = JSON.stringify(recipeOfMix(saved).lines.map(function (l) { return [l.ingredient_id, Number(l.amount), l.factor || '']; })) !==
-          JSON.stringify(E.lines.filter(function (l) { return num(l.amount) > 0; }).map(function (l) { return [l.ingredient_id, num(l.amount), l.factor || '']; })) || num(E.multiplier) !== Number(saved.multiplier);
+        var saved = mixById(E.id), sigL = function (l) { return [l.ingredient_id, Number(l.amount), l.factor || '', JSON.stringify(l.bySize || {})]; },
+          dirty = JSON.stringify(recipeOfMix(saved).lines.map(sigL)) !== JSON.stringify(cleanLines().map(sigL)) || num(E.multiplier) !== Number(saved.multiplier);
         if (dirty) { hint.textContent = 'Save the mix first, then confirm the size, so what is confirmed is what is saved.'; return; }
         var zz = S.sizes.find(function (x) { return x.id === okb.dataset.zok; }), zw = zz ? work(editorRecipe(), Number(zz.yards)) : null;
         if (zw && !zw.chosen) { hint.textContent = 'Choose the number of batches for this size first: click "Work on this size" and fill in the Batches box.'; return; }
         if (zw && zw.over) { hint.textContent = 'This size cannot be confirmed: ' + zw.over + '. Change its number of batches.'; return; }
         okb.disabled = true; must(await db.rpc('confirm_mix_size', { p_size: okb.dataset.zok, p_sig: okb.dataset.sig }));
-      } else if (rm) { if (E.runId === rm.dataset.zrm) E.runId = ''; must(await db.from('mix_sizes').delete().eq('id', rm.dataset.zrm)); }
+      } else if (rm) { if (E.runId === rm.dataset.zrm) setRun(''); must(await db.from('mix_sizes').delete().eq('id', rm.dataset.zrm)); }
       else if (e.target.id === 'sizeAdd') {
         var y = num($('#sizeNew').value); if (!(y > 0)) { hint.textContent = 'Enter the run size in yards.'; return; }
         if (sizesOf(E.id).some(function (z) { return Number(z.yards) === y; })) { hint.textContent = 'That size is already listed.'; return; }
@@ -2049,7 +2101,8 @@
     var wrong = E.lines.find(function (l) { return String(l.amount).trim() !== '' && !(num(l.amount) > 0); });
     if (wrong) return stop('The amount for ' + (ingOf(wrong, byId) || {}).name + ' has to be a number above zero, or blank.', '[data-amt="' + wrong.ingredient_id + '"]');
     /* A draft keeps every ingredient, with or without an amount. Only an approved mix has to be complete. */
-    var lines = E.lines.map(function (l) { return lineOf(l, num(l.amount) > 0 ? num(l.amount) : ''); }), w = work(editorRecipe(), yards || 0);
+    stash();                                            /* the size on screen is filed; what is saved is the recipe plus each size's own numbers */
+    var lines = E.lines.map(function (l) { return lineOf(baseLine(l), num(l.baseA) > 0 ? num(l.baseA) : ''); }), w = work(editorRecipe(), yards || 0);
     var todo = [], blank = E.lines.filter(function (l) { return !(num(l.amount) > 0); }), gone = w.man.rows.find(function (r) { return r.missing; });
     if (!E.lines.length) todo.push('at least one ingredient');
     if (blank.length) todo.push('an amount for ' + blank.map(function (l) { return (ingOf(l, byId) || {}).name; }).join(', '));
@@ -2076,7 +2129,7 @@
       try { window.localStorage.setItem('mm.run.' + saved.id, E.runId || ''); } catch (e) { /* no storage */ }
       /* The recipe lines are replaced in one step, so a failed save never leaves a mix half written. */
       must(await db.rpc('save_mix_lines', { p_mix: saved.id, p_lines: lines.map(function (l) {
-        return { ref: l.ingredient_id, amount: l.amount, use_large: l.use_large !== false, name: l.name, supplier: l.supplier, round: l.round, costs: l.costs || {}, factor: lineFactor(l, 0) || '', packs: l.packs || {}, unit: l.unit === 'cf' || l.unit === 'lb' ? l.unit : '', role: l.role || '', why: (l.why || '').trim(), decisions: cleanDec(l.dec) };
+        return { ref: l.ingredient_id, amount: l.amount, use_large: l.use_large !== false, name: l.name, supplier: l.supplier, round: l.round, costs: l.costs || {}, factor: lineFactor(l, 0) || '', packs: l.packs || {}, by_size: l.bySize || {}, unit: l.unit === 'cf' || l.unit === 'lb' ? l.unit : '', role: l.role || '', why: (l.why || '').trim(), decisions: cleanDec(l.dec) };
       }) }));
       /* The two approvals. The second is only given to what the first approved: if this save changed the recipe, it is a draft again. */
       var cur = must(await db.from('mixes').select('status').eq('id', saved.id).single()).status;
