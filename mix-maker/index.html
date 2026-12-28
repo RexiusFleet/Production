@@ -265,7 +265,8 @@ tr.haspart>td{border-bottom:0}
 tr.sizerow{cursor:pointer}tr.sizerow:hover>td{background:rgba(45,106,67,.04)}tr.sizerow.on>td{background:rgba(45,106,67,.09)}
 tr.sizerow.on>td:first-child{box-shadow:inset 4px 0 0 #2D6A43}
 .rslist{white-space:normal;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}.rs{display:inline-block;padding:1px 8px;border-radius:999px;border:1px solid var(--line);font-family:var(--f-mono);font-size:.82rem;white-space:nowrap}
-.rs.ok{border-color:#2D6A43;color:#2D6A43;background:rgba(45,106,67,.08)}.rs.wait{border-color:var(--warn,#b7791f);color:var(--warn,#b7791f)}.rs.draft{border-style:dashed;color:var(--muted)}
+/* green: approved, nothing for the second approver · yellow: waiting on the second approver · grey: draft or not started */
+.rs.ok{border-color:#2D6A43;color:#fff;background:#2D6A43}.rs.wait{border-color:#D9A514;color:#3A2C00;background:#F5CF45}.rs.draft{border-color:#C9CEC9;color:#5B635D;background:#ECEEEC}
 /* notes on a mix */
 .nbar{display:flex;gap:6px;align-items:center;margin-top:4px}
 .notebtn{border:1px solid var(--line);background:none;border-radius:999px;padding:1px 9px;font:inherit;font-size:.74rem;color:var(--muted);cursor:pointer}
@@ -414,11 +415,11 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 .runpill{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:118px;padding:6px 12px 7px;border:2px solid var(--line);border-left-width:6px;border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer;text-align:left}
 .runpill .runy{font-family:var(--f-mono);font-weight:800;font-size:1rem}.runpill .runb{font-size:.76rem;color:var(--muted)}
 .runpill .runs{font-size:.7rem;font-weight:700;letter-spacing:.02em;margin-top:2px}
-.runpill.ok{border-color:#2D6A43}.runpill.ok .runs{color:#2D6A43}
-.runpill.review{border-color:#C8891A}.runpill.review .runs{color:#9A6408}
-.runpill.wait{border-color:#8A938C}.runpill.draft{border-color:#B9BFB9}.runpill.draft .runs{color:var(--muted)}
+.runpill.ok{border-color:#2D6A43;background:rgba(45,106,67,.10)}.runpill.ok .runs{color:#2D6A43}
+.runpill.review{border-color:#B9BFB9;background:#F1F2F1}.runpill.review .runs{color:#5B635D}
+.runpill.wait{border-color:#D9A514;background:#FBEBB0}.runpill.wait .runs{color:#6B4E00}.runpill.draft{border-color:#B9BFB9;background:#F1F2F1}.runpill.draft .runs{color:#5B635D}
 .runpill.on{background:#111;color:#fff;border-color:#111;border-left-color:#E9B93A}.runpill.on .runb{color:#fff;opacity:.75}.runpill.on .runs{color:#E9B93A}
-.runpill.second{border-color:#B4441C}.runpill.second .runs{color:#B4441C}
+.runpill.second{border-color:#D9A514;background:#FBEBB0}.runpill.second .runs{color:#6B4E00}
 .runok{align-self:center}.runhelp{align-self:center;font-size:.78rem;color:var(--muted);margin-left:auto}
 .pkrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .pkrow:last-child{border-bottom:0}.pkrow:hover{background:var(--sunken)}
@@ -478,6 +479,6 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=27"></script>
-<script src="mix-maker.js?v=115"></script>
+<script src="mix-maker.js?v=116"></script>
 </body>
 </html>
