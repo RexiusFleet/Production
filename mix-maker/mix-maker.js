@@ -1917,6 +1917,15 @@
     /* the bar wraps onto a second line when it has to, and the column titles stick just under it */
     if (bb) document.documentElement.style.setProperty('--barh', (bb.offsetHeight || 38) + 'px');
   }
+  /* Things about a mix that do not stop the first approval but are put in front of the second approver to settle:
+     a target % over 100, and batches bigger than the screen takes. */
+  function settleList(w, Y) {
+    var out = [];
+    if (!Y || !w.man.rows.length) return out;
+    if (!addsUp(w.man.pct) && w.man.pct > 100) out.push('Target % of mix adds up to ' + qty(w.man.pct, 3) + '%, over 100%');
+    if (w.over) out.push('Batches are over the screen: ' + w.over);
+    return out;
+  }
   /* Where the mix stands with its two approvals, and the partial packages being signed off. */
   function drawAppr(w, Y) {
     var box = $('#apprBox'); if (!box) return;
@@ -1928,6 +1937,7 @@
       (st === 'draft' && m && m.sent_back_note ? '<div class="badtext">Sent back: ' + esc(m.sent_back_note) + '</div>' : '') +
       (st !== 'draft' && st !== 'archived' ? '<div class="muted">Changing the recipe, mix size, loss factor, production or organic choice sends it back to draft.</div>' : '') +
       (E.owed ? '<div class="muted">' + E.owed + ' ' + plural('decision', E.owed) + ' in this mix ' + (E.owed === 1 ? 'has' : 'have') + ' no reason noted yet. Look for <b>Why?</b> on the ingredient lines.</div>' : '') +
+      (settleList(w, Y).length ? '<div class="fitwarn"><b>For ' + esc(STEP.second) + ' to ' + (st === 'active' ? 'have settled' : 'settle') + ':</b><ul>' + settleList(w, Y).map(function (x) { return '<li>' + esc(x) + '.</li>'; }).join('') + '</ul></div>' : '') +
       (ps.length ? '<div class="fitwarn"><b>Partial packages ' + esc(STEP.second) + (st === 'active' ? ' approved' : ' is asked to approve') + ':</b>' + partialList(ps) + '</div>'
         : Y && w.man.rows.length ? '<div class="muted">Every ingredient comes to whole packages at this size.</div>' : '');
   }
@@ -2278,12 +2288,12 @@
     var todo = [], blank = E.lines.filter(function (l) { return !(num(l.amount) > 0); }), gone = w.man.rows.find(function (r) { return r.missing; });
     if (!E.lines.length) todo.push('at least one ingredient');
     if (blank.length) todo.push('an amount for ' + blank.map(function (l) { return (ingOf(l, byId) || {}).name; }).join(', '));
-    else if (E.lines.length && !addsUp(w.man.pct)) todo.push('bulk materials that add up to 100% (now ' + qty(w.man.pct, 3) + '%)');
+    else if (E.lines.length && !addsUp(w.man.pct) && !(w.man.pct > 100)) todo.push('bulk materials that add up to 100% (now ' + qty(w.man.pct, 3) + '%)');   /* over 100% goes to the second approver */
     var untyped = E.lines.filter(function (l) { return num(l.baseA) > 0 && isLoose(ingOf(l, byId)) && !heldAt(l, 'base'); });
     if (untyped.length) todo.push('a volume typed for ' + untyped.map(function (l) { return (ingOf(l, byId) || {}).name; }).join(', '));
     if (!yards) todo.push('a mix size');
     else if (!(Math.round(num(E.batches)) >= 1)) todo.push('a number of batches chosen');
-    else if (w.over) todo.push('batches that fit the screen (' + w.over + ')');
+    var settle = settleList(w, yards || 0);              /* over the screen, or over 100%: not a stop, the second approver decides */
     if (!E.processing.length) todo.push('a production choice');
     if (!E.organic) todo.push('an organic choice');
     if (gone) todo.push('a match on the Fertilizers list for ' + gone.name + (gone.supplier ? ' from ' + gone.supplier : ''));
@@ -2327,7 +2337,7 @@
         render();
         toast((now === 'draft' && wasStatus !== 'draft' && wasStatus !== 'archived' ? 'Saved. What gets mixed changed, so this mix is a draft again and needs both approvals.'
           : now === 'draft' ? 'Draft saved.' + (todo.length ? ' Before it can be approved it needs ' + todo.join('; ') + '.' : ' It is ready for ' + STEP.first + '\'s approval.')
-          : now === 'pending' && then === 'approve1' ? 'Approved. It is now waiting for ' + STEP.second + '.'
+          : now === 'pending' && then === 'approve1' ? 'Approved. It is now waiting for ' + STEP.second + '.' + (settle.length ? ' For ' + STEP.second + ' to settle: ' + settle.join('; ') + '.' : '')
           : now === 'active' && then === 'approve2' ? 'Approved. This mix can now be ordered.' : 'Mix saved.') +
           (proposed ? ' ' + proposed + ' other run ' + plural('size', proposed) + ' ' + (proposed === 1 ? 'was' : 'were') + ' filled in from this one and ' + (proposed === 1 ? 'needs' : 'need') + ' review.' : ''));
       }
