@@ -6382,7 +6382,7 @@ function historyData(from, to){
       yard.push({date, time, product: prod ? prod.name : 'product not set', yards: num(o.yards), bin: o.yardBin || ((o.requestId && requestById(o.requestId))||{}).bin || '', truck: t.name, driver: drv, edit: 'yard|' + o.id});
       if(o.back && num(o.back.yards, 0) > 0) debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards), loads: 1, truck: t.name, driver: drv, how: 'On the way back from a product load'});
     } else if(o.back){
-      debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards || o.yards), loads: 1, truck: t.name, driver: drv, how: 'Haul back'});
+      debris.push({date, time, what: o.back.label || 'Debris', yards: num(o.back.yards || o.yards), loads: 1, truck: t.name, driver: drv, how: o.schedDate ? 'Haul back' : 'Marked done from the Orders list — never on a truck or a day', id: o.schedDate ? '' : o.id});
     }
   });
   // debris days Kevin has entered loads for
@@ -6628,7 +6628,7 @@ function renderHistory(){
         none || 'No product loads to Retail Yard confirmed in these dates.')) +
     histCard('Debris hauled back from Retail Yard', `${h.debris.reduce((a,r)=>a + r.loads, 0)} haul${h.debris.reduce((a,r)=>a + r.loads, 0) === 1 ? '' : 's'} · ${uTxt(sum(h.debris))}`,
       histTable(['Date','What','Hauls','Volume','Truck','Driver','How it was recorded',''],
-        h.debris.map(r=>`<tr>${day(r)}${td(r.what)}<td class="num">${r.loads}</td><td class="num">${esc(uTxt(r.yards))} <span class="muted">(${r1(r.yards)} yd)</span></td>${td(r.truck)}${td(r.driver)}${td(r.how)}<td style="text-align:right">${r.edit ? `<button class="btn sm" data-hauledit="${esc(r.edit)}">Edit</button>` : ''}</td></tr>`),
+        h.debris.map(r=>`<tr>${day(r)}${td(r.what)}<td class="num">${r.loads}</td><td class="num">${esc(uTxt(r.yards))} <span class="muted">(${r1(r.yards)} yd)</span></td>${td(r.truck)}${td(r.driver)}${td(r.how)}<td style="text-align:right">${r.edit ? `<button class="btn sm" data-hauledit="${esc(r.edit)}">Edit</button>` : (r.id ? `<button class="btn sm" data-histdel="${esc(r.id)}">Delete</button>` : '')}</td></tr>`),
         none || 'No debris hauls recorded in these dates.')) +
     `<h3 style="margin:18px 0 8px">Outside freight hauls</h3>` +
     histCard('Hauled by outside companies', `${h.outside.length} haul${h.outside.length === 1 ? '' : 's'}`,
@@ -6638,7 +6638,7 @@ function renderHistory(){
   $$('#dhBody [data-hauledit]').forEach(b=>{ b.onclick = ()=>{ const [src, id] = b.dataset.hauledit.split('|'); src === 'yard' ? openEditYardLoad(id) : openEditHaul(src, id); }; });
   $$('#dhBody [data-histdel]').forEach(b=>{ b.onclick = ()=>{
     const o = orderById(b.dataset.histdel); if(!o) return;
-    openModal('Delete this delivery?', `<p style="margin:0 0 8px"><b>${esc(jobLabel(o))}</b> · ${esc(prettyDate(o.schedDate))} · ${num(o.yards)} yd ${esc((productOf(o)||{}).name || '')}</p>
+    openModal('Delete this delivery?', `<p style="margin:0 0 8px"><b>${esc(jobLabel(o))}</b> · ${o.schedDate ? esc(prettyDate(o.schedDate)) : 'no day booked'} · ${num(o.yards)} yd ${esc((productOf(o)||{}).name || '')}</p>
       <p class="small muted" style="margin:0">Use this for a delivery that was entered twice or by mistake. It comes off the history and the month-end counts. To move it to another day, cancel this and change the order from the Orders tab instead.</p>`, [
       {label:'Keep it', cls:'ghost', onClick:closeModal},
       {label:'Delete delivery', cls:'danger', onClick:()=>{ o.status = 'cancelled'; o.deliveredAt = null; logActivity('cancelled', o, 'delivered order deleted — entered by mistake');
@@ -9797,6 +9797,14 @@ function renderOrders(){
   $$('#ordersTable [data-edit]').forEach(b=>b.onclick=e=>editOrder(e.target.closest('tr').dataset.id));
   $$('#ordersTable [data-done]').forEach(b=>b.onclick=e=>{
     const o = orderById(e.target.closest('tr').dataset.id);
+    if(!o.schedDate){      // never on a truck or a day: "done" would put a delivery with no truck into the history and month end
+      openModal('This one was never scheduled', `<p style="margin:0 0 8px"><b>${esc(jobLabel(o))}</b> · ${num(o.yards)} yd ${esc((productOf(o)||{}).name || '')}</p>
+        <p class="small muted" style="margin:0">It has no day and no truck, so it can’t be marked delivered. If it was hauled, put it on the schedule for the day and truck that took it and confirm it there. If it is left over, remove it.</p>`, [
+        {label:'Keep it', cls:'ghost', onClick:closeModal},
+        {label:'Remove it', cls:'danger', onClick:()=>{ o.status = 'cancelled'; logActivity('cancelled', o, 'removed from the Orders list — never scheduled');
+          closeModal(); syncRequestsFromOrders(); afterOrderChange(); renderRequests(); toast('Removed'); }}]);
+      return;
+    }
     o.status='delivered'; o.deliveredAt=new Date().toISOString();
     syncRequestsFromOrders(); afterOrderChange(); renderRequests();
   });
