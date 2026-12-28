@@ -7,7 +7,9 @@
    The rule is the same one Mix Maker uses (mix-maker.js, buildIngredients): a line is a bulk
    material when it goes in by volume, an additive otherwise. Lines that share a recipe name
    are one ingredient there, so they are one ingredient here, with a line per package.
-   Nothing is changed on this tab. "Open" takes a line to the tab it is edited on. The inventory
+   "Add an ingredient" makes a new one from here, the same way Mix Maker's own form does
+   (mixmaker.add_ingredient: it lands on Fertilizers, group "Added in Mix Maker"). Nothing else is
+   changed on this tab. "Open" takes a line to the tab it is edited on. The inventory
    ID is typed in on its own page, /Production/inventory-ids/ (sql/core_019_inventory_ids.sql). */
 (function () {
   'use strict';
@@ -15,7 +17,8 @@
   if (!R || R.problem) return;
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core'), view = $('#mixing');
-  var S = { loaded: false, bulk: [], adds: [], q: '', f: '' };
+  var S = { loaded: false, bulk: [], adds: [], q: '', f: '', custs: [], sups: [] };
+  var modalRoot = $('#modalRoot');
   var ORG = { certified: 'Certified organic', organic: 'Organic input', non_organic: 'Non-organic' };
 
   function norm(s) { return String(s == null ? '' : s).toLowerCase().replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
@@ -62,6 +65,8 @@
     must(res[7]).forEach(function (m) { more[m.id] = m; });
     must(res[8]).forEach(function (c) { cost[c.item_id] = c; });
     soft(res[10]).forEach(function (c) { cust[c.id] = c.name; });
+    S.custs = soft(res[10]).slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    S.sups = soft(res[3]).filter(function (x) { return x.active; }).map(function (x) { return x.name; }).sort(function (a, b) { return a.localeCompare(b); });
     soft(res[9]).forEach(function (r) { (held[r.item_id] = held[r.item_id] || []).push(cust[r.customer_id] || 'a customer'); });
 
     /* made from other products we receive (sql/core_022): ref -> ["name (id)"] */
@@ -125,13 +130,15 @@
       '<select id="x-f" aria-label="Filter"><option value="">Everything</option><option value="nocost">No cost yet</option><option value="check">Cost to check</option>' +
       '<option value="nosup">No supplier yet</option><option value="noid">No inventory ID yet</option><option value="made">Made from other products</option><option value="held">Reserved or customer-supplied</option><option value="std">Standard products (also sold)</option>' +
       '<option value="certified">Certified organic</option><option value="organic">Organic input</option><option value="non_organic">Non-organic / synthetic</option><option value="noorg">Not classified</option></select>' +
+      '<button class="btn sm primary" id="x-add" type="button">Add an ingredient</button>' +
       '<span class="sp"></span><a class="btn sm" href="#x-bulk">Bulk Materials <b id="x-nb"></b></a><a class="btn sm" href="#x-adds" id="x-jump">Additives <b id="x-na"></b></a></div>' +
       sect('bulk', 'Bulk Materials', 'A share of the mix by volume. Loose materials come from Bulk Inventory; packaged ones (peat, perlite, coir) from Fertilizers.') +
       sect('adds', 'Additives', 'Dosed by the pound, or applied to every finished yard. All from Fertilizers.') +
-      '<p class="muted" style="margin-top:14px;font-size:.84rem">To add or take off an ingredient: a loose bulk material, tick or untick "In Mix Maker" on Bulk Inventory · ' +
+      '<p class="muted" style="margin-top:14px;font-size:.84rem">A new ingredient: "Add an ingredient" at the top. One already in the Products tool: a loose bulk material, tick or untick "In Mix Maker" on Bulk Inventory · ' +
       'a packaged material or an additive, set or clear "How a mix uses it" on its line on Fertilizers. Costs, suppliers and package sizes are changed there too.</p>';
     $('#x-q').addEventListener('input', function (e) { S.q = e.target.value; rows(); });
     $('#x-f').addEventListener('change', function (e) { S.f = e.target.value; rows(); });
+    $('#x-add').addEventListener('click', addDialog);
     /* in-page jumps, without changing the tab's address */
     view.addEventListener('click', function (e) {
       var j = e.target.closest('a[href^="#x-"]');
@@ -215,6 +222,64 @@
     var b = draw('bulk', S.bulk), a = draw('adds', S.adds);
     $('#x-nb').textContent = b; $('#x-na').textContent = a;
     $('#x-count').textContent = (b + a) + ' of ' + (S.bulk.length + S.adds.length);
+  }
+
+  /* ---------- a new ingredient, from here ----------
+     The same form Mix Maker has for something not on the list yet, saved by the same routine, so an
+     ingredient made here and one made there are the same thing. It closes only by its buttons or Esc. */
+  function closeModal() { modalRoot.innerHTML = ''; document.removeEventListener('keydown', escClose); }
+  function escClose(e) { if (e.key === 'Escape') closeModal(); }
+  function addDialog() {
+    var opt = function (v, t) { return '<option value="' + esc(v) + '">' + esc(t) + '</option>'; };
+    modalRoot.innerHTML = '<div class="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label="New Mix Maker ingredient">' +
+      '<h2>New Mix Maker ingredient</h2><p class="muted" style="margin:0">For something that is not in the Products tool yet. It is saved to Fertilizers, in the group "Added in Mix Maker", and Mix Maker can use it straight away. Fill in what you know; the rest can be finished on its line there.</p>' +
+      '<div class="form">' +
+      '<label class="field full">Name<input id="ci-name" maxlength="160" autocomplete="off"></label>' +
+      '<label class="field full">How a mix uses it<select id="ci-kind">' + opt('lb', 'Additive, dosed by the pound') + opt('cf', 'Packaged material, whole packages by volume (peat, perlite)') +
+        opt('loose', 'Loose material, any amount by the yard') + opt('yd', 'Applied per finished yard (wetting agent)') + '</select></label>' +
+      '<label class="field">Supplier<input id="ci-sup" maxlength="80" list="ci-sups" autocomplete="off"><datalist id="ci-sups">' + S.sups.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></label>' +
+      '<label class="field"><span>Supplier contact <small>only for a new supplier</small></span><input id="ci-supnote" maxlength="300" placeholder="Rep, phone, email, website" autocomplete="off"></label>' +
+      '<label class="field">Counted in<input id="ci-unit" maxlength="20" list="ci-units" placeholder="bags, totes, bales" autocomplete="off"><datalist id="ci-units"><option value="bags"><option value="totes"><option value="bales"><option value="pallets"><option value="lbs"><option value="yards"><option value="gal"></datalist></label>' +
+      '<label class="field" id="ci-sizebox"><span id="ci-sizelabel">Package size</span><input id="ci-size" inputmode="decimal" autocomplete="off"></label>' +
+      '<label class="chk" id="ci-wholebox" style="grid-column:1/-1"><input type="checkbox" id="ci-whole" checked> Use whole packages only in a mix</label>' +
+      '<label class="field">Bought by<select id="ci-owner">' + opt('rexius', 'Rexius') + opt('customer', 'The customer (adds no cost)') + '</select></label>' +
+      '<label class="field">Only for this customer<select id="ci-cust">' + opt('', 'Any customer') + S.custs.map(function (c) { return opt(c.id, c.name); }).join('') + '</select></label>' +
+      '<label class="field">Organic<select id="ci-org">' + opt('', 'Not classified') + opt('certified', 'Certified organic') + opt('organic', 'Organic input') + opt('non_organic', 'Synthetic (non-organic)') + '</select></label>' +
+      '<label class="field" id="ci-costbox"><span id="ci-costlabel">Cost</span><input id="ci-cost" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>' +
+      '<label class="field full">Notes<input id="ci-notes" maxlength="500" placeholder="What it is for" autocomplete="off"></label>' +
+      '</div><div class="hint" id="ci-hint" role="alert"></div>' +
+      '<div class="actions"><span class="sp" style="flex:1"></span><button class="btn" id="ci-cancel" type="button">Cancel</button><button class="btn primary" id="ci-save" type="button">Add ingredient</button></div>' +
+      '</div></div>';
+    document.addEventListener('keydown', escClose);
+    var m = $('.modal', modalRoot), g = function (id) { return $('#' + id, m); }, hint = g('ci-hint');
+    var num = function (t) { var v = Number(String(t).replace(/[$,\s]/g, '')); return String(t).trim() === '' || !isFinite(v) ? NaN : v; };
+    function shape() {
+      var k = g('ci-kind').value, unit = g('ci-unit').value.trim().toLowerCase().replace(/s$/, '') || 'package';
+      g('ci-sizebox').style.display = k === 'lb' || k === 'cf' ? '' : 'none';
+      g('ci-wholebox').style.display = k === 'lb' ? '' : 'none';
+      g('ci-sizelabel').textContent = k === 'cf' ? 'Cubic feet in one ' + unit : 'Pounds in one ' + unit;
+      g('ci-costbox').style.display = g('ci-owner').value === 'customer' ? 'none' : '';
+      g('ci-costlabel').textContent = 'Cost per ' + (k === 'lb' ? 'lb' : k === 'cf' ? unit : k === 'loose' ? 'yard' : 'yard of mix') + ' (optional)';
+    }
+    ['ci-kind', 'ci-owner'].forEach(function (id) { g(id).addEventListener('change', shape); }); g('ci-unit').addEventListener('input', shape); shape();
+    g('ci-cancel').addEventListener('click', closeModal); g('ci-name').focus();
+    g('ci-save').addEventListener('click', async function () {
+      var k = g('ci-kind').value, name = g('ci-name').value.trim(), sizeT = g('ci-size').value.trim(), costT = g('ci-cost').value.trim(), btn = this;
+      if (!name) { hint.textContent = 'Give the ingredient a name.'; g('ci-name').focus(); return; }
+      if (k === 'cf' && !(num(sizeT) > 0)) { hint.textContent = 'Enter the cubic feet in one package.'; g('ci-size').focus(); return; }
+      if (k === 'lb' && sizeT !== '' && !(num(sizeT) > 0)) { hint.textContent = 'Package size has to be a number of pounds, or blank.'; g('ci-size').focus(); return; }
+      if (costT !== '' && !(num(costT) >= 0)) { hint.textContent = 'Cost has to be a number, or blank.'; g('ci-cost').focus(); return; }
+      btn.disabled = true; hint.textContent = '';
+      var r = await R.client.schema('mixmaker').rpc('add_ingredient', { p: { name: name, kind: k, supplier: g('ci-sup').value.trim(), supplier_note: g('ci-supnote').value.trim(), unit: g('ci-unit').value.trim(),
+        size: k === 'lb' || k === 'cf' ? String(num(sizeT)) : '', whole: g('ci-whole').checked, owner: g('ci-owner').value, customer_id: g('ci-cust').value, organic: g('ci-org').value,
+        cost: g('ci-owner').value === 'customer' || costT === '' ? '' : String(num(costT)), notes: g('ci-notes').value.trim() } });
+      if (r.error) { btn.disabled = false; hint.textContent = R.friendly(r.error); return; }
+      closeModal();
+      S.q = name; var box = $('#x-q'); if (box) box.value = name;                /* show the new line */
+      try { await load(); rows(); toast('Added. Mix Maker can use ' + name + ' now.'); }
+      catch (err) { toast('Added, but the list would not reload: ' + R.friendly(err)); }
+      if (window.RexiusFert && window.RexiusFert.reload) window.RexiusFert.reload();   /* the Fertilizers tab shows it too */
+    });
   }
 
   /* Go to the line's own tab with it already searched for. */

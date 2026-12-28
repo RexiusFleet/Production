@@ -954,4 +954,6 @@
       if (r.error) { t.checked = !t.checked; $('#w-hint', m).textContent = R.friendly(r.error); }
     });
   }
+  /* Another tab added an item (Mix Maker Ingredients): show it here too, if this tab has been opened. */
+  window.RexiusFert = { reload: function () { if (S.items && $('#f-q')) reload(); } };
 })();
