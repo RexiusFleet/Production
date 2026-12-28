@@ -113,6 +113,11 @@
   }
   function custName(id) { var c = S.customers.find(function (x) { return x.id === id; }); return c ? c.name : ''; }
   function mixById(id) { return S.mixes.find(function (m) { return m.id === id; }); }
+  /* A saved recipe line as the page reads it. */
+  function lineRow(l) {
+    return Object.assign({}, l, { name: l.fert_name || '', round: l.round_mode || 'nearest', costs: l.cost_overrides || {}, factor: l.loss_factor == null ? '' : String(Number(l.loss_factor)), dec: l.decisions || {},
+      ingredient_id: l.fert_name ? M.groupKey(l.fert_name) : l.product_id ? 'p:' + l.product_id : l.fert_item_id ? 'f:' + l.fert_item_id : String(l.ingredient_id || '') });
+  }
   function linesOf(mixId) { return S.lines.filter(function (l) { return l.mix_id === mixId; }); }
   function activeOptions() { return S.options.filter(function (o) { return o.active; }); }
   /* How many bags of a size fit on a pallet is set once, on the Settings tab. */
@@ -550,10 +555,7 @@
     S.can = (res[13] && !res[13].error && res[13].data) || {};
     S.ingredients = buildIngredients(must(res[0]), must(res[8]), must(res[9]) || [], must(res[10]), must(res[11]), must(res[12]));
     S.customers = must(res[1]); S.mixes = must(res[2]);
-    S.lines = must(res[3]).map(function (l) {
-      return Object.assign({}, l, { name: l.fert_name || '', round: l.round_mode || 'nearest', costs: l.cost_overrides || {}, factor: l.loss_factor == null ? '' : String(Number(l.loss_factor)), dec: l.decisions || {},
-        ingredient_id: l.fert_name ? M.groupKey(l.fert_name) : l.product_id ? 'p:' + l.product_id : l.fert_item_id ? 'f:' + l.fert_item_id : String(l.ingredient_id || '') });
-    });
+    S.lines = must(res[3]).map(lineRow);
     S.settings = must(res[4])[0] || {};
     var tiers = must(res[6]);
     S.options = must(res[5]).map(function (o) {
@@ -685,9 +687,58 @@
     /* Reopen on the run size that was on screen when this mix was last saved here, so the numbers read as they were left. */
     if (E.id) { try { var lastRun = window.localStorage.getItem('mm.run.' + E.id); if (lastRun && sizesOf(E.id).some(function (z) { return z.id === lastRun; })) E.runId = lastRun; } catch (e) { /* no storage: the mix size shows */ } }
     swapIn();
+    var fresh = !!copy;
     O = null; render(); window.scrollTo(0, 0);
+    if (E) E.savedSig = fresh ? '' : editSig();           /* taken once the page has drawn, so nothing the draw fills in counts as a change */
+    barState();
   }
-  function closeEditor() { E = null; render(); }
+  /* ---------- unsaved changes, and autosave ----------
+     editSig() is everything Save would write, as one string; the mix has unsaved changes when it differs from
+     what was last saved. A draft that has been saved once saves itself a moment after the typing stops. An
+     approved mix does not (any change to its recipe sends it back to draft), and neither does a brand-new mix
+     until its first Save: both show "Unsaved changes" and ask before the page is left. */
+  var autoTimer = null, checkTimer = null, autoBusy = null;
+  function editSig() {
+    stash();
+    return JSON.stringify([E.name, E.description, E.customer_id, E.yards, E.batches, E.multiplier, E.processing, E.margin, E.freight, E.other, E.price, E.priceBag, E.priceTote,
+      E.organic, E.notes, E.uses, E.bagSize, E.toteSize,
+      E.lines.map(function (l) { return [l.ingredient_id, l.baseA, l.baseF, l.bySize, l.packs, l.unit, l.supplier, l.round, l.costs, l.use_large !== false, l.name]; })]);
+  }
+  function isDirty() { return !!E && E.savedSig !== undefined && editSig() !== E.savedSig; }
+  function canAuto() { return !!E && !!E.id && E.status === 'draft'; }
+  function barState() {
+    var el = $('#barState'); if (!el || !E) return;
+    var d = isDirty();
+    el.textContent = E.autoState === 'saving' ? 'Saving…'
+      : d ? 'Unsaved changes' + (canAuto() ? (E.autoWhy ? ' · not autosaved: ' + E.autoWhy : '') : E.id ? ' · approved mixes are not autosaved' : ' · autosave starts after the first Save')
+      : E.autoState === 'saved' ? 'All changes saved ' + E.autoAt : E.autoState === 'failed' ? 'Autosave failed: ' + E.autoWhy : '';
+    el.className = 'barstate' + (d || E.autoState === 'failed' ? ' dirty' : '');
+  }
+  function checkDirty() {
+    if (!E || E.savedSig === undefined) return;
+    var d = isDirty(); barState();
+    clearTimeout(autoTimer);
+    if (d && canAuto()) autoTimer = setTimeout(autoSave, 2500);
+  }
+  function touched() { if (!E) return; clearTimeout(checkTimer); checkTimer = setTimeout(checkDirty, 60); }
+  ['input', 'change', 'click'].forEach(function (ev) { document.addEventListener(ev, touched, true); });
+  window.addEventListener('beforeunload', function (e) { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+  function autoSave() {
+    clearTimeout(autoTimer);
+    if (!canAuto() || !isDirty()) return Promise.resolve();
+    if (autoBusy) return autoBusy.then(autoSave);
+    autoBusy = saveMix('auto').then(function () { autoBusy = null; barState(); }, function () { autoBusy = null; });
+    return autoBusy;
+  }
+  /* Leaving the editor: a draft is saved on the way out; anything else that would be lost is asked about. */
+  async function closeEditor() {
+    clearTimeout(autoTimer); clearTimeout(checkTimer);
+    if (E && isDirty()) {
+      if (canAuto()) await autoSave();
+      if (E && isDirty() && !window.confirm('This mix has changes that are not saved' + (E.autoWhy ? ' (' + E.autoWhy + ')' : '') + '. Leave without saving them?')) { barState(); return; }
+    }
+    E = null; render();
+  }
   /* In the editor each line shows the numbers of the size on screen. Behind them it keeps the recipe's own
      (baseF, baseA) and each run size's own (bySize). stash() files what is on screen where it belongs;
      swapIn() puts a size's numbers on screen. */
@@ -925,7 +976,7 @@
       (E.status === 'pending' && S.can.second ? '<button class="btn addbtn" id="approve2">Approve (' + esc(STEP.second) + ')</button>' : '') +
       (E.status === 'pending' && (S.can.first || S.can.second) ? '<button class="btn" id="sendBack">Send back to draft</button>' : '') +
       (E.status === 'active' ? '<button class="btn" id="saveOrder">Save and start an order</button>' : '') +
-      '<button class="btn" id="cancel">Cancel</button><span class="sp"></span>' +
+      '<button class="btn" id="cancel"' + (E.id && E.status === 'draft' ? ' title="A draft saves as you go, so there is nothing to cancel: this closes it">Close' : '>Cancel') + '</button><span class="sp"></span>' +
       (E.id ? '<button class="btn" id="dupe">Duplicate</button>' : '') + '</div></div>';
 
     $('#name').value = E.name; $('#desc').value = E.description;
@@ -1759,7 +1810,8 @@
           esc(w.man.rows.length ? money((w.man.cost + w.prod.cost) / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard' +
           (w.man.rows.length ? ' <span class="muted">' + (E.processing.length ? 'with production' : 'no production chosen') + '</span>' : '') + '</span>';
     /* Save is always within reach in the bar; it presses the same Save as the bottom of the page. */
-    if (bb && $('#save')) bb.insertAdjacentHTML('beforeend', '<button type="button" class="btn sm barsave" id="barSave">' + esc($('#save').textContent) + '</button>');
+    if (bb && $('#save')) bb.insertAdjacentHTML('beforeend', '<span class="barstate" id="barState" aria-live="polite"></span><button type="button" class="btn sm barsave" id="barSave">' + esc($('#save').textContent) + '</button>');
+    barState();
     /* the bar wraps onto a second line when it has to, and the column titles stick just under it */
     if (bb) document.documentElement.style.setProperty('--barh', (bb.offsetHeight || 38) + 'px');
   }
@@ -2089,13 +2141,18 @@
 
   async function saveMix(then) {
     var hint = $('#hint'), byId = ingMap();
+    var auto = then === 'auto';                         /* autosave: the same save, said nothing about, and the editor stays as it is */
+    if (!auto && autoBusy) { try { await autoBusy; } catch (e) { /* the save below says what is wrong */ } if (!E) return; }
+    if (!auto) clearTimeout(autoTimer);
+    if (auto) { E.autoWhy = ''; hint = { textContent: '' }; }
     hint.textContent = '';
-    function stop(msg, sel) { hint.textContent = msg; var f = sel && $(sel); if (f) f.focus(); }
+    function stop(msg, sel) { if (auto) { E.autoWhy = msg.replace(/\.$/, ''); E.autoState = ''; barState(); return; } hint.textContent = msg; var f = sel && $(sel); if (f) f.focus(); }
     var name = E.name.trim(), price = E.price.trim() === '' ? null : num(E.price);
     var yards = E.yards.trim() === '' ? null : num(E.yards), mult = num(E.multiplier);
     var margin = E.margin.trim() === '' ? null : num(E.margin), freight = E.freight.trim() === '' ? 0 : num(E.freight);
     var approving = then === 'approve1';
-    var proposed = proposeSizes();                       /* the other run sizes follow from the one just worked out */
+    if (auto && !name) return stop('Give the mix a name.');
+    var proposed = auto ? 0 : proposeSizes();            /* the other run sizes follow from the one just worked out */
     if (!name && approving) return stop('Give the mix a name.', '#name');
     if (!name) name = 'Untitled mix ' + new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     if (yards !== null && !(yards > 0)) return stop('Mix size has to be a number of yards.', '#yards');
@@ -2127,7 +2184,9 @@
     else if (E.lines.length && !blank.length && !w.man.complete) todo.push('a cost for every ingredient');
     if (then === 'order' && E.status !== 'active') return stop('This mix needs ' + STEP.first + '\'s and ' + STEP.second + '\'s approval before an order can be started.');
     if (approving && todo.length) return stop('This mix can\'t be approved yet. It still needs ' + todo.join('; ') + '. Save it as a draft until then.');
-    var wasStatus = E.status, btns = [$('#save'), $('#saveOrder'), $('#approve1'), $('#approve2')].filter(Boolean); btns.forEach(function (b) { b.disabled = true; });
+    var sigNow = editSig(), editing = E;
+    if (auto) { E.autoState = 'saving'; barState(); }
+    var wasStatus = E.status, btns = auto ? [] : [$('#save'), $('#saveOrder'), $('#approve1'), $('#approve2'), $('#barSave')].filter(Boolean); btns.forEach(function (b) { b.disabled = true; });
     try {
       var row = { customer_id: E.customer_id, name: name, description: E.description.trim(), status: E.status,
                   price_per_yard: price, notes: E.notes.trim(), default_yards: yards, batches: Math.round(num(E.batches)) >= 1 ? Math.round(num(E.batches)) : null, multiplier: mult, target_margin: margin,
@@ -2142,6 +2201,14 @@
       must(await db.rpc('save_mix_lines', { p_mix: saved.id, p_lines: lines.map(function (l) {
         return { ref: l.ingredient_id, amount: l.amount, use_large: l.use_large !== false, name: l.name, supplier: l.supplier, round: l.round, costs: l.costs || {}, factor: lineFactor(l, 0) || '', packs: l.packs || {}, by_size: l.bySize || {}, unit: l.unit === 'cf' || l.unit === 'lb' ? l.unit : '', role: l.role || '', why: (l.why || '').trim(), decisions: cleanDec(l.dec) };
       }) }));
+      if (auto) {                                        /* what the page remembers as saved is brought up to date; the editor is left alone */
+        var freshLines = must(await db.from('mix_ingredients').select('*').eq('mix_id', saved.id).order('sort'));
+        S.mixes = S.mixes.map(function (x) { return x.id === saved.id ? saved : x; });
+        S.lines = S.lines.filter(function (l) { return l.mix_id !== saved.id; }).concat(freshLines.map(lineRow));
+        editing.savedSig = sigNow; editing.autoState = 'saved'; editing.autoAt = new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+        if (E === editing) { barState(); if (isDirty()) checkDirty(); }
+        return;
+      }
       /* The two approvals. The second is only given to what the first approved: if this save changed the recipe, it is a draft again. */
       var cur = must(await db.from('mixes').select('status').eq('id', saved.id).single()).status;
       if (then === 'approve1' && cur === 'draft') must(await db.rpc('approve_mix', { p_mix: saved.id, p_step: 'first', p_partials: partialsOf(w).map(function (r) { return r.ingredient_id; }) }));
@@ -2160,6 +2227,7 @@
       }
     } catch (err) {
       btns.forEach(function (b) { b.disabled = false; });
+      if (auto) { editing.autoState = 'failed'; editing.autoWhy = R.friendly(err); if (E === editing) barState(); return; }
       hint.textContent = err && err.code === '23505'
         ? (E.customer_id ? 'This customer already has a mix with that name.' : 'There is already a house mix with that name.')
         : R.friendly(err);
