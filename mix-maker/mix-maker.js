@@ -667,6 +667,8 @@
       notes: mix ? mix.notes : '',
       lines: src.map(function (l) { return lineOf(l, l.amount == null ? '' : String(Number(l.amount))); })
     };
+    /* Reopen on the run size that was on screen when this mix was last saved here, so the numbers read as they were left. */
+    if (E.id) { try { var lastRun = window.localStorage.getItem('mm.run.' + E.id); if (lastRun && sizesOf(E.id).some(function (z) { return z.id === lastRun; })) E.runId = lastRun; } catch (e) { /* no storage: the mix size shows */ } }
     O = null; render(); window.scrollTo(0, 0);
   }
   function closeEditor() { E = null; render(); }
@@ -2071,6 +2073,7 @@
       var saved = E.id ? must(await db.from('mixes').update(row).eq('id', E.id).select().single())
                        : must(await db.from('mixes').insert(row).select().single());
       E.id = saved.id;
+      try { window.localStorage.setItem('mm.run.' + saved.id, E.runId || ''); } catch (e) { /* no storage */ }
       /* The recipe lines are replaced in one step, so a failed save never leaves a mix half written. */
       must(await db.rpc('save_mix_lines', { p_mix: saved.id, p_lines: lines.map(function (l) {
         return { ref: l.ingredient_id, amount: l.amount, use_large: l.use_large !== false, name: l.name, supplier: l.supplier, round: l.round, costs: l.costs || {}, factor: lineFactor(l, 0) || '', packs: l.packs || {}, unit: l.unit === 'cf' || l.unit === 'lb' ? l.unit : '', role: l.role || '', why: (l.why || '').trim(), decisions: cleanDec(l.dec) };
