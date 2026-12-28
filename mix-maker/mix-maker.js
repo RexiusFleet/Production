@@ -216,10 +216,13 @@
       return Object.assign({}, i, { cost: typed[i.id], needs_cost_check: false });
     });
     var run = function (n) { return M.manifest({ lines: recipe.lines, ingredients: ings, yards: Y, multiplier: m, batches: n, overrides: overrides, customerId: recipe.customerId || null, exact: true }); };
-    suggested = M.suggestBatches(run(1).rawYards, screen.maxYards);   /* the raw blend depends on each line's own loss factor */
+    /* A bucket blend that is not screened never goes over a screen, so it has no batch limit: one batch unless more are chosen. */
+    var free = (prodChoiceOf(recipe.processing) || {}).key === 'bucket';
+    if (free) screen = { key: screen.key, name: 'Bucket blend only: no batch limit', maxYards: Infinity, maxLbs: Infinity, set: true, none: true };
+    suggested = free ? 1 : M.suggestBatches(run(1).rawYards, screen.maxYards);   /* the raw blend depends on each line's own loss factor */
     /* the screen also has a weight limit: add batches until one batch is light enough */
     var trial = run(suggested);
-    while (trial.lbsKnown && trial.lbsPerBatch > screen.maxLbs && suggested < 50) { suggested++; trial = run(suggested); }
+    while (!free && trial.lbsKnown && trial.lbsPerBatch > screen.maxLbs && suggested < 50) { suggested++; trial = run(suggested); }
     if (!(batches > 0)) B = suggested;
     var man = B === suggested ? trial : run(B);
     /* mark each line priced at a typed cost, and keep only the changes this recipe really uses */
@@ -233,7 +236,7 @@
     var prod = M.production(activeOptions(), recipe.processing, Y);
     var price = M.price({ yards: Y, ingredientsCost: man.cost, productionCost: prod.cost, margin: recipe.margin,
                           freight: recipe.freight, other: recipe.other, pricePerYard: recipe.price });
-    var over = Y > 0 && man.rows.length ? (man.rawPerBatch > screen.maxYards + 0.005 ? qty(man.rawPerBatch) + ' yd a batch is over the screen\'s ' + qty(screen.maxYards) + ' yd'
+    var over = free ? '' : Y > 0 && man.rows.length ? (man.rawPerBatch > screen.maxYards + 0.005 ? qty(man.rawPerBatch) + ' yd a batch is over the screen\'s ' + qty(screen.maxYards) + ' yd'
       : man.lbsKnown && man.lbsPerBatch > screen.maxLbs ? whole(man.lbsPerBatch) + ' lb a batch is over the screen\'s ' + whole(screen.maxLbs) + ' lb' : '') : '';
     return { man: man, prod: prod, price: price, batches: B, suggested: suggested, chosen: batches > 0, over: over, edited: edited, screen: screen };
   }
@@ -2542,9 +2545,10 @@
       var op = $('#oPer'); if (op !== document.activeElement) { op.value = w.man.finishedYards > 0 ? qty(w.man.rawPerBatch) : ''; op.classList.remove('err'); }
       var bn = $('#oBatchNote');
       bn.textContent = !(w.man.finishedYards > 0) ? '' : num(O.batches) >= 1 && num(O.batches) !== w.suggested
-        ? 'Worked out: ' + w.suggested + '. ' + (max && per > max ? 'Each batch is over the ' + qty(max) + ' yd limit.' : min && per < min && w.batches > 1 ? 'Each batch is under ' + qty(min) + ' yd.' : '')
+        ? 'Worked out: ' + w.suggested + '. ' + (max && isFinite(max) && per > max ? 'Each batch is over the ' + qty(max) + ' yd limit.' : min && per < min && w.batches > 1 ? 'Each batch is under ' + qty(min) + ' yd.' : '')
+        : w.screen.none ? 'Bucket blend only has no batch limit. Type a number to split it into batches.'
         : 'Worked out for ' + (w.screen.set ? w.screen.name : 'the smaller screen, until the mix has an organic choice') + ': ' + qty(max) + ' yd or ' + whole(w.screen.maxLbs) + ' lb a batch. Type a number to change it.';
-      bn.className = max && per > max ? 'badtext' : '';
+      bn.className = max && isFinite(max) && per > max ? 'badtext' : '';
       drawBreak('o', w, orderRecipe().margin);
       drawEdits('o', w.edited);
       drawOrderAppr(w);
