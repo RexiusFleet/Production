@@ -394,6 +394,11 @@ table.flow>tfoot>tr>td:nth-child(n+4):nth-child(-n+6){border-bottom:2px solid #1
 tr.optrow .unit{color:var(--optink);opacity:.7}
 .unitpick{display:flex;align-items:center;gap:6px;margin-top:4px}.unitpick select{width:auto}
 .recipe table .lbin{margin-top:5px}
+/* typed or calculated: said beside the unit, and a calculated number reads lighter */
+.unit[data-src]::after{content:attr(data-u) " · " attr(data-src)}
+.unit[data-src="typed"]{color:var(--ink);font-weight:600}
+.recipe .numin.calcnum{font-style:italic;color:var(--muted);border-style:dashed}
+.recipe td.calcnum{font-style:italic;color:var(--muted)}
 /* the run sizes of this mix, over the recipe: which is on screen and where each stands */
 .runstrip{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--surface)}
 .runstrip[hidden]{display:none}
@@ -464,6 +469,6 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=27"></script>
-<script src="mix-maker.js?v=105"></script>
+<script src="mix-maker.js?v=106"></script>
 </body>
 </html>

@@ -1617,6 +1617,16 @@
         var kU = byCf(l, ing) ? 27 : 1;                  /* cubic feet in the boxes when the line is measured that way */
         fill('[data-pbin="' + l.ingredient_id + '"]', total == null ? null : total / w.batches * kU);
         fill('[data-totin="' + l.ingredient_id + '"]', total == null ? null : total * kU);
+        /* Typed or calculated: a number somebody typed for this size reads plain; one worked out (from the target % and the
+           mix's loss factor, or from the mix size on a run size nobody has typed on) reads lighter and says so. */
+        var rk = runKey(), ownAt = rk && l.bySize ? l.bySize[rk] : null, isDose = !!ing && ing.basis === 'weight';
+        var typedHere = ing && ing.basis === 'per_yard' ? null : rk ? !!ownAt && (isDose ? ownAt.a != null : ownAt.f != null) : isDose ? true : lineFactor(l, 0) > 0;
+        ['pbin', 'totin', 'pblb', 'totlb', 'lf'].forEach(function (a) {
+          var box = $('[data-' + a + '="' + l.ingredient_id + '"]'); if (!box) return;
+          var show = typedHere != null && total != null && !(a === 'lf' && isDose);
+          box.classList.toggle('calcnum', show && !typedHere);
+          var u = box.nextElementSibling; if (u && u.classList.contains('unit')) { if (show) u.setAttribute('data-src', typedHere ? 'typed' : 'calculated'); else u.removeAttribute('data-src'); }
+        });
         /* Under the yards: what that is in whole packages, units or pounds. */
         var packs = r && t && (r.kind === 'split' || r.kind === 'package' || r.kind === 'weighed' || r.kind === 'fit');
         pb.textContent = packs ? t.perBatch + (r.kind === 'split' ? ' (' + qty(r.suggested, 1) + ' ' + plural(r.parts[1].package, r.suggested) + ' worked out)' : '') : '';
@@ -1804,7 +1814,7 @@
       var cur = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null, cc = cur ? sizeCheck(recipe, baseY, cur) : null;
       strip.innerHTML = '<span class="runlab">Run sizes</span>' + pills.join('') +
         (cc && cc.needs && S.can.first ? '<button type="button" class="btn sm addbtn runok" data-zok="' + esc(cur.id) + '" data-sig="' + esc(cc.sig) + '">Confirm the ' + esc(qty(cur.yards)) + ' yd size</button>' : '') +
-        '<span class="runhelp">Click a size to work on it. Loss factors, totals and per-batch numbers typed on a size stay with that size.</span>';
+        '<span class="runhelp">Click a size to work on it. Numbers typed on a size stay with that size. Each number says whether it was typed or calculated.</span>';
     }
     var run = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null;
     $('#sizeSum').innerHTML = (zs.length ? '<b>' + n.ok + ' of ' + zs.length + ' run ' + plural('size', zs.length) + ' approved</b>' +
@@ -1911,7 +1921,8 @@
     var gt = $('[data-gtot="' + id + '"]'), gp = $('[data-gper="' + id + '"]');
     function setKeep(cell, text) { var keep = cell.querySelector('[hidden]'); cell.textContent = text; if (keep) cell.appendChild(keep); }
     /* the number in the cell, its unit underneath like every other column */
-    function setUnit(cell, on) { if (on) cell.setAttribute('data-unit', 'cu ft'); else cell.removeAttribute('data-unit'); }
+    var pkNow = (l.packs || {})[curPackKey()], pkSrc = pkNow && pkNow._auto ? 'calculated' : 'chosen';   /* filled in from another size, or picked here */
+    function setUnit(cell, on) { if (on) cell.setAttribute('data-unit', 'cu ft · ' + pkSrc); else cell.removeAttribute('data-unit'); cell.classList.toggle('calcnum', !!on && pkSrc === 'calculated'); }
     if (gt) { setKeep(gt, show && !unchosen ? qty(cfB * B) : '—'); setUnit(gt, show && !unchosen); }
     if (gp) { setKeep(gp, show && !unchosen ? qty(cfB) : '—'); setUnit(gp, show && !unchosen); }
     if (mine && ae.classList.contains('uc')) return;      /* a cost is being typed in one of these rows */
