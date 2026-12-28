@@ -1845,8 +1845,10 @@
       if (ub && ing.source !== 'group' && !ub.querySelector(':scope > .muted:only-child') && !(ub.contains(document.activeElement) && document.activeElement.classList.contains('uc'))) ub.innerHTML = stock ? costBox(l, stock) : '—';
     });
     var off = M.round(100 - w.man.pct, 3), good = addsUp(w.man.pct), pt = $('#pctTotal');
-    pt.textContent = qty(w.man.pct, good ? 2 : 3) + '% ' + (good ? '— adds up' : off > 0 ? '— ' + qty(off, 3) + '% still to assign' : '— ' + qty(-off, 3) + '% over');
-    pt.className = 'mono ' + (good ? 'oktext' : 'badtext');
+    /* the target percents are a working reference: they can total more or less than 100. The actual % always totals 100. */
+    pt.textContent = 'Target total ' + qty(w.man.pct, good ? 2 : 3) + '%' + (good ? '' : off > 0 ? ' · ' + qty(off, 3) + '% under 100' : ' · ' + qty(-off, 3) + '% over 100');
+    pt.title = 'A reference only. The actual % of mix, from the volumes typed, always totals 100%.';
+    pt.className = 'mono ' + (good ? 'oktext' : 'muted');
     /* Totals for each part of the recipe, and for all of it. */
     var bulk = { yards: 0, cost: 0, n: 0, short: false }, adds = { lbs: 0, cost: 0, n: 0, short: false };
     w.man.rows.forEach(function (r) {
@@ -1918,11 +1920,10 @@
     if (bb) document.documentElement.style.setProperty('--barh', (bb.offsetHeight || 38) + 'px');
   }
   /* Things about a mix that do not stop the first approval but are put in front of the second approver to settle:
-     a target % over 100, and batches bigger than the screen takes. */
+     batches bigger than the screen takes. (The target percents are only a reference and may total anything.) */
   function settleList(w, Y) {
     var out = [];
     if (!Y || !w.man.rows.length) return out;
-    if (!addsUp(w.man.pct) && w.man.pct > 100) out.push('Target % of mix adds up to ' + qty(w.man.pct, 3) + '%, over 100%');
     if (w.over) out.push('Batches are over the screen: ' + w.over);
     return out;
   }
@@ -2288,7 +2289,6 @@
     var todo = [], blank = E.lines.filter(function (l) { return !(num(l.amount) > 0); }), gone = w.man.rows.find(function (r) { return r.missing; });
     if (!E.lines.length) todo.push('at least one ingredient');
     if (blank.length) todo.push('an amount for ' + blank.map(function (l) { return (ingOf(l, byId) || {}).name; }).join(', '));
-    else if (E.lines.length && !addsUp(w.man.pct) && !(w.man.pct > 100)) todo.push('bulk materials that add up to 100% (now ' + qty(w.man.pct, 3) + '%)');   /* over 100% goes to the second approver */
     var untyped = E.lines.filter(function (l) { return num(l.baseA) > 0 && isLoose(ingOf(l, byId)) && !heldAt(l, 'base'); });
     if (untyped.length) todo.push('a volume typed for ' + untyped.map(function (l) { return (ingOf(l, byId) || {}).name; }).join(', '));
     if (!yards) todo.push('a mix size');
@@ -2677,7 +2677,6 @@
     var w = orderWork(), rec = orderRecipe();
     if (!w.man.rows.length) return stop('This mix has no ingredients yet.');
     if (finalize) {
-      if (!addsUp(w.man.pct)) return stop('The mix adds up to ' + qty(w.man.pct, 3) + '%, not 100%. Fix the mix before finalizing.');
       if (!w.man.complete) return stop('An ingredient has no cost yet. Add it in the Products tool before finalizing.');
     }
     var p = w.price, wn = weightNote(w.man, w.screen);
