@@ -404,6 +404,9 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 .batchbar .barstate.dirty{opacity:1;background:#1C1A10;color:#E9B93A;padding:2px 9px;border-radius:999px}
 .batchbar .barstate:not(:empty)+.barsave{margin-left:10px}
 .recipe .recalc{display:block;margin:3px 0 0 auto;font-size:.72rem;white-space:nowrap}
+/* a volume not typed yet: the suggestion shows grey in the empty box */
+.recipe .numin::placeholder{color:var(--muted);opacity:.8;font-style:italic}
+.unit[data-src="suggested"]{color:#9A6408;font-weight:600}
 /* the run sizes of this mix, over the recipe: which is on screen and where each stands */
 .runstrip{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--surface)}
 .runstrip[hidden]{display:none}
@@ -474,6 +477,6 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=27"></script>
-<script src="mix-maker.js?v=108"></script>
+<script src="mix-maker.js?v=110"></script>
 </body>
 </html>

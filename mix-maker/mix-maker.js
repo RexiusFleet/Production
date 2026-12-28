@@ -258,17 +258,24 @@
     var ps = partialsOf(w), key = function (ww) { return partialsOf(ww).map(function (r) { return r.ingredient_id; }).sort().join(','); };
     var isBase = base && Math.abs(y - Number(baseYards)) < 0.005;
     var packed = w.man.rows.filter(function (r) { return r.kind === 'fit' && !r.loose; });
-    var same = !!base && !packed.length && Math.abs(w.man.rawPerBatch - base.man.rawPerBatch) < 0.005 && key(w) === key(base);
+    /* bulk materials whose volume nobody has typed at this size yet */
+    var byIng = ingMap(), sk = sizeKey(y), untyped = recipe.lines.filter(function (l) {
+      if (!isLoose(ingOf(l, byIng))) return false;
+      var bs = l.bySize || {}, o = bs[sk];
+      return isBase ? !((bs.base || {}).h !== 0 && num(l.factor) > 0) : !(o && o.f != null && o.f !== '' && o.h !== 0);
+    }).map(function (l) { return (ingOf(l, byIng) || {}).name; });
+    var same = !!base && !packed.length && !untyped.length && Math.abs(w.man.rawPerBatch - base.man.rawPerBatch) < 0.005 && key(w) === key(base);
     var pk = M.packKey(y, w.batches), auto = recipe.lines.some(function (l) { var c = (l.packs || {})[pk]; return !!(c && c._auto); });
-    var sig = [y, w.batches, w.man.rawPerBatch].join('|') + '|' + packed.map(function (r) { return r.ingredient_id + '~' + (r.parts || []).map(function (x) { return x.item_id + 'x' + x.perBatch; }).join('+'); }).join(',') + '|' + recipe.lines.map(function (l) { return [l.ingredient_id, l.amount, l.factor || '', l.supplier || ''].join(':'); }).join(',') +
+    var sig = [y, w.batches, w.man.rawPerBatch].join('|') + '|' + packed.map(function (r) { return r.ingredient_id + '~' + (r.parts || []).map(function (x) { return x.item_id + 'x' + x.perBatch; }).join('+'); }).join(',') + '|' + linesAt(recipe, isBase ? 0 : y).map(function (l) { return [l.ingredient_id, l.amount, l.factor || '', l.supplier || ''].join(':'); }).join(',') +
       '|' + ps.map(function (r) { return r.ingredient_id + '=' + r.fit.per; }).sort().join(',');
     var has = w.man.rows.length > 0, done = !!z.confirmed_at && z.confirm_sig === sig;
-    return { w: w, partials: ps, isBase: isBase, same: same, sig: sig, has: has, done: done, needs: has && !isBase && !same && !done, auto: auto, unpicked: packed.some(function (r) { return !r.picked; }) };
+    return { w: w, partials: ps, isBase: isBase, same: same, sig: sig, has: has, done: done, needs: has && !isBase && !same && !done, auto: auto, untyped: untyped, unpicked: packed.some(function (r) { return !r.picked; }) };
   }
   /* One run size of a mix: approved, waiting, or still a draft, and why. */
   function sizeState(c, mixStatus) {
     if (!c.has) return { key: 'draft', label: 'Draft', why: 'No ingredients yet' };
     if (c.needs) return { key: 'draft', label: 'Needs review', why: !c.w.chosen ? 'Choose its number of batches, then confirm it' : c.w.over ? 'Its batches do not fit the screen'
+      : c.untyped.length ? 'Volumes still to type at this size: ' + c.untyped.join(', ')
       : c.unpicked ? 'Packages still to choose at this size' : c.auto ? 'Packages filled in from another size: check them, then confirm' : 'Not confirmed at this size yet' };
     if (c.done && mixStatus !== 'active' && mixStatus !== 'pending') return { key: 'ok', label: 'Confirmed', why: 'Size confirmed; the mix itself is not approved yet' };
     if (mixStatus === 'active') return { key: 'ok', label: 'Approved', why: c.isBase ? 'The mix size' : c.same ? 'Same batches as the mix size' : '' };
@@ -759,7 +766,8 @@
       var o = {}, had = l.bySize[k] || {};               /* once a size has a number of its own it keeps one, even when it matches the recipe's */
       if (l.factor !== '' && l.factor != null && (had.f != null || String(l.factor) !== String(l.baseF == null ? '' : l.baseF))) o.f = l.factor;
       if (dose && num(l.amount) > 0 && (had.a != null || num(l.amount) !== num(l.baseA))) o.a = l.amount;
-      if (o.f != null && had.h === 0) o.h = 0;           /* its loss factor was typed, not its yards: it still follows the target % */
+      if (o.f != null && had.h != null) o.h = had.h;     /* 1: the volume was typed; 0: only a working loss factor */
+      if (had.w != null && had.w !== '') o.w = had.w;    /* the working loss factor a typed volume started from */
       if (Object.keys(o).length) l.bySize[k] = o; else delete l.bySize[k];
     });
   }
@@ -772,21 +780,34 @@
       l.amount = o && o.a != null && o.a !== '' ? String(o.a) : l.baseA;
     });
   }
-  /* A typed amount is held. Yards (or cu ft, or pounds) typed into Total or Per batch stay as typed when the target %
-     or the mix's loss factor is changed later; the line's loss factor moves instead. Typing the line's loss factor, or
-     Recalculate, lets it follow them again. Held is the rule for a line with a loss factor of its own; h: 0 marks the
-     ones that are not (kept under the size's yards, or under "base" for the mix size). */
+  /* A bulk material's volume is typed, not worked out. The target % and the working loss factor only suggest a
+     volume, shown grey in the empty Total and Per batch boxes; the number somebody types there is the actual, and the
+     actual loss factor is worked back from it. Once typed it stays, whatever the target % or working loss factor do
+     later, until it is retyped, cleared or Recalculate is pressed. Kept with the line, under the size's yards or under
+     "base" for the mix size:  h 0 = only a working loss factor (anything else with a factor of its own is a typed
+     volume);  w = the working loss factor a typed volume started from. */
+  function holdKey() { return runKey() || 'base'; }
   function setHold(l, on) {
     if (!l.bySize) l.bySize = {};
-    var k = runKey() || 'base';
-    if (on) { if (k === 'base') delete l.bySize.base; else if (l.bySize[k]) delete l.bySize[k].h; }
-    else l.bySize[k] = Object.assign({}, l.bySize[k] || {}, { h: 0 });
+    var k = holdKey(), ent = Object.assign({}, l.bySize[k] || {});
+    ent.h = on ? 1 : 0; l.bySize[k] = ent;
   }
   function heldAt(l, k) {
     var b = l.bySize || {};
     if (k && k !== 'base') { var o = b[k]; return !!o && o.f != null && o.f !== '' && o.h !== 0; }
-    var f = num(k === 'base' ? l.baseF : l.factor); return f >= 0.5 && f <= 3 && (b.base || {}).h !== 0;
+    /* a line that had a loss factor of its own before volumes had to be typed counts as typed: that is how it got one */
+    var f = num(k === 'base' ? l.baseF : l.factor); return f > 0 && (b.base || {}).h !== 0;
   }
+  function workingOf(l) { var e = (l.bySize || {})[holdKey()]; return e && e.w != null ? String(e.w) : ''; }
+  /* Let go of a typed volume: the line is a suggestion again, from its working loss factor. */
+  function releaseHold(l) {
+    stash();
+    var k = runKey(), w = workingOf(l);
+    if (k) { if (num(w) >= 0.5 && num(w) <= 3) l.bySize[k] = { f: w, h: 0 }; else delete l.bySize[k]; }
+    else { l.factor = num(w) >= 0.5 && num(w) <= 3 ? w : ''; l.baseF = l.factor; if (l.factor) l.bySize.base = { h: 0 }; else delete l.bySize.base; }
+    swapIn();
+  }
+  function isLoose(ing) { return !!ing && ing.basis === 'volume' && !ing.group; }
   function heldHere(l) { return heldAt(l, runKey()); }
   /* The percent box is about to be typed in: remember the percent and every held loss factor, so each new percent
      can be worked from where it started (and not from the half-typed numbers in between). */
@@ -813,9 +834,7 @@
   document.addEventListener('click', function (e) {
     var rc = E && e.target.closest ? e.target.closest('[data-recalc]') : null; if (!rc) return;
     var l = E.lines.find(function (x) { return x.ingredient_id === rc.dataset.recalc; }); if (!l) return;
-    stash(); var k = runKey();
-    if (k) delete l.bySize[k]; else { l.factor = ''; l.baseF = ''; delete l.bySize.base; }
-    swapIn(); drawCalc();
+    releaseHold(l); drawCalc();
   });
   /* Work on another size (or '' for the mix's own): what is on screen is filed first. */
   function setRun(id) { stash(); E.runId = id || ''; swapIn(); }
@@ -1147,27 +1166,33 @@
         }
         if (t.dataset.lf) {                              /* this line's own loss factor; the applied one again when cleared or matched */
           var lv = t.value.trim(), ln = num(lv), okLf = lv === '' || (ln >= 0.5 && ln <= 3);
+          if (isLoose(ingOf(l, ingMap())) && heldHere(l)) {   /* a volume is typed: the working loss factor is only noted, the volume stays */
+            var hk = holdKey(); l.bySize[hk] = Object.assign({}, l.bySize[hk] || {}, { w: okLf ? lv : '' });
+            t.classList.toggle('err', !okLf); drawCalc(); return;
+          }
           l.factor = lv === '' || (okLf && ln === editorRecipe().multiplier) ? '' : lv;
-          setHold(l, false);                             /* a loss factor typed is a working number: the yards follow it and the target % */
+          setHold(l, false);                             /* a working number: it changes the suggested volume, nothing is typed yet */
           if (chosenPacks(l)) E.fix[id] = true;   /* a new factor moves the target: the packages stay, the options come back */
           t.classList.toggle('err', !okLf); drawCalc(); return;
         }
         /* Yards (or pounds) typed for one batch or for the whole order: work back to the percent (or dose). */
         var v = num(t.value), Y = curYards(), ing = ingOf(l, ingMap());
+        if (t.value.trim() === '' && isLoose(ing)) { t.classList.remove('err'); if (heldHere(l)) { releaseHold(l); drawCalc(); } return; }   /* cleared: a suggestion again */
         t.classList.toggle('err', !(v > 0));
         if (!(v > 0) || !Y || !ing) return;
         var w = work(editorRecipe(), Y), total = (t.dataset.pbin ? v * w.batches : v) / (byCf(l, ing) ? 27 : 1);
         /* Pounds typed for a weighed bulk material: the same line, set by weight. Yards typed put it back by the yard. */
         if (t.dataset.pblb || t.dataset.totlb) { if (!lbsOf(ing)) return; total = (t.dataset.pblb ? v * w.batches : v) / lbsOf(ing); l.unit = 'lb'; }
         else if (l.unit === 'lb') l.unit = '';
-        setHold(l, true);                                /* an amount typed: it stays until it is retyped or recalculated */
+        if (isLoose(ing)) {                              /* an amount typed: it stays until it is retyped, cleared or recalculated */
+          if (!heldHere(l)) { var wk0 = String(l.factor || '').trim(); setHold(l, true); l.bySize[holdKey()].w = num(wk0) >= 0.5 && num(wk0) <= 3 ? wk0 : ''; }
+          else setHold(l, true);
+        }
         if (ing.basis === 'volume' && num(l.amount) > 0) {
           /* A bulk material with its percent set: the yards typed are what it really takes, so the
              line's loss factor moves to match and the percent stays as the recipe has it. */
           var nf = M.round(total / (Y * num(l.amount) / 100), 8), applied = editorRecipe().multiplier;   /* fine enough that the yards typed come back exactly */
-          l.factor = nf === applied ? '' : String(nf);
-          var lfb = $('[data-lf="' + id + '"]');
-          if (lfb) { lfb.value = qty(nf, 2); lfb.classList.toggle('err', !(nf >= 0.5 && nf <= 3)); lfb.classList.toggle('changed', nf !== applied); }
+          l.factor = isLoose(ing) ? String(nf) : nf === applied ? '' : String(nf);
           drawCalc(); return;
         }
         /* Pounds typed for a batch are the figure everything else follows, so the dose is kept fine enough
@@ -1223,7 +1248,12 @@
         if (fs) {
           var fl = E.lines.find(function (x) { return x.ingredient_id === fs.dataset.fitset; }); if (!fl) return;
           var nfU = optFactor(fl, Number(fs.dataset.val));
-          if (nfU != null) { fl.factor = nfU === editorRecipe().multiplier ? '' : String(nfU); fl.round = 'nearest'; drawCalc(); return; }
+          if (nfU != null) {                             /* taking a suggested volume is choosing it: it counts as typed */
+            var fIng = ingOf(fl, ingMap());
+            if (isLoose(fIng)) { if (!heldHere(fl)) { var fw = String(fl.factor || '').trim(); setHold(fl, true); fl.bySize[holdKey()].w = num(fw) >= 0.5 && num(fw) <= 3 ? fw : ''; } fl.factor = String(nfU); }
+            else fl.factor = nfU === editorRecipe().multiplier ? '' : String(nfU);
+            fl.round = 'nearest'; drawCalc(); return;
+          }
           fl.amount = String(Number(fs.dataset.val)); fl.round = 'nearest';
           var fin = $('[data-amt="' + fs.dataset.fitset + '"]'); if (fin) { fin.value = fl.amount; fin.classList.remove('err'); }
           drawCalc(); return;
@@ -1706,28 +1736,45 @@
           if (lfIn !== document.activeElement) { lfIn.value = badLf ? (isNaN(num(rawLf)) ? rawLf : qty(num(rawLf), 2)) : qty(lf, 2); lfIn.classList.toggle('err', badLf); }
           lfIn.classList.toggle('changed', lf !== applied); lfIn.title = lf !== applied ? 'Set apart from the applied factor of ' + qty(applied, 2) + '. Exact: ' + qty(lf, 4) + '. Clear the box to follow it again.' : 'Follows the applied factor';
         }
+        var loose = isLoose(ing), held = loose && heldHere(l);
+        if (lfIn && loose) {                              /* the box is the working loss factor; a typed volume gives the actual one, said underneath */
+          var wk = num(workingOf(l)), lu = lfIn.nextElementSibling, actual = num(l.factor);
+          if (held) {
+            if (lfIn !== document.activeElement) { lfIn.value = qty(wk > 0 ? wk : applied, 2); lfIn.classList.remove('err'); }
+            lfIn.classList.toggle('changed', wk > 0 && wk !== applied);
+            lfIn.title = 'Working loss factor: it only sets the suggested volume. The volume typed gives the actual loss factor, ' + qty(actual, 4) + '.';
+          }
+          if (lu && lu.classList.contains('unit')) lu.setAttribute('data-u', held ? 'working · actual ' + qty(actual, 2) : 'working');
+        }
         /* A factor outside 0.5 to 3 (usually from yards typed for the line) cannot be used, but the boxes
            still show the yards it stands for, so total and per batch agree with what was typed. */
         var lfRaw = String(l.factor || '').trim(), lfBad = lfRaw !== '' && !(num(lfRaw) >= 0.5 && num(lfRaw) <= 3), lfShow = lfBad && num(lfRaw) > 0 ? num(lfRaw) : lf;
         var lfNote = $('[data-lfnote="' + l.ingredient_id + '"]');
-        if (lfNote) lfNote.textContent = lfBad ? 'Has to be 0.5 to 3. Change the percent instead.' : '';
+        if (lfNote) lfNote.textContent = lfBad ? (held ? 'The volume typed needs a loss factor outside 0.5 to 3. Change the percent or the volume.' : 'Has to be 0.5 to 3. Change the percent instead.') : '';
         var a = num(l.amount), total = a > 0 && Y ? (ing.basis === 'volume' ? Y * lfShow * a / 100 : Y * a) : null;
         if (ing.basis === 'weight') {                     /* the dose box shows three decimals; the exact figure is behind it */
           var doseIn = $('[data-amt="' + l.ingredient_id + '"]');
           if (doseIn && doseIn !== document.activeElement && a > 0) doseIn.value = qty(a, 3);
         }
         var kU = byCf(l, ing) ? 27 : 1;                  /* cubic feet in the boxes when the line is measured that way */
-        fill('[data-pbin="' + l.ingredient_id + '"]', total == null ? null : total / w.batches * kU);
-        fill('[data-totin="' + l.ingredient_id + '"]', total == null ? null : total * kU);
+        /* not typed yet: the boxes are empty and the suggested volume shows grey inside them */
+        var put = loose && !held ? function (sel, v) {
+          var el = $(sel); if (!el) return;
+          el.disabled = !Y; el.title = Y ? 'Suggested from the target % and working loss factor. Type the volume to use.' : 'Enter the mix size at the top to see yards and batches';
+          if (el !== document.activeElement) { el.value = ''; el.classList.remove('err'); }
+          el.placeholder = Y ? (v == null ? '' : qty(v)) : 'needs mix size';
+        } : fill;
+        put('[data-pbin="' + l.ingredient_id + '"]', total == null ? null : total / w.batches * kU);
+        put('[data-totin="' + l.ingredient_id + '"]', total == null ? null : total * kU);
         /* Typed or calculated: a number somebody typed for this size reads plain; one worked out (from the target % and the
            mix's loss factor, or from the mix size on a run size nobody has typed on) reads lighter and says so. */
         var rk = runKey(), ownAt = rk && l.bySize ? l.bySize[rk] : null, isDose = !!ing && ing.basis === 'weight';
-        var typedHere = ing && ing.basis === 'per_yard' ? null : isDose ? (rk ? !!ownAt && ownAt.a != null : true) : heldHere(l);
+        var typedHere = ing && ing.basis === 'per_yard' ? null : isDose ? (rk ? !!ownAt && ownAt.a != null : true) : loose ? held : heldHere(l);
         ['pbin', 'totin', 'pblb', 'totlb', 'lf'].forEach(function (a) {
           var box = $('[data-' + a + '="' + l.ingredient_id + '"]'); if (!box) return;
-          var show = typedHere != null && total != null && !(a === 'lf' && isDose);
+          var show = typedHere != null && total != null && a !== 'lf';
           box.classList.toggle('calcnum', show && !typedHere);
-          var u = box.nextElementSibling; if (u && u.classList.contains('unit')) { if (show) u.setAttribute('data-src', typedHere ? 'typed' : 'calculated'); else u.removeAttribute('data-src'); }
+          var u = box.nextElementSibling; if (u && u.classList.contains('unit')) { if (show) u.setAttribute('data-src', typedHere ? 'typed' : loose ? 'suggested' : 'calculated'); else u.removeAttribute('data-src'); }
         });
         var pbTd = pb.closest('td'), rcb = pbTd.querySelector('[data-recalc]'), wantRc = typedHere === true && total != null && (rk || !isDose);
         if (wantRc && !rcb) pbTd.insertAdjacentHTML('beforeend', '<button type="button" class="linkbtn recalc" data-recalc="' + esc(l.ingredient_id) + '" title="Stop holding the typed amount: work this line out from the target % and loss factor again">Recalculate</button>');
@@ -1740,8 +1787,8 @@
           if (lbsOf(ing)) { pb.textContent = ''; tt.textContent = ''; } else { pb.textContent = whole(r.perBatchLbs) + ' lb'; tt.textContent = whole(r.totalLbs) + ' lb'; }
         }
         if (lbsOf(ing)) {
-          fill('[data-pblb="' + l.ingredient_id + '"]', r && Y && r.kind === 'weighed' ? r.perBatchLbs : total == null ? null : Math.round(total / w.batches * lbsOf(ing)));
-          fill('[data-totlb="' + l.ingredient_id + '"]', r && Y && r.kind === 'weighed' ? r.totalLbs : total == null ? null : Math.round(total * lbsOf(ing)));
+          put('[data-pblb="' + l.ingredient_id + '"]', r && Y && r.kind === 'weighed' ? r.perBatchLbs : total == null ? null : Math.round(total / w.batches * lbsOf(ing)));
+          put('[data-totlb="' + l.ingredient_id + '"]', r && Y && r.kind === 'weighed' ? r.totalLbs : total == null ? null : Math.round(total * lbsOf(ing)));
         }
         if (r && Y && r.kind === 'yards' && r.rounded) {   /* a bulk material taken in steps: what the batch really takes */
           pb.textContent = 'Uses ' + qty(r.perBatchYards) + ' yd · ' + qty(r.minYards) + ' yd steps';
@@ -1944,6 +1991,8 @@
         if (dirty) { hint.textContent = 'Save the mix first, then confirm the size, so what is confirmed is what is saved.'; return; }
         var zz = S.sizes.find(function (x) { return x.id === okb.dataset.zok; }), zw = zz ? work(editorRecipe(), Number(zz.yards)) : null;
         if (zw && !zw.chosen) { hint.textContent = 'Choose the number of batches for this size first: click "Work on this size" and fill in the Batches box.'; return; }
+        var zc = zz ? sizeCheck(editorRecipe(), num(E.yards), zz) : null;
+        if (zc && zc.untyped.length) { hint.textContent = 'This size cannot be confirmed yet. Type the volume for ' + zc.untyped.join(', ') + ' while this size is on screen.'; return; }
         if (zw && zw.over) { hint.textContent = 'This size cannot be confirmed: ' + zw.over + '. Change its number of batches.'; return; }
         okb.disabled = true; must(await db.rpc('confirm_mix_size', { p_size: okb.dataset.zok, p_sig: okb.dataset.sig }));
       } else if (rm) { if (E.runId === rm.dataset.zrm) setRun(''); must(await db.from('mix_sizes').delete().eq('id', rm.dataset.zrm)); }
@@ -2229,6 +2278,8 @@
     if (!E.lines.length) todo.push('at least one ingredient');
     if (blank.length) todo.push('an amount for ' + blank.map(function (l) { return (ingOf(l, byId) || {}).name; }).join(', '));
     else if (E.lines.length && !addsUp(w.man.pct)) todo.push('bulk materials that add up to 100% (now ' + qty(w.man.pct, 3) + '%)');
+    var untyped = E.lines.filter(function (l) { return num(l.baseA) > 0 && isLoose(ingOf(l, byId)) && !heldAt(l, 'base'); });
+    if (untyped.length) todo.push('a volume typed for ' + untyped.map(function (l) { return (ingOf(l, byId) || {}).name; }).join(', '));
     if (!yards) todo.push('a mix size');
     else if (!(Math.round(num(E.batches)) >= 1)) todo.push('a number of batches chosen');
     else if (w.over) todo.push('batches that fit the screen (' + w.over + ')');
