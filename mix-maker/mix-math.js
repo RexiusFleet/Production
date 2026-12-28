@@ -437,8 +437,14 @@ var MixMath = (function () {
     /* An additive picked by name: one supplier's stock, or any. Of the lines it may draw on,
        it uses the one held for this customer, then the cheaper, then the one with more on hand. */
     function poundGroupRow(l, g) {
-      var amount = Number(l.amount), sup = String(l.supplier || '').trim(), items = eligible(g.items, sup, input.customerId), ing = items[0];
+      var amount = Number(l.amount), sup = String(l.supplier || '').trim(), items = eligible(g.items, sup, input.customerId);
+      /* "Draw from" one package only (totes, not bags) at this size: nothing else is considered, so an amount that is
+         not whole packages is a part of that package, never topped up from another. */
+      var onlyId = ((l.packs || {})[packKey(Y, B)] || {})._only, onlyItems = onlyId ? items.filter(function (x) { return x.id === onlyId; }) : [];
+      if (onlyItems.length) items = onlyItems;
+      var ing = items[0];
       var row = { ingredient_id: l.ingredient_id, name: l.name || g.name, basis: 'weight', kind: 'lbs', amount: amount, supplier: sup, cost: null, note: '' };
+      if (onlyItems.length) row.only = onlyId;
       if (!ing) { row.missing = true; row.totalLbs = 0; row.perBatchLbs = 0; out.complete = false; out.rows.push(row); return; }
       /* Every line comes in whole packages (50 lb bags, 2000 lb totes): work out which packages
          a batch takes, closest to the recipe, the same way peat moss is filled from bales. */

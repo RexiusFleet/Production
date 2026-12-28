@@ -398,7 +398,7 @@
       } else if (!t.z && !(Math.round(num(E.batches)) >= 1)) E.batches = String(B);
       var key = M.packKey(t.y, B), scale = (t.y / B) / (baseY / baseB), did = false;
       E.lines.forEach(function (l) {
-        var ing = ingOf(l, byId), base = (l.packs || {})[baseKey]; if (!ing || !ing.group || !base || !(num(l.amount) > 0)) return;
+        var ing = ingOf(l, byId), base = (l.packs || {})[baseKey]; if (!ing || !ing.group || ing.basis === 'weight' || !base || !(num(l.amount) > 0)) return;
         var have = (l.packs || {})[key]; if (have && !have._auto && Object.keys(have).length) return;   /* chosen by hand */
         var items = M.eligible(ing.group.items, l.supplier, E.customer_id), next = { _auto: 1 }, cf = 0, baseCf = 0;
         items.forEach(function (x) {
@@ -997,7 +997,8 @@
       '<div class="field"><label for="batches">Batches</label><input id="batches" inputmode="numeric" autocomplete="off" aria-describedby="batchHelp"><small id="batchHelp"></small></div>' +
       '<div class="field">At this size<div class="readout" id="sizeOut"></div><small id="sizeNote"></small></div></div></div>' +
 
-      '<div class="panel" id="sizesPanel" hidden><div class="sect"><h2>Run sizes</h2><span class="muted">The sizes this mix is run at. Click a size to work on the mix at that size: the batches, packages and costs below all switch to it.</span></div>' +
+      '<div class="panel" id="sizesPanel" hidden><div class="sect"><h2>Run sizes</h2><span class="muted">The sizes this mix is run at. Click a card to work on the mix at that size: the batches, packages and costs below all switch to it.</span></div>' +
+      '<div class="runstrip" id="runStrip" hidden></div>' +
       '<div id="sizeSum" class="sizesum"></div>' +
       '<div class="scroll"><table><thead><tr><th class="n">Run size</th><th>Batches</th><th>Partial packages at this size</th><th>Status</th><th></th></tr></thead><tbody id="sizeRows"></tbody></table></div>' +
       '<div class="addbar"><label class="inline">Add a run size <input class="numin" id="sizeNew" inputmode="decimal" autocomplete="off"> yd</label><button class="btn sm" id="sizeAdd">Add</button><span class="hint" id="sizeHint" role="alert"></span></div></div>' +
@@ -1005,7 +1006,7 @@
       '<fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset></div>' +
 
       /* Bulk materials and additives: two parts of one recipe, in one frame. */
-      '<div class="panel recipe"><div class="batchbar" id="batchBar" aria-live="polite"></div><div class="runstrip" id="runStrip" hidden></div><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
+      '<div class="panel recipe"><div class="batchbar" id="batchBar" aria-live="polite"></div><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
       '<span class="muted">Type each material\'s percent. Typing its total or per-batch yards instead changes that line\'s loss factor to match. Bags, bales and totes are worked out in whole packages per batch. Cost each starts at the on-hand cost; type over it to price this mix differently.</span>' +
       '<span class="sp"></span><button type="button" class="linkbtn" id="fixAll"></button><span class="mono" id="pctTotal"></span></div>' +
       '<div class="lfbar"><label class="lfbox">Volume Loss Factor, applied <input class="numin" id="mult" inputmode="decimal" autocomplete="off">' +
@@ -1233,6 +1234,12 @@
           if (okCost) { e.target.blur(); drawCalc(); }
           return;
         }
+        var on = e.target.dataset.only;                  /* which package this size draws the additive from */
+        if (on != null) {
+          var ol = E.lines.find(function (x) { return x.ingredient_id === on; }), ok2 = curPackKey();
+          if (ol && ok2) { ol.packs = Object.assign({}, ol.packs || {}); if (e.target.value) ol.packs[ok2] = { _only: e.target.value }; else delete ol.packs[ok2]; drawLines(); drawCalc(); }
+          return;
+        }
         var lu = e.target.dataset.lunit;                 /* this line by the cubic yard or the cubic foot: same amount, read the other way */
         if (lu != null) { var ll = E.lines.find(function (x) { return x.ingredient_id === lu; }); if (ll) { ll.unit = e.target.value === 'cf' ? 'cf' : ''; drawLines(); drawCalc(); } return; }
         var sup = e.target.dataset.sup;                  /* one supplier, or anything stocked */
@@ -1289,6 +1296,7 @@
     if ($('#sendBack')) $('#sendBack').addEventListener('click', sendBackDialog);
     $('#sizesPanel').addEventListener('click', sizeAction);
     $('#runStrip').addEventListener('click', function (e) {
+      e.stopPropagation();                               /* the cards sit inside the Run sizes panel: they are handled here, once */
       var v = e.target.closest('[data-zview]');
       if (v) { if (E.runId !== v.dataset.zview) { setRun(v.dataset.zview); E.sizeEdit = ''; drawLines(); drawCalc(); } return; }
       sizeAction(e);                                     /* back to the mix size, or confirm the size on screen */
@@ -1621,9 +1629,18 @@
     }
     /* An additive stocked from more than one supplier: its name, one supplier or any, and
        under it the line of stock this mix draws on (filled in by drawCalc). */
+    /* An additive stocked in more than one package (40 lb bags and 2,000 lb totes): which one this size draws from.
+       Left alone, the packages closest to the amount are used, mixing sizes; one picked, only that one is opened. */
+    function drawPick(l, i) {
+      var k = curPackKey(), items = M.eligible((i.group || {}).items || [], l.supplier, E.customer_id).filter(function (x) { return Number(x.min_lbs) > 0; });
+      if (!k || items.length < 2) return '';
+      var cur = ((l.packs || {})[k] || {})._only || '';
+      return '<label class="sub unitpick">Draw from <select class="supsel" data-only="' + esc(l.ingredient_id) + '" aria-label="' + esc('Package to draw ' + i.name + ' from') + '"><option value="">Closest fit, any package</option>' +
+        items.map(function (x) { return '<option value="' + esc(x.id) + '"' + (cur === x.id ? ' selected' : '') + '>' + esc((x.stockName || x.name) + ' only (' + whole(x.min_lbs) + ' lb)') + '</option>'; }).join('') + '</select></label>';
+    }
     function pickRow(l, i) {
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
-      return '<tr class="ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-using="' + id + '"></span><span class="sub" data-fitnote="' + id + '"></span></td>' +
+      return '<tr class="ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div>' + drawPick(l, i) + '<span class="sub" data-using="' + id + '"></span><span class="sub" data-fitnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) + '" aria-label="' + esc('Pounds per yard of ' + i.name) + '"><span class="unit" data-u="lb / yd"></span></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span class="unit" data-u="lb"></span><span class="sub mono" data-tot="' + id + '"></span></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="unit" data-u="lb"></span><span class="sub mono" data-pb="' + id + '"></span></td>' +
@@ -1912,7 +1929,8 @@
     /* Stays in view while the recipe scrolls: how many batches, and how big each is. */
     var bb = $('#batchBar');
     if (bb) bb.innerHTML = !Y ? '<span class="muted">Enter a mix size to see the batches.</span>'
-      : '<span><b>' + esc(whole(w.batches)) + '</b> ' + esc(plural('batch', w.batches)) + (w.chosen ? '' : ' <span class="muted">(recommended)</span>') + (w.over ? ' <span class="badtext">over the screen</span>' : '') + '</span>' +
+      : (sizesOf(E.id).length > 1 || E.runId ? '<span class="barsize" title="The size the numbers below are for. Change it in Run sizes, above.">Working on <b>' + esc(qty(Y)) + ' yd</b></span>' : '') +
+        '<span><b>' + esc(whole(w.batches)) + '</b> ' + esc(plural('batch', w.batches)) + (w.chosen ? '' : ' <span class="muted">(recommended)</span>') + (w.over ? ' <span class="badtext">over the screen</span>' : '') + '</span>' +
         '<span><b>' + esc(qty(w.man.rawPerBatch)) + ' yd</b> per batch</span>' +
         '<span><b>' + esc(qty(w.man.rawYards)) + ' yd</b> of bulk material</span>' +
         '<span><b>' + esc(qty(Y)) + ' yd</b> finished <span class="muted">(' + esc(unitsText(Y)) + ')</span></span>' +
@@ -1993,7 +2011,7 @@
       var cur = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null, cc = cur ? sizeCheck(recipe, baseY, cur) : null, cst = cc ? sizeState(cc, mixSt) : {};
       strip.innerHTML = '<span class="runlab">Run sizes</span>' + pills.join('') +
         (cc && cc.needs && (cst.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn runok" data-zok="' + esc(cur.id) + '" data-sig="' + esc(cc.sig) + '" data-step="' + (cst.second ? 'second' : 'first') + '">Confirm the ' + esc(qty(cur.yards)) + ' yd size' + (cst.second ? ' (' + esc(STEP.second) + ')' : '') + '</button>' : '') +
-        '<span class="runhelp">Click a size to work on it. Numbers typed on a size stay with that size. Each number says whether it was typed or calculated.</span>';
+        '<span class="runhelp">Numbers typed on a size stay with that size.</span>';
     }
     var run = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null;
     $('#sizeSum').innerHTML = (zs.length ? '<b>' + n.ok + ' of ' + zs.length + ' run ' + plural('size', zs.length) + ' approved</b>' +
