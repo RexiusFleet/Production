@@ -269,14 +269,18 @@
     var sig = [y, w.batches, w.man.rawPerBatch].join('|') + '|' + packed.map(function (r) { return r.ingredient_id + '~' + (r.parts || []).map(function (x) { return x.item_id + 'x' + x.perBatch; }).join('+'); }).join(',') + '|' + linesAt(recipe, isBase ? 0 : y).map(function (l) { return [l.ingredient_id, l.amount, l.factor || '', l.supplier || ''].join(':'); }).join(',') +
       '|' + ps.map(function (r) { return r.ingredient_id + '=' + r.fit.per; }).sort().join(',');
     var has = w.man.rows.length > 0, done = !!z.confirmed_at && z.confirm_sig === sig;
-    return { w: w, partials: ps, isBase: isBase, same: same, sig: sig, has: has, done: done, needs: has && !isBase && !same && !done, auto: auto, untyped: untyped, unpicked: packed.some(function (r) { return !r.picked; }) };
+    return { w: w, partials: ps, isBase: isBase, same: same, sig: sig, has: has, done: done, needs: has && !isBase && !same && !done, auto: auto, second: !!w.over || ps.length > 0, untyped: untyped, unpicked: packed.some(function (r) { return !r.picked; }) };
   }
   /* One run size of a mix: approved, waiting, or still a draft, and why. */
   function sizeState(c, mixStatus) {
     if (!c.has) return { key: 'draft', label: 'Draft', why: 'No ingredients yet' };
-    if (c.needs) return { key: 'draft', label: 'Needs review', why: !c.w.chosen ? 'Choose its number of batches, then confirm it' : c.w.over ? 'Its batches do not fit the screen'
-      : c.untyped.length ? 'Volumes still to type at this size: ' + c.untyped.join(', ')
-      : c.unpicked ? 'Packages still to choose at this size' : c.auto ? 'Packages filled in from another size: check them, then confirm' : 'Not confirmed at this size yet' };
+    if (c.needs) {
+      var todoWhy = !c.w.chosen ? 'Choose its number of batches, then confirm it' : c.untyped.length ? 'Volumes still to type at this size: ' + c.untyped.join(', ') : c.unpicked ? 'Packages still to choose at this size' : '';
+      if (todoWhy) return { key: 'draft', label: 'Needs review', why: todoWhy };
+      /* worked out, but outside the preapproved bounds: the second approver confirms this size */
+      if (c.second) return { key: 'wait', label: 'Needs ' + STEP.second, second: true, why: [c.w.over ? 'Its batches are over the screen (' + c.w.over + ')' : '', c.partials.length ? 'It uses partial packages' : ''].filter(Boolean).join('; ') + '. ' + STEP.second + ' confirms this size' };
+      return { key: 'draft', label: 'Needs review', why: c.auto ? 'Packages filled in from another size: check them, then confirm' : 'Not confirmed at this size yet' };
+    }
     if (c.done && mixStatus !== 'active' && mixStatus !== 'pending') return { key: 'ok', label: 'Confirmed', why: 'Size confirmed; the mix itself is not approved yet' };
     if (mixStatus === 'active') return { key: 'ok', label: 'Approved', why: c.isBase ? 'The mix size' : c.same ? 'Same batches as the mix size' : '' };
     if (mixStatus === 'pending') return { key: 'wait', label: 'Waiting for ' + STEP.second, why: '' };
@@ -765,7 +769,7 @@
       if (!k) { l.baseA = l.amount; l.baseF = l.factor; return; }
       if (!dose || !(num(l.baseA) > 0)) l.baseA = l.amount;            /* a percent is the recipe's; so is the first dose a new line gets */
       var o = {}, had = l.bySize[k] || {};               /* once a size has a number of its own it keeps one, even when it matches the recipe's */
-      if (l.factor !== '' && l.factor != null && (had.f != null || String(l.factor) !== String(l.baseF == null ? '' : l.baseF))) o.f = l.factor;
+      if (l.factor !== '' && l.factor != null && (had.f != null || had.h === 1 || String(l.factor) !== String(l.baseF == null ? '' : l.baseF))) o.f = l.factor;   /* a volume typed here is this size's own even when it matches the recipe's */
       if (dose && num(l.amount) > 0 && (had.a != null || num(l.amount) !== num(l.baseA))) o.a = l.amount;
       if (o.f != null && had.h != null) o.h = had.h;     /* 1: the volume was typed; 0: only a working loss factor */
       if (had.w != null && had.w !== '') o.w = had.w;    /* the working loss factor a typed volume started from */
@@ -1927,13 +1931,20 @@
     if (w.over) out.push('Batches are over the screen: ' + w.over);
     return out;
   }
+  /* Outside the preapproved bounds: batches bigger than the screen takes, or partial packages. A mix inside them is
+     finished by the first approval; one outside them goes on to the second approver. */
+  function needsSecond(w, Y) { return !!Y && w.man.rows.length > 0 && (!!w.over || partialsOf(w).length > 0); }
   /* Where the mix stands with its two approvals, and the partial packages being signed off. */
   function drawAppr(w, Y) {
     var box = $('#apprBox'); if (!box) return;
     var m = E.id ? mixById(E.id) : null, st = E.status, ps = Y ? partialsOf(w) : [];
-    var lead = st === 'active' ? 'Approved by ' + STEP.first + (m && m.first_approved_at ? ' on ' + when(m.first_approved_at) : '') + ' and ' + STEP.second + (m && m.second_approved_at ? ' on ' + when(m.second_approved_at) : '') + '.'
+    var ns = needsSecond(w, Y), ab = $('#approve1');
+    if (ab) ab.textContent = ns ? 'Approve and send to ' + STEP.second : 'Approve';
+    var lead = st === 'active' && m && !m.second_approved_by ? 'Approved by ' + STEP.first + (m.first_approved_at ? ' on ' + when(m.first_approved_at) : '') + '. It is inside the preapproved screen sizes and whole packages, so it did not need ' + STEP.second + '.'
+      : st === 'active' ? 'Approved by ' + STEP.first + (m && m.first_approved_at ? ' on ' + when(m.first_approved_at) : '') + ' and ' + STEP.second + (m && m.second_approved_at ? ' on ' + when(m.second_approved_at) : '') + '.'
       : st === 'pending' ? STEP.first + ' approved this' + (m && m.first_approved_at ? ' on ' + when(m.first_approved_at) : '') + '. Waiting for ' + STEP.second + '.'
-      : st === 'archived' ? 'Archived.' : 'Draft. It needs ' + STEP.first + '\'s approval, then ' + STEP.second + '\'s, before it can be ordered.';
+      : st === 'archived' ? 'Archived.' : ns || !Y || !w.man.rows.length ? 'Draft. It needs ' + STEP.first + '\'s approval, then ' + STEP.second + '\'s, before it can be ordered.'
+      : 'Draft. It needs ' + STEP.first + '\'s approval. It is inside the preapproved screen sizes and whole packages, so it does not need ' + STEP.second + '\'s.';
     box.innerHTML = '<b>' + esc(lead) + '</b>' +
       (st === 'draft' && m && m.sent_back_note ? '<div class="badtext">Sent back: ' + esc(m.sent_back_note) + '</div>' : '') +
       (st !== 'draft' && st !== 'archived' ? '<div class="muted">Changing the recipe, mix size, loss factor, production or organic choice sends it back to draft.</div>' : '') +
@@ -1959,7 +1970,7 @@
         '<td><span class="tag ' + (st.key === 'ok' ? 'ok' : st.key === 'wait' ? 'warn' : 'bad') + '">' + esc(st.label) + '</span>' + (st.why ? '<span class="sub">' + esc(st.why) + '</span>' : '') +
           (!c.needs && c.done ? '<span class="sub">Size confirmed ' + esc(when(z.confirmed_at)) + '</span>' : '') + '</td><td class="n">' +
         (on ? '<span class="tag ok">Working on this size</span> ' : '<button type="button" class="btn sm" data-zview="' + esc(z.id) + '">Work on this size</button> ') +
-        (c.needs && S.can.first ? '<button type="button" class="btn sm addbtn" data-zok="' + esc(z.id) + '" data-sig="' + esc(c.sig) + '">Confirm this size</button> ' : '') +
+        (c.needs && (st.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn" data-zok="' + esc(z.id) + '" data-sig="' + esc(c.sig) + '" data-step="' + (st.second ? 'second' : 'first') + '">' + (st.second ? 'Confirm (' + esc(STEP.second) + ')' : 'Confirm this size') + '</button> ' : '') +
         '<button type="button" class="btn sm" data-zedit="' + esc(z.id) + '" title="Change the yards of this run size">Edit</button> ' +
         (z.board_product_id ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
     }).join('') : '<tr><td colspan="5" class="empty">' + (S.sizesErr ? 'The run sizes could not be read: ' + esc(S.sizesErr) : 'No run sizes yet. Add the sizes this mix is made at.') + '</td></tr>';
@@ -1969,16 +1980,16 @@
       var onMix = !E.runId, mixIn = zs.some(function (z) { return Math.abs(Number(z.yards) - baseY) < 0.005; });
       var pills = zs.map(function (z) {
         var c = sizeCheck(recipe, baseY, z), st = sizeState(c, mixSt), on = E.runId === z.id || (onMix && Math.abs(Number(z.yards) - baseY) < 0.005);
-        var cls = st.label === 'Needs review' ? 'review' : st.key === 'ok' ? 'ok' : st.key === 'wait' ? 'wait' : 'draft';
+        var cls = st.label === 'Needs review' ? 'review' : st.key === 'ok' ? 'ok' : st.second ? 'second' : st.key === 'wait' ? 'wait' : 'draft';
         return '<button type="button" class="runpill ' + cls + (on ? ' on' : '') + '" ' + (Math.abs(Number(z.yards) - baseY) < 0.005 ? 'data-zback="1"' : 'data-zview="' + esc(z.id) + '"') + ' aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(st.why || st.label) + '">' +
           '<span class="runy">' + esc(qty(z.yards)) + ' yd</span><span class="runb">' + (c.has ? esc(whole(c.w.batches)) + ' ' + esc(plural('batch', c.w.batches)) : 'no recipe yet') + '</span>' +
           '<span class="runs">' + (on ? 'Working on this · ' : '') + esc(st.label) + '</span></button>';
       });
       if (baseY && !mixIn) pills.unshift('<button type="button" class="runpill draft' + (onMix ? ' on' : '') + '" data-zback="1" aria-pressed="' + (onMix ? 'true' : 'false') + '"><span class="runy">' + esc(qty(baseY)) + ' yd</span><span class="runb">mix size</span><span class="runs">' + (onMix ? 'Working on this' : 'Mix size') + '</span></button>');
       strip.hidden = pills.length < 2;
-      var cur = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null, cc = cur ? sizeCheck(recipe, baseY, cur) : null;
+      var cur = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null, cc = cur ? sizeCheck(recipe, baseY, cur) : null, cst = cc ? sizeState(cc, mixSt) : {};
       strip.innerHTML = '<span class="runlab">Run sizes</span>' + pills.join('') +
-        (cc && cc.needs && S.can.first ? '<button type="button" class="btn sm addbtn runok" data-zok="' + esc(cur.id) + '" data-sig="' + esc(cc.sig) + '">Confirm the ' + esc(qty(cur.yards)) + ' yd size</button>' : '') +
+        (cc && cc.needs && (cst.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn runok" data-zok="' + esc(cur.id) + '" data-sig="' + esc(cc.sig) + '" data-step="' + (cst.second ? 'second' : 'first') + '">Confirm the ' + esc(qty(cur.yards)) + ' yd size' + (cst.second ? ' (' + esc(STEP.second) + ')' : '') + '</button>' : '') +
         '<span class="runhelp">Click a size to work on it. Numbers typed on a size stay with that size. Each number says whether it was typed or calculated.</span>';
     }
     var run = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null;
@@ -2005,8 +2016,10 @@
         if (zw && !zw.chosen) { hint.textContent = 'Choose the number of batches for this size first: click "Work on this size" and fill in the Batches box.'; return; }
         var zc = zz ? sizeCheck(editorRecipe(), num(E.yards), zz) : null;
         if (zc && zc.untyped.length) { hint.textContent = 'This size cannot be confirmed yet. Type the volume for ' + zc.untyped.join(', ') + ' while this size is on screen.'; return; }
-        if (zw && zw.over) { hint.textContent = 'This size cannot be confirmed: ' + zw.over + '. Change its number of batches.'; return; }
-        okb.disabled = true; must(await db.rpc('confirm_mix_size', { p_size: okb.dataset.zok, p_sig: okb.dataset.sig }));
+        /* over the screen or using partial packages: the second approver's to confirm */
+        var zSecond = !!zc && zc.second;
+        if (zSecond && !S.can.second) { hint.textContent = 'This size is outside the preapproved bounds, so ' + STEP.second + ' confirms it.'; return; }
+        okb.disabled = true; must(await db.rpc('confirm_mix_size', { p_size: okb.dataset.zok, p_sig: okb.dataset.sig, p_step: zSecond ? 'second' : 'first' }));
       } else if (rm) { if (E.runId === rm.dataset.zrm) setRun(''); must(await db.from('mix_sizes').delete().eq('id', rm.dataset.zrm)); }
       else if (e.target.id === 'sizeAdd') {
         var y = num($('#sizeNew').value); if (!(y > 0)) { hint.textContent = 'Enter the run size in yards.'; return; }
@@ -2297,7 +2310,7 @@
     if (!E.processing.length) todo.push('a production choice');
     if (!E.organic) todo.push('an organic choice');
     if (gone) todo.push('a match on the Fertilizers list for ' + gone.name + (gone.supplier ? ' from ' + gone.supplier : ''));
-    else if (E.lines.length && !blank.length && !w.man.complete) todo.push('a cost for every ingredient');
+    /* costs are filled in later: a recipe is approved without them */
     if (then === 'order' && E.status !== 'active') return stop('This mix needs ' + STEP.first + '\'s and ' + STEP.second + '\'s approval before an order can be started.');
     if (approving && todo.length) return stop('This mix can\'t be approved yet. It still needs ' + todo.join('; ') + '. Save it as a draft until then.');
     var sigNow = editSig(), editing = E;
@@ -2327,7 +2340,8 @@
       }
       /* The two approvals. The second is only given to what the first approved: if this save changed the recipe, it is a draft again. */
       var cur = must(await db.from('mixes').select('status').eq('id', saved.id).single()).status;
-      if (then === 'approve1' && cur === 'draft') must(await db.rpc('approve_mix', { p_mix: saved.id, p_step: 'first', p_partials: partialsOf(w).map(function (r) { return r.ingredient_id; }) }));
+      var direct = !needsSecond(w, yards || 0);          /* inside the bounds: the first approval finishes it */
+      if (then === 'approve1' && cur === 'draft') must(await db.rpc('approve_mix', { p_mix: saved.id, p_step: 'first', p_partials: partialsOf(w).map(function (r) { return r.ingredient_id; }), p_direct: direct }));
       if (then === 'approve2' && cur === 'pending') must(await db.rpc('approve_mix', { p_mix: saved.id, p_step: 'second', p_partials: [] }));
       clearTimeout(noteTimer); logChanged(saved.id, name);
       E = null; await load();
@@ -2338,7 +2352,8 @@
         toast((now === 'draft' && wasStatus !== 'draft' && wasStatus !== 'archived' ? 'Saved. What gets mixed changed, so this mix is a draft again and needs both approvals.'
           : now === 'draft' ? 'Draft saved.' + (todo.length ? ' Before it can be approved it needs ' + todo.join('; ') + '.' : ' It is ready for ' + STEP.first + '\'s approval.')
           : now === 'pending' && then === 'approve1' ? 'Approved. It is now waiting for ' + STEP.second + '.' + (settle.length ? ' For ' + STEP.second + ' to settle: ' + settle.join('; ') + '.' : '')
-          : now === 'active' && then === 'approve2' ? 'Approved. This mix can now be ordered.' : 'Mix saved.') +
+          : now === 'active' && then === 'approve2' ? 'Approved. This mix can now be ordered.'
+          : now === 'active' && then === 'approve1' ? 'Approved. It is inside the preapproved bounds, so it did not need ' + STEP.second + '.' : 'Mix saved.') +
           (proposed ? ' ' + proposed + ' other run ' + plural('size', proposed) + ' ' + (proposed === 1 ? 'was' : 'were') + ' filled in from this one and ' + (proposed === 1 ? 'needs' : 'need') + ' review.' : ''));
       }
     } catch (err) {
