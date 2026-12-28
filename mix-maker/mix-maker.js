@@ -759,6 +759,7 @@
       var o = {}, had = l.bySize[k] || {};               /* once a size has a number of its own it keeps one, even when it matches the recipe's */
       if (l.factor !== '' && l.factor != null && (had.f != null || String(l.factor) !== String(l.baseF == null ? '' : l.baseF))) o.f = l.factor;
       if (dose && num(l.amount) > 0 && (had.a != null || num(l.amount) !== num(l.baseA))) o.a = l.amount;
+      if (o.f != null && had.h === 0) o.h = 0;           /* its loss factor was typed, not its yards: it still follows the target % */
       if (Object.keys(o).length) l.bySize[k] = o; else delete l.bySize[k];
     });
   }
@@ -771,6 +772,51 @@
       l.amount = o && o.a != null && o.a !== '' ? String(o.a) : l.baseA;
     });
   }
+  /* A typed amount is held. Yards (or cu ft, or pounds) typed into Total or Per batch stay as typed when the target %
+     or the mix's loss factor is changed later; the line's loss factor moves instead. Typing the line's loss factor, or
+     Recalculate, lets it follow them again. Held is the rule for a line with a loss factor of its own; h: 0 marks the
+     ones that are not (kept under the size's yards, or under "base" for the mix size). */
+  function setHold(l, on) {
+    if (!l.bySize) l.bySize = {};
+    var k = runKey() || 'base';
+    if (on) { if (k === 'base') delete l.bySize.base; else if (l.bySize[k]) delete l.bySize[k].h; }
+    else l.bySize[k] = Object.assign({}, l.bySize[k] || {}, { h: 0 });
+  }
+  function heldAt(l, k) {
+    var b = l.bySize || {};
+    if (k && k !== 'base') { var o = b[k]; return !!o && o.f != null && o.f !== '' && o.h !== 0; }
+    var f = num(k === 'base' ? l.baseF : l.factor); return f >= 0.5 && f <= 3 && (b.base || {}).h !== 0;
+  }
+  function heldHere(l) { return heldAt(l, runKey()); }
+  /* The percent box is about to be typed in: remember the percent and every held loss factor, so each new percent
+     can be worked from where it started (and not from the half-typed numbers in between). */
+  function pctSnap(l) {
+    stash();
+    var by = {}; Object.keys(l.bySize || {}).forEach(function (k) { if (k !== 'base' && heldAt(l, k)) by[k] = l.bySize[k].f; });
+    l.pctSnap = { p0: num(l.baseA), base: heldAt(l, 'base') ? l.baseF : null, by: by };
+  }
+  function holdThrough(l, p1) {
+    var sn = l.pctSnap; l.holdNote = '';
+    if (!sn || !(sn.p0 > 0) || !(p1 > 0)) return;
+    stash();
+    var keep = function (f0) { var v = M.round(num(f0) * sn.p0 / p1, 8); if (v >= 0.5 && v <= 3) return String(v); l.holdNote = 'A typed amount could not be kept at this percent: it would need a loss factor outside 0.5 to 3.'; return f0; };
+    if (sn.base != null) l.baseF = keep(sn.base);
+    Object.keys(sn.by).forEach(function (k) { if (l.bySize[k]) l.bySize[k].f = keep(sn.by[k]); });
+    var k = runKey(), o = k ? l.bySize[k] : null;
+    l.factor = o && o.f != null && o.f !== '' ? o.f : l.baseF;
+  }
+  document.addEventListener('focusin', function (e) {
+    var id = E && e.target && e.target.dataset ? e.target.dataset.amt : null; if (!id) return;
+    var l = E.lines.find(function (x) { return x.ingredient_id === id; }), ing = l && ingOf(l, ingMap());
+    if (l && ing && ing.basis === 'volume' && !ing.group) pctSnap(l); else if (l) l.pctSnap = null;
+  });
+  document.addEventListener('click', function (e) {
+    var rc = E && e.target.closest ? e.target.closest('[data-recalc]') : null; if (!rc) return;
+    var l = E.lines.find(function (x) { return x.ingredient_id === rc.dataset.recalc; }); if (!l) return;
+    stash(); var k = runKey();
+    if (k) delete l.bySize[k]; else { l.factor = ''; l.baseF = ''; delete l.bySize.base; }
+    swapIn(); drawCalc();
+  });
   /* Work on another size (or '' for the mix's own): what is on screen is filed first. */
   function setRun(id) { stash(); E.runId = id || ''; swapIn(); }
   function baseLine(l) { return Object.assign({}, l, { factor: l.baseF, amount: l.baseA }); }
@@ -1092,13 +1138,17 @@
         var l = E.lines.find(function (x) { return x.ingredient_id === id; }); if (!l) return;
         if (t.dataset.amt) {
           l.amount = t.value; t.classList.toggle('err', !(num(l.amount) > 0));
+          holdThrough(l, num(l.amount));                 /* yards somebody typed stay as typed */
           /* a new target leaves the packages already chosen alone and brings the options back to pick from */
           if (chosenPacks(l)) E.fix[id] = true;
-          drawCalc(); return;
+          drawCalc();
+          var hn = $('[data-lfnote="' + id + '"]'); if (hn && l.holdNote) hn.textContent = l.holdNote;
+          return;
         }
         if (t.dataset.lf) {                              /* this line's own loss factor; the applied one again when cleared or matched */
           var lv = t.value.trim(), ln = num(lv), okLf = lv === '' || (ln >= 0.5 && ln <= 3);
           l.factor = lv === '' || (okLf && ln === editorRecipe().multiplier) ? '' : lv;
+          setHold(l, false);                             /* a loss factor typed is a working number: the yards follow it and the target % */
           if (chosenPacks(l)) E.fix[id] = true;   /* a new factor moves the target: the packages stay, the options come back */
           t.classList.toggle('err', !okLf); drawCalc(); return;
         }
@@ -1110,6 +1160,7 @@
         /* Pounds typed for a weighed bulk material: the same line, set by weight. Yards typed put it back by the yard. */
         if (t.dataset.pblb || t.dataset.totlb) { if (!lbsOf(ing)) return; total = (t.dataset.pblb ? v * w.batches : v) / lbsOf(ing); l.unit = 'lb'; }
         else if (l.unit === 'lb') l.unit = '';
+        setHold(l, true);                                /* an amount typed: it stays until it is retyped or recalculated */
         if (ing.basis === 'volume' && num(l.amount) > 0) {
           /* A bulk material with its percent set: the yards typed are what it really takes, so the
              line's loss factor moves to match and the percent stays as the recipe has it. */
@@ -1671,13 +1722,16 @@
         /* Typed or calculated: a number somebody typed for this size reads plain; one worked out (from the target % and the
            mix's loss factor, or from the mix size on a run size nobody has typed on) reads lighter and says so. */
         var rk = runKey(), ownAt = rk && l.bySize ? l.bySize[rk] : null, isDose = !!ing && ing.basis === 'weight';
-        var typedHere = ing && ing.basis === 'per_yard' ? null : rk ? !!ownAt && (isDose ? ownAt.a != null : ownAt.f != null) : isDose ? true : lineFactor(l, 0) > 0;
+        var typedHere = ing && ing.basis === 'per_yard' ? null : isDose ? (rk ? !!ownAt && ownAt.a != null : true) : heldHere(l);
         ['pbin', 'totin', 'pblb', 'totlb', 'lf'].forEach(function (a) {
           var box = $('[data-' + a + '="' + l.ingredient_id + '"]'); if (!box) return;
           var show = typedHere != null && total != null && !(a === 'lf' && isDose);
           box.classList.toggle('calcnum', show && !typedHere);
           var u = box.nextElementSibling; if (u && u.classList.contains('unit')) { if (show) u.setAttribute('data-src', typedHere ? 'typed' : 'calculated'); else u.removeAttribute('data-src'); }
         });
+        var pbTd = pb.closest('td'), rcb = pbTd.querySelector('[data-recalc]'), wantRc = typedHere === true && total != null && (rk || !isDose);
+        if (wantRc && !rcb) pbTd.insertAdjacentHTML('beforeend', '<button type="button" class="linkbtn recalc" data-recalc="' + esc(l.ingredient_id) + '" title="Stop holding the typed amount: work this line out from the target % and loss factor again">Recalculate</button>');
+        else if (!wantRc && rcb) rcb.remove();
         /* Under the yards: what that is in whole packages, units or pounds. */
         var packs = r && t && (r.kind === 'split' || r.kind === 'package' || r.kind === 'weighed' || r.kind === 'fit');
         pb.textContent = packs ? t.perBatch + (r.kind === 'split' ? ' (' + qty(r.suggested, 1) + ' ' + plural(r.parts[1].package, r.suggested) + ' worked out)' : '') : '';
