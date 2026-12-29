@@ -1011,7 +1011,7 @@
 
       /* Bulk materials and additives: two parts of one recipe, in one frame. */
       '<div class="panel recipe"><div class="batchbar" id="batchBar" aria-live="polite"></div><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
-      '<span class="muted">Type each material\'s percent. Typing its total or per-batch yards instead changes that line\'s loss factor to match. Bags, bales and totes are worked out in whole packages per batch. Cost each starts at the on-hand cost; type over it to price this mix differently.</span>' +
+      '<span class="muted">Type each material\'s target percent and working loss factor: together they suggest a volume, shown grey in the Total and Per batch boxes. Then type the volume to use; the actual loss factor is worked back from it. Bags, bales and totes are worked out in whole packages per batch. Cost each starts at the on-hand cost; type over it to price this mix differently.</span>' +
       '<span class="sp"></span><button type="button" class="linkbtn" id="fixAll"></button><span class="mono" id="pctTotal"></span></div>' +
       '<div class="lfbar"><label class="lfbox">Volume Loss Factor, applied <input class="numin" id="mult" inputmode="decimal" autocomplete="off">' +
       '<small>Fills in the Loss factor box on every bulk material. Change a line\'s own box to set it apart. 1.3 means 40 finished yards takes 52 yards of that material.</small></label>' +
