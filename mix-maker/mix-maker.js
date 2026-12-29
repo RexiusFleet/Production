@@ -705,6 +705,11 @@
     };
     /* Reopen on the run size that was on screen when this mix was last saved here, so the numbers read as they were left. */
     if (E.id) { try { var lastRun = window.localStorage.getItem('mm.run.' + E.id); if (lastRun && sizesOf(E.id).some(function (z) { return z.id === lastRun; })) E.runId = lastRun; } catch (e) { /* no storage: the mix size shows */ } }
+    /* batches chosen on the run size that is the mix's own size count for the mix too */
+    if (E.id && !(Math.round(num(E.batches)) >= 1)) {
+      var tw = sizesOf(E.id).filter(function (z) { return num(E.yards) > 0 && Math.abs(Number(z.yards) - num(E.yards)) < 0.005 && Number(z.batches) >= 1; })[0];
+      if (tw) E.batches = String(tw.batches);
+    }
     swapIn();
     var fresh = !!copy;
     O = null; render(); window.scrollTo(0, 0);
@@ -875,7 +880,7 @@
              batchesFor: function (Y) {
                var z = E.id ? sizesOf(E.id).filter(function (x) { return Math.abs(Number(x.yards) - Y) < 0.005; })[0] : null;
                if (E.runId) { var run = sizesOf(E.id).filter(function (x) { return x.id === E.runId; })[0]; if (run && Math.abs(Number(run.yards) - Y) < 0.005) return Number(run.batches) || 0; }
-               if (num(E.yards) > 0 && Math.abs(num(E.yards) - Y) < 0.005) return Math.round(num(E.batches)) || 0;
+               if (num(E.yards) > 0 && Math.abs(num(E.yards) - Y) < 0.005) return Math.round(num(E.batches)) || (z ? Number(z.batches) || 0 : 0);
                return z ? Number(z.batches) || 0 : 0;
              } };
   }
@@ -1128,11 +1133,15 @@
     $('#yards').addEventListener('input', function (e) { E.yards = e.target.value; drawProc(); drawCalc(); });
     function setBatches(v) {
       var n = String(v).trim() === '' ? '' : String(Math.round(num(v)));
-      if (E.runId) {
-        var z = S.sizes.find(function (x) { return x.id === E.runId; }); if (!z) return;
+      /* A run size listed at the mix's own yards is the mix size: the two share one number of batches. */
+      var twin = function (z) { return !!z && num(E.yards) > 0 && Math.abs(Number(z.yards) - num(E.yards)) < 0.005; };
+      var z = E.runId ? S.sizes.find(function (x) { return x.id === E.runId; }) : E.id ? sizesOf(E.id).filter(twin)[0] : null;
+      if (E.runId && !z) return;
+      if (z) {
         z.batches = n === '' || !(Number(n) >= 1) ? null : Number(n);
         db.from('mix_sizes').update({ batches: z.batches }).eq('id', z.id).then(function (r) { if (r.error) toast(friendly(r.error)); });
-      } else E.batches = n;
+      }
+      if (!E.runId || twin(z)) E.batches = n;
       drawCalc();
     }
     $('#batches').addEventListener('input', function (e) { var v = e.target.value.trim(), okB = v === '' || (Math.round(num(v)) >= 1 && Math.round(num(v)) <= 50); e.target.classList.toggle('err', !okB); if (okB) setBatches(v); });
