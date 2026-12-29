@@ -636,6 +636,8 @@
     $('#newMix').addEventListener('click', function () { openEditor(null); });
     $('#waitNote').addEventListener('click', function (e) { if (!e.target.closest('button')) return; S.status = 'pending'; mixRows(); });
     $('#rows').addEventListener('click', function (e) {
+      var ar = e.target.closest('[data-arch]'); if (ar) { archiveMixDialog(mixById(ar.dataset.arch)); return; }
+      var dm = e.target.closest('[data-delmix]'); if (dm) { deleteMixDialog(mixById(dm.dataset.delmix)); return; }
       var b = e.target.closest('[data-open]'); if (b) openEditor(mixById(b.dataset.open));
     });
     mixRows();
@@ -682,7 +684,9 @@
         '<td class="n mono">' + (has && w.man.complete ? esc(money(p.suggestedPerYard)) : '—') + '</td>' +
         '<td class="n mono">' + esc(money(m.price_per_yard)) + '</td>' +
         '<td class="n mono">' + (mg == null ? '—' : esc(mg.toFixed(1)) + '%' + (mg < floor ? ' <span class="tag bad">Low</span>' : '')) + '</td>' +
-        '<td><span class="tag' + (m.status === 'active' ? ' ok' : m.status === 'pending' ? ' warn' : '') + '">' + esc(MIXST[m.status] || m.status) + '</span></td></tr>';
+        '<td><span class="tag' + (m.status === 'active' ? ' ok' : m.status === 'pending' ? ' warn' : '') + '">' + esc(MIXST[m.status] || m.status) + '</span>' +
+          (m.status !== 'archived' ? ' <button type="button" class="btn sm rowact" data-arch="' + esc(m.id) + '" title="Move this mix to the Archived tab">Archive</button>'
+            : S.can.first ? ' <button type="button" class="btn sm rowact delmix" data-delmix="' + esc(m.id) + '" title="Delete this archived mix for good">Delete</button>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="8" class="empty">' +
       (S.mixes.length ? 'No mixes match.' : 'No mixes yet. Choose New mix to build the first one.') + '</td></tr>';
   }
@@ -1072,7 +1076,7 @@
       (E.status === 'active' ? '<button class="btn" id="saveOrder">Save and start an order</button>' : '') +
       '<button class="btn" id="cancel"' + (E.id && E.status === 'draft' ? ' title="A draft saves as you go, so there is nothing to cancel: this closes it">Close' : '>Cancel') + '</button><span class="sp"></span>' +
       (E.id ? '<button class="btn" id="dupe">Duplicate</button>' : '') +
-      (E.id && S.can.first ? '<button class="btn delmix" id="delMix">Delete mix</button>' : '') + '</div></div>';
+      (E.id && E.status === 'archived' && S.can.first ? '<button class="btn delmix" id="delMix">Delete mix</button>' : '') + '</div></div>';
 
     $('#name').value = E.name; $('#desc').value = E.description;
     var wasMix = E.id ? mixById(E.id) : null, wasSt = wasMix ? wasMix.status : 'draft';
@@ -1321,7 +1325,7 @@
       var b = $('#' + x[0]); if (b) b.addEventListener('click', function () { saveMix(x[1]); });
     });
     if ($('#sendBack')) $('#sendBack').addEventListener('click', sendBackDialog);
-    if ($('#delMix')) $('#delMix').addEventListener('click', deleteMixDialog);
+    if ($('#delMix')) $('#delMix').addEventListener('click', function () { deleteMixDialog(mixById(E.id)); });
     $('#sizesPanel').addEventListener('click', sizeAction);
     $('#runStrip').addEventListener('click', function (e) {
       e.stopPropagation();                               /* the cards sit inside the Run sizes panel: they are handled here, once */
@@ -2141,9 +2145,22 @@
     } catch (err) { hint.textContent = friendly(err); if (okb) okb.disabled = false; }
   }
   /* Deleting a mix, whatever its status. Asks twice; the server keeps a mix that has orders. */
-  function deleteMixDialog() {
-    var id = E.id, mix = mixById(id) || {}, name = mix.name || E.name || 'this mix', st = mix.status || E.status, step = 1;
-    var stNote = st === 'active' ? 'It is approved.' : st === 'pending' ? 'It is waiting for ' + STEP.second + '.' : st === 'archived' ? 'It is archived.' : 'It is a draft.';
+  /* Archiving from the list: the mix moves to the Archived tab, where it can be deleted. */
+  function archiveMixDialog(mix) {
+    if (!mix) return;
+    var st = mix.status, m = openModal('<h2>Archive this mix</h2><p style="margin:0"><b>Archive ' + esc(mix.name) + '?</b> ' +
+      esc(st === 'active' ? 'It is approved.' : st === 'pending' ? 'It is waiting for ' + STEP.second + '.' : 'It is a draft.') + ' It moves to the Archived tab and can no longer be quoted or ordered. It can be deleted from there.</p>' +
+      '<div class="hint" id="am-hint" role="alert"></div><div class="actions"><button class="btn primary" id="am-ok">Archive</button><button class="btn" id="am-cancel">Cancel</button></div>');
+    $('#am-cancel', m).addEventListener('click', closeModal);
+    $('#am-ok', m).addEventListener('click', async function () {
+      this.disabled = true;
+      try { must(await db.from('mixes').update({ status: 'archived' }).eq('id', mix.id)); closeModal(); await refresh(mix.name + ' was archived.'); }
+      catch (err) { this.disabled = false; $('#am-hint', m).textContent = friendly(err); }
+    });
+  }
+  function deleteMixDialog(mix) {
+    if (!mix) return;
+    var id = mix.id, name = mix.name || 'this mix', step = 1, stNote = 'It is archived.';
     var m = openModal('<h2>Delete this mix</h2><div id="dm-body"></div><div class="hint" id="dm-hint" role="alert"></div>' +
       '<div class="actions"><button class="btn danger" id="dm-ok"></button><button class="btn" id="dm-cancel">Keep it</button></div>');
     function draw() {
