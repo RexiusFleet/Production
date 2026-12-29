@@ -809,6 +809,8 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
       <span class="tabcount" id="cfCount" hidden></span></button>
     <button role="tab" data-tab="history" aria-selected="false">Delivery history</button>
     <button role="tab" data-tab="monthend" aria-selected="false">Month end</button>
+    <button role="tab" data-tab="scorecard" id="tabScore" aria-selected="false" hidden>Scorecard
+      <span class="tabcount" id="scCount" hidden></span></button>
     <button role="tab" data-tab="intake" aria-selected="false">Intake</button>
     <button role="tab" data-tab="requests" aria-selected="false" hidden>Retail Yard requests
       <span class="tabcount" id="reqCount" hidden></span></button>
@@ -967,6 +969,22 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
       </div>
     </div>
     <div id="meBody"></div>
+  </section>
+
+  <section class="panel" id="panel-scorecard" hidden>
+    <div class="spread" style="margin-bottom:12px">
+      <div>
+        <h3 style="margin:0 0 2px">Scorecard</h3>
+        <div class="muted small">The Bulk Delivery goals, counted from the orders. Nothing here is typed in as a score.</div>
+      </div>
+      <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn sm" id="scPrev" aria-label="Earlier month">‹ Earlier</button>
+        <b id="scMonth" style="min-width:86px;text-align:center"></b>
+        <button class="btn sm" id="scNext" aria-label="Later month">Later ›</button>
+        <button class="btn sm" id="scThis">This month</button>
+      </div>
+    </div>
+    <div id="scBody"></div>
   </section>
 
   <section class="panel" id="panel-requests" hidden>
@@ -2033,6 +2051,7 @@ const Store = {
     }
     UI.remote = true;
     try{ Undo.rebase(); }catch(e){}
+    try{ Goals.rebase(); }catch(e){}
     this.saveLocal();
     return true;
   },
@@ -2062,6 +2081,7 @@ const Store = {
               } else merged = this.merge3(base, local, row.data, c === 'activity');
             }
             this._adopt(c, merged);
+            if(c === 'orders'){ try{ Goals.rebase(); }catch(e){} }      // moves made on another computer are theirs to explain
             this._base[c] = this.canon(row.data); this._seen[c] = row.updated_at;
             if(this.canon(this._clean(c)) !== was) pulled.add(c);
           }
@@ -2131,6 +2151,7 @@ const Store = {
     document.addEventListener('visibilitychange', tick); window.addEventListener('focus', tick);
   },
   save(which){
+    try{ Goals.noteMoves(); }catch(e){ console.warn('goals', e); }      // a customer's day or window changed: ask why
     try{ Undo.note(); }catch(e){ console.warn('undo', e); }
     try{ if(typeof markTabCounts === 'function') markTabCounts(); }catch(e){}       // keep the red count on Confirm deliveries current
     this.saveLocal();
@@ -2195,6 +2216,7 @@ const Undo = {
       DB.plans = {};
       UI.placeReq = null; UI.placeBack = null;
       try{ closeModal(); }catch(e){}
+      try{ Goals.rebase(); }catch(e){}            // putting a day back is not a change to explain
       Store.save();
     } finally { this.busy = false; }
     this.rebase();
@@ -8125,6 +8147,7 @@ function openBookingDetail(orderId, iso){
           ? ' <span class="chip">this load only</span>' : '') : '—'; })()}</td></tr>
       ${s && loadNo && !o.slotTime ? `<tr><td class="muted">Leaves the yard</td><td>${min2hm(leaves)} on ${esc(titleTruck)}, load ${loadNo}</td></tr>` : ''}
       <tr><td class="muted">Expected arrival</td><td>${arrivalText(o, s)}</td></tr>
+      ${Goals.detailRows(o)}
       ${o.notes? `<tr><td class="muted">Notes</td><td>${esc(o.notes)}</td></tr>`:''}
       <tr><td class="muted">Added</td><td>${o.createdAt? esc(new Date(o.createdAt).toLocaleString()) + ' · ' + esc(sinceLabel(o.createdAt)) : '—'}</td></tr>
     </table>`, [
@@ -8553,6 +8576,7 @@ function editOrder(id, prefill){
         <input type="hidden" name="addrApprox" value="${esc(o.addrApprox||'')}">
         <input type="hidden" name="landmark" value="${esc(o.landmark||'')}">
       </div>
+      ${Goals.formFields(o)}
     </div>
     <div id="internalFields" ${kind==='delivery'?'hidden':''}>
       <div class="two">
@@ -8633,6 +8657,7 @@ function editOrder(id, prefill){
     }}] : []),
     {label:'Cancel', cls:'ghost', onClick:(m)=>{ if(!id){ if(m.__draftStop) m.__draftStop(); OrderDraft.clear(); } closeModal(); }},
     {label: id? 'Save' : 'Add order', cls:'primary', onClick:(m)=>{
+      if(!Goals.gate(m, o, id)) return;            // first order asked, and a reason when the booking is not one of the suggested times
       /* Booking with nobody to drive it is allowed, but dispatch has to say yes first. */
       if(!m.__noDrvOk && !val(m,'driverId')){
         const sd = val(m,'schedDate'), pin = val(m,'pinTruck'), st = val(m,'slotTime'), win = val(m,'window');
@@ -8717,6 +8742,7 @@ function editOrder(id, prefill){
         shopifyId: o.shopifyId||null,
         createdAt: o.createdAt || new Date().toISOString()
       };
+      Object.assign(rec, Goals.readForm(m, o, id));
       clampSpan(rec);
       if(!rec.spanManual) autoSpan(rec); else { rec.spanAuto = 2; rec.spanShort = null; }
       // a chosen day is the answer; a leftover hold date would only fight it
@@ -8787,6 +8813,7 @@ function editOrder(id, prefill){
   openModal(id? 'Edit order':'New order', body, buttons);
   if(!id) OrderDraft.wire($('#modal'), !!(prefill && (prefill.pinTruck || prefill.slotTime)));
   const m = $('#modal');
+  Goals.formWire(m, o, id);
   const refreshKind = ()=>{
     const k = val(m,'kind');
     const ci = m.querySelector('#customerFields'), ii = m.querySelector('#internalFields');
@@ -9434,7 +9461,7 @@ function renderSlotPicker(m){
   /* Best to offer: the soonest it can go, and the day a truck is already headed that way.
      Two different kinds of "best", so the rep can offer speed or suggest the efficient day. */
   const bestHtml = (()=>{
-    if(!cands.length) return '';
+    if(!cands.length){ m.__offers = []; return ''; }
     const today = todayISO(), dayNo = c=>Math.round((new Date(c.iso+'T12:00:00') - new Date(today+'T12:00:00'))/86400000);
     const order = (a,b)=>a.iso.localeCompare(b.iso) || a.startMin - b.startMin;
     const sorted = cands.slice().sort(order);
@@ -9451,6 +9478,7 @@ function renderSlotPicker(m){
     if(eff) picks.push({c:eff, tag:'Best fit', why: nearTxt(eff)});
     const next = sorted.find(c=>!picks.some(p=>p.c === c) && !picks.some(p=>p.c.iso === c.iso));
     if(next && picks.length < 3) picks.push({c:next, tag:'Next', why: nearTxt(next)});
+    m.__offers = picks.map(p=>p.c.type === 'wave' ? {tag:p.tag, date:p.c.iso, win:p.c.wid} : {tag:p.tag, date:p.c.iso, time:p.c.time, truck:p.c.truckId});   // kept with the order when it is booked
     const note = !here ? 'Add the address to see which days a truck is already headed that way.'
       : (picks.some(p=>p.why) ? '' : `No truck is booked within ${NEAR} miles of this address in the next 10 days, so these are simply the soonest.`);
     return `<div class="pkbest"><b>Best to offer</b>
@@ -11009,7 +11037,7 @@ function buildManifests(){
         const o = orderById(s.orderId)||{};
         return `<tr><td>${si+1}</td><td>${min2hm(s.arriveMin)}</td><td>${esc(o.customer||'')}</td>
           <td>${esc(o.address||'')}</td><td>${esc(o.phone||'')}</td>
-          <td>${s.yards} yd</td><td>${esc((o.window==='firm'? 'APPT '+(o.firmTime||''):o.window||'').toUpperCase())} ${esc(o.notes||'')}</td></tr>`;
+          <td>${s.yards} yd</td><td>${esc((o.window==='firm'? 'APPT '+(o.firmTime||''):o.window||'').toUpperCase())} ${esc(Goals.driverNote(o))}</td></tr>`;
       }).join('');
       return head+body;
     }).join('');
@@ -11034,7 +11062,7 @@ function exportCsv(){
     pt.trips.forEach((tr,ti)=>tr.stops.forEach((s,si)=>{
       const o = orderById(s.orderId)||{};
       rows.push([iso, t.name, ti+1, si+1, min2hm(s.arriveMin), o.customer||'', o.phone||'', o.address||'',
-        tr.productName, s.yards, o.window||'', (o.notes||'').replace(/\n/g,' '), Math.round(s.driveMin), r1(s.driveMi), tr.depotName]);
+        tr.productName, s.yards, o.window||'', Goals.driverNote(o), Math.round(s.driveMin), r1(s.driveMi), tr.depotName]);
     }));
   });
   const csv = rows.map(r=>r.map(v=>{
@@ -12226,6 +12254,7 @@ function binCell(r){
 }
 
 function markTabCounts(){
+  try{ Goals.tabVisible(); }catch(e){}
   try{ const c = $('#cfCount'); if(c){ const k = closeoutItems(false).length; c.textContent = k; c.hidden = !k;
       c.title = k ? `${k} delivery or haul${k===1?'':'s'} from before today still to confirm` : '';
       const tab = c.closest('button'); if(tab) tab.classList.toggle('needs', !!k); } }catch(e){}
@@ -12788,6 +12817,7 @@ function showTab(name){
   if(name==='confirm') renderConfirm();
   if(name==='history') renderHistory();
   if(name==='monthend') renderMonthEnd();
+  if(name==='scorecard') Goals.render();
   if(name==='orders') renderOrders();
   if(name==='intake') renderIntake();
   if(name==='fleet') renderFleet();
@@ -13022,8 +13052,10 @@ async function boot(refresh){
   }
   if(!refresh) UI.date = todayISO();
   try{ Undo.stack = []; Undo.rebase(); }catch(e){}
+  try{ Goals.rebase(); Goals.tabVisible(); }catch(e){}
   renderAll();
   showTab(UI.tab);
+  try{ if(Goals.canSee()) setTimeout(()=>Goals.ask(), 1500); }catch(e){}
   if(Tracker.configured){
     startTrackerPolling();
     Piles.refresh();
@@ -13037,6 +13069,330 @@ async function boot(refresh){
   }
   if(refresh) toast('Reloaded');
 }
+
+/* ============================================================================
+   GOALS — what the Goals app measures for Bulk Delivery, captured as the work
+   is done and reported on the Scorecard tab. Nothing here is typed in as a
+   score: each number is counted from the orders.
+     order.firstOrder / project / dropSpot / access / contactPref / email  — asked on the order form
+     order.sched  — what the schedule offered, what was booked, and why if they differ
+     order.moves  — every change to a day or window the customer was given, with the reason and whether they were told
+   ========================================================================== */
+const Goals = {
+  SCHED_WHY: ['Customer asked for this day or time', 'Customer not available sooner', 'Grouping with another delivery',
+              'Truck or driver availability', 'Product not ready sooner', 'Other'],
+  MOVE_WHY: ['Customer asked to change', 'Product not ready', 'Truck or driver not available', 'Weather or site conditions',
+             'Schedule running behind or overbooked', 'Entered wrong — the customer\'s day did not really change', 'Other'],
+  CUSTOMER: 'Customer asked to change', MISTAKE: 'Entered wrong — the customer\'s day did not really change',
+  DEFAULT_VIEWERS: ['taylora@rexius.com', 'kevinr@rexius.com'],
+  _snap: null, _asking: false,
+
+  /* ---------------------------------------------------------- who and what */
+  isCust(o){ return !!o && jobKind(o) === 'delivery' && !deptOf(o) && !o.requestId; },
+  since(){ return DB.settings.goalsSince || '2026-12-29'; },        // the day the order form started asking
+  counted(o){ return this.isCust(o) && String(o.createdAt||'').slice(0,10) >= this.since(); },
+  canSee(){ if(!Auth.required) return true;
+    const list = Array.isArray(DB.settings.scoreViewers) && DB.settings.scoreViewers.length ? DB.settings.scoreViewers : this.DEFAULT_VIEWERS;
+    return list.map(x=>String(x).toLowerCase()).includes(String(Auth.email||'').toLowerCase()); },
+  tabVisible(){ const b = document.getElementById('tabScore'); if(!b) return; const ok = this.canSee(); b.hidden = !ok;
+    if(ok){ const n = this.openMoves().length, c = document.getElementById('scCount'); if(c){ c.textContent = n; c.hidden = !n;
+      c.title = n ? `${n} schedule change${n===1?'':'s'} waiting for a reason or for the customer to be told` : ''; } } },
+
+  /* ------------------------------------------------- what the customer was given */
+  promise(o){
+    if(!o || !o.schedDate || o.status === 'cancelled') return null;
+    if(o.slotTime) return {date:o.schedDate, time:o.slotTime};
+    const w = o.windowId || (['am','pm'].includes(o.window) ? o.window : (o.window === 'firm' && o.firmTime ? 'firm' : ''));
+    if(!w) return null;
+    return w === 'firm' ? {date:o.schedDate, time:o.firmTime} : {date:o.schedDate, win:w};
+  },
+  same(a, b){
+    if(!a && !b) return true; if(!a || !b) return false;
+    if(a.date !== b.date) return false;
+    if(a.win || b.win) return (a.win||'') === (b.win||'');
+    return Math.abs(hm2min(a.time) - hm2min(b.time)) <= 60;        // an hourly slot nudged within the hour is not a new promise
+  },
+  say(p){ if(!p) return 'not booked';
+    return `${prettyDate(p.date)} ${p.win ? WINDOWS[p.win].label.toLowerCase() : 'at ' + min2hm(hm2min(p.time))}`; },
+  startOf(p){ if(!p) return null; const m = p.win ? windowBounds(p.win).start : hm2min(p.time);
+    const [y,mo,d] = p.date.split('-').map(Number); return new Date(y, mo-1, d, Math.floor(m/60), m%60); },
+
+  /* ------------------------------------------------------ changes to a booking */
+  rebase(){ const s = new Map(); (DB.orders||[]).forEach(o=>{ if(this.isCust(o)) s.set(o.id, {p:this.promise(o), st:o.status}); }); this._snap = s; },
+  /** Called on every save. Finds customer deliveries whose day or window changed on this computer since the last look. */
+  noteMoves(){
+    if(!this._snap){ this.rebase(); return; }
+    const was = this._snap; let added = 0;
+    (DB.orders||[]).forEach(o=>{
+      if(!this.isCust(o) || o.status === 'delivered') return;
+      const b = was.get(o.id); if(!b || !b.p) return;                      // a first booking is not a change
+      const now = this.promise(o);
+      if(o.status === 'cancelled' || this.same(b.p, now)) return;
+      o.moves = Array.isArray(o.moves) ? o.moves : [];
+      const last = o.moves[o.moves.length - 1];
+      if(last && !last.reason && this.same(last.from, now)){ o.moves.pop(); return; }      // put straight back (Undo, or a drag dropped where it came from)
+      if(last && !last.reason){ last.to = now; return; }                                  // moved again before anyone gave a reason: one change, not two
+      o.moves.push({id:uid('m'), ts:new Date().toISOString(), from:b.p, to:now, reason:'', note:'', told:'', by:Auth.email || ''});
+      added++;
+    });
+    this.rebase();
+    if(added){ clearTimeout(this._askT); this._askT = setTimeout(()=>this.ask(), 500); }
+  },
+  openMoves(){ const out = [];
+    (DB.orders||[]).forEach(o=>{ if(!this.isCust(o) || o.status === 'cancelled') return;
+      (o.moves||[]).forEach(mv=>{ if(!mv.reason || (mv.told === 'no' && o.status !== 'delivered')) out.push({o, mv}); }); });
+    return out.sort((a,b)=>String(a.mv.ts).localeCompare(String(b.mv.ts))); },
+  ask(only){
+    const pend = only ? [only] : this.openMoves().filter(x=>!x.mv.reason && !x.mv.later);
+    if(!pend.length) return;
+    const sc = document.getElementById('scrim');
+    if(sc && !sc.hidden){ clearTimeout(this._askT); this._askT = setTimeout(()=>this.ask(), 1500); return; }   // never on top of another window
+    const {o, mv} = pend[0], more = pend.length - 1;
+    const opts = this.MOVE_WHY.map(r=>`<option${mv.reason === r ? ' selected' : ''}>${esc(r)}</option>`).join('');
+    openModal('A delivery was moved', `
+      <p style="margin:0 0 10px"><b>${esc(o.customer||'')}</b> — ${esc(num(o.yards))} yd ${esc((productOf(o)||{}).name||'')}<br>
+        <span class="muted">Was</span> ${esc(this.say(mv.from))} <span class="muted">→ now</span> <b>${esc(this.say(mv.to))}</b></p>
+      <label class="field">Why did it change?<select name="gReason"><option value="" ${mv.reason ? '' : 'selected'} disabled>Choose a reason…</option>${opts}</select></label>
+      <label class="field">Anything to add <span class="muted">(optional)</span><input type="text" name="gNote" maxlength="160" value="${esc(mv.note||'')}"></label>
+      <fieldset id="gToldBox" style="border:1px solid var(--rule);border-radius:var(--r-sm);padding:8px 10px;margin:8px 0 0">
+        <legend class="small" style="padding:0 4px">Has the customer been told?</legend>
+        ${[['before','Yes — before the time they were first given'],['after','Yes — but after that time had passed'],['no','Not yet']].map(([v,l])=>
+          `<label style="display:flex;gap:7px;align-items:center;padding:3px 0;font-weight:400"><input type="radio" name="gTold" value="${v}" ${mv.told === v ? 'checked' : ''} style="width:auto"> ${esc(l)}</label>`).join('')}
+      </fieldset>
+      <div class="small" id="gHint" style="color:var(--crit);min-height:1.3em;margin-top:6px"></div>
+      ${more > 0 ? `<div class="small muted">${more} more change${more===1?'':'s'} to go after this one.</div>` : ''}`, [
+      {label:'Ask me later', cls:'ghost', onClick:()=>{ mv.later = true; Store.save(); closeModal(); this.tabVisible(); if(!only) setTimeout(()=>this.ask(), 300); }},
+      {label:'Save', cls:'primary', onClick:(m)=>{
+        const r = val(m,'gReason'), told = (m.querySelector('[name="gTold"]:checked')||{}).value || '';
+        const self = r === this.CUSTOMER || r === this.MISTAKE;
+        if(!r){ m.querySelector('#gHint').textContent = 'Choose why it changed.'; return; }
+        if(!self && !told){ m.querySelector('#gHint').textContent = 'Say whether the customer has been told.'; return; }
+        mv.reason = r; mv.note = val(m,'gNote').trim(); mv.told = self ? 'na' : told; delete mv.later;
+        if(mv.told === 'before' || mv.told === 'after') mv.toldAt = new Date().toISOString();
+        logActivity('edited', o, `moved ${this.say(mv.from)} → ${this.say(mv.to)} — ${r}`);
+        Store.save(); closeModal(); this.tabVisible(); if(UI.tab === 'scorecard') this.render();
+        if(!only) setTimeout(()=>this.ask(), 300);
+      }}]);
+    const m = $('#modal'), sel = m.querySelector('[name="gReason"]'), box = m.querySelector('#gToldBox');
+    const sync = ()=>{ box.hidden = sel.value === this.CUSTOMER || sel.value === this.MISTAKE; };
+    sel.onchange = sync; sync(); sel.focus();
+  },
+
+  /* ----------------------------------------------------------- order form */
+  digits(s){ return String(s||'').replace(/\D/g,'').slice(-10); },
+  addrKey(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim(); },
+  history(f, skipId){
+    const ph = this.digits(f.phone), ad = this.addrKey(f.address), nm = String(f.customer||'').trim().toLowerCase();
+    if(ph.length < 7 && ad.length < 8 && nm.length < 3) return [];
+    return (DB.orders||[]).filter(o=>o.id !== skipId && this.isCust(o) && o.status !== 'cancelled' && (
+      (ph.length >= 7 && this.digits(o.phone) === ph) || (ad.length >= 8 && this.addrKey(o.address) === ad) ||
+      (nm.length >= 3 && String(o.customer||'').trim().toLowerCase() === nm)))
+      .sort((a,b)=>String(b.schedDate||b.createdAt||'').localeCompare(String(a.schedDate||a.createdAt||'')));
+  },
+  formFields(o){
+    const sel = (name, opts, cur)=>`<select name="${name}">${opts.map(([v,l])=>`<option value="${esc(v)}" ${String(cur||'') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    return `<div id="goalFields" ${o.dept ? 'hidden' : ''}>
+      <div id="custPast" class="small" hidden style="margin:2px 0 8px;padding:7px 10px;border:1px solid var(--rule);border-left:4px solid var(--brand);border-radius:var(--r-sm);background:var(--surface-2)"></div>
+      <div class="two">
+        <label class="field">First order with Rexius? <span class="muted" style="font-weight:400">— ask the customer</span>
+          ${sel('firstOrder', [['','Not asked yet'],['yes','Yes, first time'],['no','No, has ordered before']], o.firstOrder)}</label>
+        <label class="field">What are they working on?<input type="text" name="project" maxlength="160" value="${esc(o.project||'')}" placeholder="e.g. new raised beds, topping up the front yard"></label>
+      </div>
+      <div class="two">
+        <label class="field">Where do they want it dropped?<input type="text" name="dropSpot" maxlength="200" value="${esc(o.dropSpot||'')}" placeholder="e.g. on the tarp, left side of the driveway"></label>
+        <label class="field">Access notes for the driver<input type="text" name="access" maxlength="200" value="${esc(o.access||'')}" placeholder="gate, slope, low wires, don't drive on the lawn"></label>
+      </div>
+      <div class="two">
+        <label class="field">Heads-up on delivery day by ${sel('contactPref', [['','Not asked'],['call','Phone call'],['text','Text'],['email','Email']], o.contactPref)}</label>
+        <label class="field">Email<input type="email" name="email" maxlength="120" value="${esc(o.email||'')}" autocomplete="off"></label>
+      </div>
+    </div>`;
+  },
+  formWire(m, o, id){
+    m.__offers = undefined; m.__goalWhy = null;
+    const box = m.querySelector('#custPast'); if(!box) return;
+    const g = m.querySelector('#goalFields'), dept = m.querySelector('[name="dept"]');
+    if(dept) dept.addEventListener('change', ()=>{ g.hidden = !!dept.value; });
+    let touched = !!o.firstOrder;
+    const fo = m.querySelector('[name="firstOrder"]'); fo.addEventListener('change', ()=>{ touched = true; fo.style.borderColor = ''; });
+    const look = ()=>{
+      const past = this.history({phone:val(m,'phone'), address:val(m,'address'), customer:val(m,'customer')}, id);
+      if(!past.length){ box.hidden = true; box.innerHTML = ''; if(!touched && !id) fo.value = ''; return; }
+      const last = past[0], drop = past.find(x=>x.dropSpot), proj = past.find(x=>x.project);
+      box.hidden = false;
+      box.innerHTML = `<b>Ordered ${past.length} time${past.length===1?'':'s'} before.</b> Last: ${esc(last.schedDate ? prettyDate(last.schedDate) : 'not delivered yet')} — ${esc(num(last.yards))} yd ${esc((productOf(last)||{}).name||'')}`
+        + (proj ? `<br><span class="muted">Last project:</span> ${esc(proj.project)}` : '')
+        + (drop ? `<br><span class="muted">Dropped last time:</span> ${esc(drop.dropSpot)}${drop.access ? ' · ' + esc(drop.access) : ''} <button type="button" class="btn sm" id="useDrop" style="margin-left:6px">Same spot</button>` : '');
+      if(!touched && !id) fo.value = 'no';
+      const u = box.querySelector('#useDrop');
+      if(u) u.onclick = ()=>{ m.querySelector('[name="dropSpot"]').value = drop.dropSpot; m.querySelector('[name="access"]').value = drop.access || '';
+        if(!val(m,'contactPref') && drop.contactPref) m.querySelector('[name="contactPref"]').value = drop.contactPref;
+        if(!val(m,'email') && drop.email) m.querySelector('[name="email"]').value = drop.email;
+        m.dispatchEvent(new Event('input', {bubbles:true})); };
+    };
+    let t = null; const soon = ()=>{ clearTimeout(t); t = setTimeout(look, 300); };
+    ['customer','phone','address'].forEach(n=>{ const el = m.querySelector(`[name="${n}"]`); if(el){ el.addEventListener('input', soon); el.addEventListener('change', soon); } });
+    look();
+  },
+  /** What the form says is being booked. */
+  booked(m){
+    const sd = val(m,'schedDate'), st = val(m,'slotTime'), win = val(m,'window'), pin = val(m,'pinTruck');
+    if(!sd) return null;
+    if(st && pin) return {date:sd, time:st, truck:pin};
+    if(win === 'am' || win === 'pm') return {date:sd, win, truck:pin || ''};
+    if(win === 'firm' && val(m,'firmTime')) return {date:sd, win: hm2min(val(m,'firmTime')) < windowBounds('pm').start ? 'am' : 'pm', firm:val(m,'firmTime'), truck:pin || ''};
+    return null;
+  },
+  tookOffer(offers, b){
+    const hit = (offers||[]).find(c=>c.date === b.date && (c.win ? (!b.time && c.win === b.win) : (c.time === b.time && c.truck === b.truck)));
+    return hit ? hit.tag : null;
+  },
+  /** Stops the save to ask for what the goals need. Returns true when the order can go ahead. */
+  gate(m, o, id){
+    if((val(m,'kind') || 'delivery') !== 'delivery' || val(m,'dept')) return true;
+    const fo = m.querySelector('[name="firstOrder"]');
+    if(!id && fo && !fo.value && o.source !== 'shopify'){
+      fo.style.borderColor = 'var(--crit)'; fo.focus(); fo.scrollIntoView({block:'center'});
+      toast('Ask the customer if this is their first order with Rexius', 4500); return false;
+    }
+    const b = this.booked(m);
+    if(!b || (id && o.schedDate) || m.__goalWhy || !Array.isArray(m.__offers) || !m.__offers.length) return true;     // not a first booking, or nothing was offered
+    if(this.tookOffer(m.__offers, b)) return true;
+    let box = m.querySelector('#goalWhy');
+    if(!box){ box = document.createElement('div'); box.id = 'goalWhy';
+      box.style.cssText = 'margin-top:12px;padding:11px 12px;border:2px solid var(--s4);border-radius:var(--r-sm);background:var(--warn-bg)';
+      m.querySelector('.body').appendChild(box); }
+    box.innerHTML = `<b>This is not one of the “Best to offer” times.</b> That is fine — just say why, so the schedule's suggestions can be improved.
+      <div style="display:flex;gap:8px;margin-top:9px;flex-wrap:wrap;align-items:center">
+        <select id="goalWhySel" style="flex:1;min-width:220px"><option value="" selected disabled>Why this time?</option>${this.SCHED_WHY.map(r=>`<option>${esc(r)}</option>`).join('')}</select>
+        <input type="text" id="goalWhyNote" maxlength="120" placeholder="Anything to add (optional)" style="flex:1;min-width:180px">
+        <button type="button" class="btn sm primary" id="goalWhyGo">Book it</button></div>`;
+    box.scrollIntoView({block:'center'});
+    box.querySelector('#goalWhyGo').onclick = ()=>{
+      const r = box.querySelector('#goalWhySel').value;
+      if(!r){ box.querySelector('#goalWhySel').style.borderColor = 'var(--crit)'; return; }
+      m.__goalWhy = {reason:r, note:box.querySelector('#goalWhyNote').value.trim()};
+      box.remove(); m.querySelector('footer .btn.primary').click();
+    };
+    return false;
+  },
+  /** The fields this section adds to an order when the form is saved. */
+  readForm(m, o, id){
+    const out = {};
+    if(m.querySelector('[name="firstOrder"]')){
+      out.firstOrder = val(m,'firstOrder') || ''; out.project = val(m,'project').trim(); out.dropSpot = val(m,'dropSpot').trim();
+      out.access = val(m,'access').trim(); out.contactPref = val(m,'contactPref') || ''; out.email = val(m,'email').trim();
+      if(out.firstOrder && out.firstOrder !== (o.firstOrder||'')) out.firstAskedAt = new Date().toISOString();
+    }
+    const b = this.booked(m);
+    if(b && (!id || !o.schedDate) && (val(m,'kind') || 'delivery') === 'delivery' && !val(m,'dept')){
+      const offers = Array.isArray(m.__offers) ? m.__offers : null;
+      const took = offers ? this.tookOffer(offers, b) : null;
+      out.sched = {at:new Date().toISOString(), by:Auth.email || '', mode: offers ? 'picker' : 'calendar', offers: offers || [], took: took || '',
+        booked:b, reason: took ? '' : ((m.__goalWhy||{}).reason || (offers && !offers.length ? 'Nothing was open to offer' : '')), note: took ? '' : ((m.__goalWhy||{}).note || '')};
+    }
+    return out;
+  },
+  /** One line for the driver: where to drop and how to get in. */
+  driverNote(o){ return [o.notes||'', o.dropSpot ? 'DROP: ' + o.dropSpot : '', o.access ? 'ACCESS: ' + o.access : ''].map(x=>String(x).replace(/\n/g,' ').trim()).filter(Boolean).join(' · '); },
+  detailRows(o){ return (o.dropSpot ? `<tr><td class="muted">Drop it</td><td><b>${esc(o.dropSpot)}</b></td></tr>` : '') +
+    (o.access ? `<tr><td class="muted">Access</td><td>${esc(o.access)}</td></tr>` : '') +
+    (o.project ? `<tr><td class="muted">Project</td><td>${esc(o.project)}</td></tr>` : '') +
+    (o.firstOrder === 'yes' ? `<tr><td class="muted">Customer</td><td><span class="chip new">First order</span></td></tr>` : ''); },
+
+  /* ------------------------------------------------------------ scorecard */
+  ym: null,
+  inMonth(iso, ym){ return !!iso && String(iso).slice(0,7) === ym; },
+  nextWorkDay(iso){ let d = addDays(iso, 1), n = 0; while(closedDaySet().has(dowOf(d)) && n++ < 7) d = addDays(d, 1); return d; },
+  /** Every measure for one month: {key, goal, name, hit[], all[], note} — hit and all are lists, so every number opens. */
+  measure(ym){
+    const today = todayISO(), orders = (DB.orders||[]).filter(o=>this.isCust(o) && o.status !== 'cancelled');
+    const byDay = orders.filter(o=>this.inMonth(o.schedDate, ym));
+    const M = [];
+    // Orders scheduled well
+    const sched = byDay.filter(o=>this.counted(o) && o.sched && o.sched.mode === 'picker' && (o.sched.offers||[]).length);
+    M.push({key:'sugg', goal:1, name:'Suggested schedule taken, or changed with a reason', all:sched, hit:sched.filter(o=>o.sched.took || o.sched.reason),
+      note:`${sched.filter(o=>o.sched.took).length} took a “Best to offer” time · ${sched.filter(o=>!o.sched.took && o.sched.reason).length} chose another with a reason`});
+    const dropAll = byDay.filter(o=>this.counted(o));
+    M.push({key:'drop', goal:1, name:'Orders with a drop location recorded', all:dropAll, hit:dropAll.filter(o=>o.dropSpot)});
+    const due = byDay.filter(o=>o.schedDate < today);
+    M.push({key:'conf', goal:1, name:'Deliveries confirmed by the next working day', all:due,
+      hit:due.filter(o=>o.status === 'delivered' && o.confirmedAt && isoOf(new Date(o.confirmedAt)) <= this.nextWorkDay(o.schedDate))});
+    // Elevated customer experience
+    const made = orders.filter(o=>this.counted(o) && this.inMonth(String(o.createdAt||'').slice(0,10), ym));
+    M.push({key:'first', goal:2, name:'Customers asked if it is their first order', all:made, hit:made.filter(o=>o.firstOrder),
+      note:`${made.filter(o=>o.firstOrder === 'yes').length} first-time buyer${made.filter(o=>o.firstOrder === 'yes').length===1?'':'s'} this month`});
+    const moves = [];
+    orders.forEach(o=>(o.moves||[]).forEach(mv=>{ if(this.inMonth(mv.from && mv.from.date, ym) && mv.reason !== this.MISTAKE && mv.reason !== this.CUSTOMER) moves.push({o, mv}); }));
+    M.push({key:'told', goal:2, name:'Changes the customer was told about before their original time', all:moves, hit:moves.filter(x=>x.mv.told === 'before'), moves:true,
+      note:`${moves.filter(x=>!x.mv.reason).length} waiting for a reason · ${moves.filter(x=>x.mv.told === 'no').length} not told yet`});
+    // Dispatch tool accurate
+    const viaForm = byDay.filter(o=>this.counted(o) && o.sched);
+    M.push({key:'offer', goal:3, name:'Bookings that took one of the tool\'s suggested times', all:sched, hit:sched.filter(o=>o.sched.took)});
+    M.push({key:'shown', goal:3, name:'Bookings where the tool got to suggest a time', all:viaForm, hit:viaForm.filter(o=>o.sched.mode === 'picker'),
+      note:'The rest were booked straight onto the calendar, where no suggestion is shown.'});
+    return M;
+  },
+  pct(m){ return m.all.length ? Math.round(100 * m.hit.length / m.all.length) : null; },
+  monthLabel(ym){ const [y, m] = ym.split('-').map(Number); return new Date(y, m-1, 1).toLocaleDateString(undefined, {month:'short', year:'numeric'}); },
+  shift(ym, n){ const [y, m] = ym.split('-').map(Number); const d = new Date(y, m-1+n, 1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; },
+  tally(list, pick){ const t = new Map(); list.forEach(x=>{ const k = pick(x) || 'No reason given'; t.set(k, (t.get(k)||0) + 1); });
+    return [...t.entries()].sort((a,b)=>b[1]-a[1]); },
+  render(){
+    const box = document.getElementById('scBody'); if(!box) return;
+    if(!this.canSee()){ box.innerHTML = '<div class="empty">The Scorecard is not turned on for your sign-in.</div>'; return; }
+    this.since();
+    const ym = this.ym = this.ym || todayISO().slice(0,7), cur = this.measure(ym);
+    const back = [5,4,3,2,1].map(n=>this.shift(ym, -n)), hist = back.map(m=>this.measure(m));
+    $('#scMonth').textContent = this.monthLabel(ym);
+    $('#scNext').disabled = ym >= this.shift(todayISO().slice(0,7), 2);       // deliveries are booked a few weeks ahead
+    const GOALS = {1:['Orders Scheduled Well','Kevin'], 2:['Elevated Customer Experience','Kevin'], 3:['Dispatch Tool Accurate','Taylor']};
+    const later = {1:[], 2:['Arrived within the promised window','First-time buyers called by Kevin','Follow-ups made the day after delivery','Rating after delivery',
+      'Compliments or reviews naming a person','Deliveries with on-the-way, arrived and photo all recorded','Repeat order rate'], 3:['Arrivals inside the window the tool estimated']};
+    const cell = v=>v == null ? '<span class="muted">—</span>' : v + '%';
+    const row = (m, i)=>{ const p = this.pct(m);
+      return `<tr><td><b>${esc(m.name)}</b>${m.note ? `<div class="small muted">${esc(m.note)}</div>` : ''}</td>
+        <td class="num" style="font-size:18px;font-weight:700;color:${p == null ? 'var(--ink-muted)' : 'var(--ink)'}">${cell(p)}</td>
+        <td class="num">${m.all.length ? `<button type="button" class="btn sm" data-open="${i}|hit">${m.hit.length}</button> of <button type="button" class="btn sm" data-open="${i}|all">${m.all.length}</button>` : '<span class="muted">nothing to count yet</span>'}</td>
+        ${hist.map(h=>`<td class="num small">${cell(this.pct(h[i]))}</td>`).join('')}</tr>`; };
+    const card = g=>histCard(GOALS[g][0], 'Accountable: ' + GOALS[g][1],
+      `<div style="overflow-x:auto"><table><thead><tr><th>Measure</th><th class="num">${esc(this.monthLabel(ym))}</th><th class="num">Count</th>${back.map(b=>`<th class="num">${esc(this.monthLabel(b).replace(/ \d{4}$/, ''))}</th>`).join('')}</tr></thead>
+        <tbody>${cur.map((m, i)=>m.goal === g ? row(m, i) : '').join('')}
+        ${later[g].length ? `<tr><td class="muted small" colspan="${3 + back.length}"><b>Not counted yet</b> — these come with the customer list, follow-ups and the driver page: ${esc(later[g].join(' · '))}</td></tr>` : ''}</tbody></table></div>`);
+    const open = this.openMoves();
+    const openHtml = !open.length ? '' : histCard('Changes waiting on you', `${open.length} to finish`,
+      `<div style="overflow-x:auto"><table><thead><tr><th>Customer</th><th>Was</th><th>Now</th><th>Waiting for</th><th></th></tr></thead><tbody>${open.map((x, i)=>
+        `<tr><td>${esc(x.o.customer||'')}</td><td>${esc(this.say(x.mv.from))}</td><td>${esc(this.say(x.mv.to))}</td>
+          <td>${x.mv.reason ? 'The customer to be told' : 'A reason'}</td><td><button type="button" class="btn sm primary" data-move="${i}">${x.mv.reason ? 'Update' : 'Answer'}</button></td></tr>`).join('')}</tbody></table></div>`);
+    const sched = cur.find(m=>m.key === 'sugg').all.filter(o=>!o.sched.took), mv = cur.find(m=>m.key === 'told').all;
+    const allMoves = []; (DB.orders||[]).forEach(o=>{ if(this.isCust(o)) (o.moves||[]).forEach(v=>{ if(this.inMonth(v.from && v.from.date, ym) && v.reason) allMoves.push(v); }); });
+    const list = (rows, none)=>rows.length ? `<table><tbody>${rows.map(([k, n])=>`<tr><td>${esc(k)}</td><td class="num"><b>${n}</b></td></tr>`).join('')}</tbody></table>` : `<div class="empty" style="padding:14px">${esc(none)}</div>`;
+    const why = `<div class="two" style="align-items:start">
+      ${histCard('Why a suggested time was not taken', `${sched.length} booking${sched.length===1?'':'s'}`, list(this.tally(sched, o=>o.sched.reason), 'Every booking this month took a suggested time, or none were offered.'))}
+      ${histCard('Why deliveries were moved', `${allMoves.length} change${allMoves.length===1?'':'s'}`, list(this.tally(allMoves, v=>v.reason), 'No booked delivery has been moved this month.'))}</div>`;
+    box.innerHTML = openHtml + card(1) + card(2) + card(3) + why +
+      `<div class="small muted">Counts customer deliveries only (no Retail Yard loads, hauls or internal orders). What is asked on the order form is counted for orders added from ${esc(prettyDate(this.since()))}, the day this went live. Select a count to see the orders behind it.</div>`;
+    box.querySelectorAll('[data-open]').forEach(b=>b.onclick = ()=>{ const [i, w] = b.dataset.open.split('|'); this.openList(cur[+i], w); });
+    box.querySelectorAll('[data-move]').forEach(b=>b.onclick = ()=>this.ask(open[+b.dataset.move]));
+  },
+  openList(m, which){
+    const items = which === 'hit' ? m.hit : m.all, hitSet = new Set(m.hit);
+    const rows = items.map((x, i)=>{ const o = m.moves ? x.o : x, ok = hitSet.has(x);
+      const extra = m.moves ? `${this.say(x.mv.from)} → ${this.say(x.mv.to)} · ${x.mv.reason || 'no reason yet'}` : (m.key === 'sugg' || m.key === 'offer' ? (o.sched.took ? 'Took “' + o.sched.took + '”' : (o.sched.reason || 'no reason')) : (m.key === 'drop' ? (o.dropSpot || '') : (m.key === 'first' ? ({yes:'First order', no:'Has ordered before'}[o.firstOrder] || 'Not asked') : (o.confirmedAt ? 'confirmed ' + prettyDate(isoOf(new Date(o.confirmedAt))) : 'not confirmed'))));
+      return `<tr data-i="${i}" style="cursor:pointer"><td>${esc(o.schedDate ? prettyDate(o.schedDate) : '—')}</td><td>${esc(o.customer||'')}</td><td>${esc(num(o.yards))} yd ${esc((productOf(o)||{}).name||'')}</td><td>${esc(extra)}</td><td>${ok ? '<span class="chip ok">yes</span>' : '<span class="chip late">no</span>'}</td></tr>`; }).join('');
+    openModal(m.name, `<div class="small muted" style="margin-bottom:8px">${items.length} order${items.length===1?'':'s'}, ${esc(this.monthLabel(this.ym))}. Select a row to open the order.</div>
+      <div style="overflow:auto;max-height:60vh"><table><thead><tr><th>Day</th><th>Customer</th><th>Load</th><th>Detail</th><th>Counts</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+      [{label:'Close', cls:'ghost', onClick:closeModal}]);
+    $('#modal').querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick = ()=>{ const x = items[+tr.dataset.i], o = m.moves ? x.o : x; closeModal(); editOrder(o.id); });
+  },
+  wire(){
+    const p = $('#scPrev'), n = $('#scNext'), t = $('#scThis');
+    if(p) p.onclick = ()=>{ this.ym = this.shift(this.ym || todayISO().slice(0,7), -1); this.render(); };
+    if(n) n.onclick = ()=>{ this.ym = this.shift(this.ym || todayISO().slice(0,7), 1); this.render(); };
+    if(t) t.onclick = ()=>{ this.ym = todayISO().slice(0,7); this.render(); };
+  }
+};
+Goals.wire();
 
 wire();
 boot();
