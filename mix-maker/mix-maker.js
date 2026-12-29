@@ -33,6 +33,8 @@
   /* The yard works in units as well as yards: one unit is 7.5 cubic yards. */
   var UNIT_YD = 7.5;
   function unitsText(y) { var u = Number(y) / UNIT_YD; return qty(u) + ' ' + plural('unit', u); }
+  /* A size in units, said only when it comes to whole or half units (75 yd is 10, 56.25 yd is 7.5); 20 yd, at 2.67, says nothing. */
+  function unitsNice(y) { var u = Number(y) / UNIT_YD; return u > 0 && Math.abs(u * 2 - Math.round(u * 2)) < 0.01 ? qty(Math.round(u * 2) / 2) + ' ' + plural('unit', Math.round(u * 2) / 2) : ''; }
   /* What kind of mix it is. Each kind is its own list to work through. */
   var MIXTYPE = { bagger: 'Bagger', stock: 'Stock', landscape: 'Landscape', custom: 'Customer-specific' };
   var MIXTYPE_HELP = { bagger: 'Run for the bagging line', stock: 'Sold from the Retail Yard, Bulk Delivery and Eugene Blower', landscape: 'Made for landscape jobs', custom: 'Made for a particular customer' };
@@ -663,8 +665,8 @@
         '<td>' + (m.customer_id ? esc(custName(m.customer_id)) : '<span class="muted">House mix</span>') + '</td>' +
         /* the sizes the mix is run at; a mix with none listed shows its own size */
         '<td class="n mono">' + (bstate[m.id] && bstate[m.id].sizes.length ? '<span class="rslist">' + bstate[m.id].sizes.map(function (z) {
-            return '<span class="rs ' + z.state.key + '" title="' + esc(qty(z.yards) + ' yd, ' + unitsText(z.yards) + ': ' + z.state.label + (z.state.why ? '. ' + z.state.why : '')) + '">' + esc(qty(z.yards)) + ' yd</span>'; }).join('') + '</span>'
-          : sized ? esc(qty(m.default_yards)) + ' yd<span class="sub">' + esc(unitsText(m.default_yards)) + '</span>' : '<span class="tag">Not set</span>') + '</td>' +
+            return '<span class="rs ' + z.state.key + '" title="' + esc(qty(z.yards) + ' yd, ' + unitsText(z.yards) + ': ' + z.state.label + (z.state.why ? '. ' + z.state.why : '')) + '">' + esc(qty(z.yards)) + ' yd' + (unitsNice(z.yards) ? ' <span class="rsu">' + esc(unitsNice(z.yards)) + '</span>' : '') + '</span>'; }).join('') + '</span>'
+          : sized ? esc(qty(m.default_yards)) + ' yd' + (unitsNice(m.default_yards) ? '<span class="sub">' + esc(unitsNice(m.default_yards)) + '</span>' : '') : '<span class="tag">Not set</span>') + '</td>' +
         '<td class="n mono">' + (has ? esc(money(p.costPerYard)) : '—') +
         (has && !w.man.complete ? ' <span class="tag bad">Incomplete</span>' : '') +
         (has && w.man.unchecked ? ' <span class="tag warn" title="Uses an ingredient whose cost has not been checked">Check costs</span>' : '') + '</td>' +
@@ -1946,7 +1948,7 @@
         '<span><b>' + esc(whole(w.batches)) + '</b> ' + esc(plural('batch', w.batches)) + (w.chosen ? '' : ' <span class="muted">(recommended)</span>') + (w.over ? ' <span class="badtext">over the screen</span>' : '') + '</span>' +
         '<span><b>' + esc(qty(w.man.rawPerBatch)) + ' yd</b> per batch</span>' +
         '<span><b>' + esc(qty(w.man.rawYards)) + ' yd</b> of bulk material</span>' +
-        '<span><b>' + esc(qty(Y)) + ' yd</b> finished <span class="muted">(' + esc(unitsText(Y)) + ')</span></span>' +
+        '<span><b>' + esc(qty(Y)) + ' yd</b> finished' + (unitsNice(Y) ? ' <span class="muted">(' + esc(unitsNice(Y)) + ')</span>' : '') + '</span>' +
         '<span>Loss factor, actual <b>' + esc(bulk.n ? qty(w.man.actualMultiplier, 2) : '—') + '</b></span>' +
         '<span title="' + esc(w.man.rows.length ? 'Ingredients ' + money(w.man.cost / Y) + ' + production ' + money(w.prod.cost / Y) + ' per finished yard' : '') + '"><b>' +
           esc(w.man.rows.length ? money((w.man.cost + w.prod.cost) / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard' +
@@ -1998,7 +2000,7 @@
       return '<tr class="sizerow' + (on ? ' on' : '') + '" data-zview="' + esc(z.id) + '" title="Work on the mix at this size">' +
         '<td class="n mono">' + (E.sizeEdit === z.id
           ? '<input class="numin" data-zval="' + esc(z.id) + '" inputmode="decimal" value="' + esc(qty(z.yards)) + '" aria-label="Run size in yards"> yd'
-          : '<b>' + esc(qty(z.yards)) + ' yd</b><span class="sub">' + esc(unitsText(z.yards)) + (z.board_product_id ? ' · on the Mix Board' : '') + '</span>') + '</td>' +
+          : '<b>' + esc(qty(z.yards)) + ' yd</b><span class="sub">' + esc([unitsNice(z.yards), z.board_product_id ? 'on the Mix Board' : ''].filter(Boolean).join(' · ')) + '</span>') + '</td>' +
         '<td>' + (c.has ? '<b>' + esc(whole(w.batches)) + '</b> × ' + esc(qty(w.man.rawPerBatch)) + ' yd' + (w.chosen ? '' : '<span class="sub">batches not chosen</span>') + (w.over ? '<span class="sub badtext">' + esc(w.over) + '</span>' : '') : '—') + '</td>' +
         '<td>' + (!c.has ? '—' : c.partials.length ? partialList(c.partials) : '<span class="muted">None: whole packages</span>') + '</td>' +
         '<td><span class="tag ' + (st.key === 'ok' ? 'ok' : st.key === 'wait' ? 'warn' : 'bad') + '">' + esc(st.label) + '</span>' + (st.why ? '<span class="sub">' + esc(st.why) + '</span>' : '') +
@@ -2016,10 +2018,10 @@
         var c = sizeCheck(recipe, baseY, z), st = sizeState(c, mixSt), on = E.runId === z.id || (onMix && Math.abs(Number(z.yards) - baseY) < 0.005);
         var cls = st.label === 'Needs review' ? 'review' : st.key === 'ok' ? 'ok' : st.second ? 'second' : st.key === 'wait' ? 'wait' : 'draft';
         return '<button type="button" class="runpill ' + cls + (on ? ' on' : '') + '" ' + (Math.abs(Number(z.yards) - baseY) < 0.005 ? 'data-zback="1"' : 'data-zview="' + esc(z.id) + '"') + ' aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(st.why || st.label) + '">' +
-          '<span class="runy">' + esc(qty(z.yards)) + ' yd</span><span class="runb">' + (c.has ? esc(whole(c.w.batches)) + ' ' + esc(plural('batch', c.w.batches)) : 'no recipe yet') + '</span>' +
+          '<span class="runy">' + esc(qty(z.yards)) + ' yd' + (unitsNice(z.yards) ? ' <span class="runu">' + esc(unitsNice(z.yards)) + '</span>' : '') + '</span><span class="runb">' + (c.has ? esc(whole(c.w.batches)) + ' ' + esc(plural('batch', c.w.batches)) : 'no recipe yet') + '</span>' +
           '<span class="runs">' + (on ? 'Working on this · ' : '') + esc(st.label) + '</span></button>';
       });
-      if (baseY && !mixIn) pills.unshift('<button type="button" class="runpill draft' + (onMix ? ' on' : '') + '" data-zback="1" aria-pressed="' + (onMix ? 'true' : 'false') + '"><span class="runy">' + esc(qty(baseY)) + ' yd</span><span class="runb">mix size</span><span class="runs">' + (onMix ? 'Working on this' : 'Mix size') + '</span></button>');
+      if (baseY && !mixIn) pills.unshift('<button type="button" class="runpill draft' + (onMix ? ' on' : '') + '" data-zback="1" aria-pressed="' + (onMix ? 'true' : 'false') + '"><span class="runy">' + esc(qty(baseY)) + ' yd' + (unitsNice(baseY) ? ' <span class="runu">' + esc(unitsNice(baseY)) + '</span>' : '') + '</span><span class="runb">mix size</span><span class="runs">' + (onMix ? 'Working on this' : 'Mix size') + '</span></button>');
       strip.hidden = pills.length < 2;
       var cur = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null, cc = cur ? sizeCheck(recipe, baseY, cur) : null, cst = cc ? sizeState(cc, mixSt) : {};
       strip.innerHTML = '<span class="runlab">Run sizes</span>' + pills.join('') +
