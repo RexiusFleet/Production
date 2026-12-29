@@ -21,7 +21,9 @@
   var LEVEL = { department: 'Department goal', team: 'Team goal', individual: 'Individual goal' };
   var now = new Date();
   var S = { depts: [], goals: [], measures: [], res: {}, dept: '', view: 'map',
-            end: { y: now.getFullYear(), m: now.getMonth() } };
+            end: { y: now.getFullYear(), m: now.getMonth() }, webInd: false, webShut: {} };
+  /* One colour per department on the goal web, in the order departments are listed. */
+  var WEB_COLORS = ['#2D6A43', '#2F6DB5', '#B7741A', '#8A4FB0', '#B23A30', '#1F8A8A', '#7A7F2A', '#C25A8A', '#55606E', '#A0622D'];
 
   function must(r) { if (r.error) throw r.error; return r.data; }
   function toast(msg) {
@@ -98,7 +100,7 @@
       (/^SETUP:/.test(m) ? '<p style="margin:0">Run <code>sql/core_016_goals.sql</code> in the Production project, then reload.</p>' : '') + '</div>';
   }
   function route() {
-    S.view = location.hash === '#matrix' ? 'matrix' : 'map';
+    S.view = location.hash === '#matrix' ? 'matrix' : location.hash === '#web' ? 'web' : 'map';
     if (S.view === 'map' && S.dept === 'all') S.dept = S.depts.length ? S.depts[0].id : '';
   }
   window.addEventListener('hashchange', function () { route(); render(); });
@@ -112,17 +114,83 @@
       opts = '<option value="all"' + (S.dept === 'all' ? ' selected' : '') + '>All departments</option>' + opts;
     }
     var head = '<div class="head"><h1>Goals</h1>' +
-      (S.depts.length ? '<label class="muted" for="dept">Department</label><select id="dept">' + opts + '</select>' +
+      (S.depts.length && S.view !== 'web' ? '<label class="muted" for="dept">Department</label><select id="dept">' + opts + '</select>' +
         (S.dept && S.dept !== 'all' ? '<button class="btn sm" data-act="dept-edit">Rename</button>' : '') : '') +
       '<span class="sp"></span><button class="btn" data-act="dept-new">+ Department</button></div>' +
       '<nav class="tabs" aria-label="Views">' +
+      '<a href="#web"' + (S.view === 'web' ? ' aria-current="page"' : '') + '>All departments</a>' +
       '<a href="#map"' + (S.view === 'map' ? ' aria-current="page"' : '') + '>Goal map</a>' +
       '<a href="#matrix"' + (S.view === 'matrix' ? ' aria-current="page"' : '') + '>Reporting matrix</a></nav>';
     var body = !S.depts.length
       ? '<div class="panel empty">No departments yet. Add the first one to start recording goals.</div>'
-      : S.view === 'matrix' ? matrix() : map();
+      : S.view === 'matrix' ? matrix() : S.view === 'web' ? web() : map();
     app.innerHTML = head + body;
+    if (S.view === 'web') drawLinks();
   }
+
+  /* ---------- goal web: every department and its goals on one page ---------- */
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function wn(box, kidsHtml, attrs) {
+    return '<div class="wn"' + (attrs || '') + '>' + box + (kidsHtml ? '<div class="wkids">' + kidsHtml + '</div>' : '') + '</div>';
+  }
+  function webGoal(g) {
+    var inds = kids(g.id, 'individual'), n = measuresOf(g.id).length;
+    var meta = n ? [plural(n, 'measure', 'measures')] : g.level === 'individual' ? [] : ['No measure yet'];
+    if (g.level !== 'individual' && inds.length && !S.webInd) meta.push(plural(inds.length, 'individual goal', 'individual goals'));
+    var cls = g.level === 'department' ? 'wg' : g.level === 'team' ? 'wt' : 'wi';
+    var label = g.level === 'individual' && g.role ? '<em>' + esc(g.role) + '</em> ' + esc(g.title) : esc(g.title);
+    var box = '<button class="wbox ' + cls + '" data-act="goal" data-id="' + esc(g.id) + '" title="Open this goal and its measures"><b>' + label + '</b>' +
+      (meta.length ? '<span>' + meta.join(' · ') + '</span>' : '') + '</button>';
+    var under = g.level === 'individual' ? '' :
+      (g.level === 'department' ? kids(g.id, 'team').map(webGoal).join('') : '') +
+      (S.webInd ? inds.map(webGoal).join('') : '');
+    return wn(box, under);
+  }
+  function web() {
+    var goalsAll = 0, measAll = 0;
+    var depts = S.depts.map(function (d, i) {
+      var top = deptGoals(d.id), shut = !!S.webShut[d.id];
+      var all = S.goals.filter(function (g) { return g.department_id === d.id; });
+      var ms = all.reduce(function (n, g) { return n + measuresOf(g.id).length; }, 0);
+      goalsAll += all.length; measAll += ms;
+      var box = '<button class="wbox wd" data-act="web-dept" data-id="' + esc(d.id) + '" aria-expanded="' + (shut ? 'false' : 'true') +
+        '" title="' + (shut ? 'Show' : 'Hide') + ' this department\'s goals"><b>' + esc(d.name) + '</b><span>' +
+        (all.length ? plural(top.length, 'department goal', 'department goals') + ' · ' + plural(ms, 'measure', 'measures') : 'No goals yet') +
+        '</span></button>';
+      var c = WEB_COLORS[i % WEB_COLORS.length];
+      return wn(box, shut ? '' : top.map(webGoal).join(''), ' data-c="' + c + '" style="--c:' + c + '"');
+    }).join('');
+    var root = '<div class="wbox wr"><b>Rexius</b><span>' + plural(S.depts.length, 'department', 'departments') + ' · ' +
+      plural(goalsAll, 'goal', 'goals') + ' · ' + plural(measAll, 'measure', 'measures') + '</span></div>';
+    return '<div class="bar"><span class="muted">Select a department to fold it. Select a goal to open it.</span><span class="sp"></span>' +
+      '<button class="btn sm" data-act="web-ind" aria-pressed="' + (S.webInd ? 'true' : 'false') + '">' +
+      (S.webInd ? 'Hide individual goals' : 'Show individual goals') + '</button>' +
+      '<button class="btn sm" data-act="web-all">' + (Object.keys(S.webShut).length ? 'Unfold all' : 'Fold all') + '</button></div>' +
+      '<div class="web" id="web"><svg class="wlinks" aria-hidden="true"></svg>' + wn(root, depts) + '</div>';
+  }
+  /* Curved lines from each box to the boxes under it, measured from where the boxes landed. */
+  function drawLinks() {
+    var el = $('#web'); if (!el) return;
+    var svg = $('.wlinks', el);
+    svg.setAttribute('width', 0); svg.setAttribute('height', 0); svg.innerHTML = '';
+    var wr = el.getBoundingClientRect(), ox = el.scrollLeft - wr.left - el.clientLeft, oy = el.scrollTop - wr.top - el.clientTop, out = '';
+    $$('.wn', el).forEach(function (n) {
+      var wrap = n.children[1]; if (!wrap) return;
+      var a = n.children[0].getBoundingClientRect(), x1 = a.right + ox, y1 = a.top + a.height / 2 + oy;
+      Array.prototype.forEach.call(wrap.children, function (k) {
+        var b = k.children[0].getBoundingClientRect(), x2 = b.left + ox, y2 = b.top + b.height / 2 + oy, mx = (x1 + x2) / 2;
+        var owner = k.closest('[data-c]'), c = owner ? owner.getAttribute('data-c') : '';
+        out += '<path d="M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + 'C' + mx.toFixed(1) + ' ' + y1.toFixed(1) + ' ' + mx.toFixed(1) + ' ' +
+          y2.toFixed(1) + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1) + '"' + (/^#[0-9A-Fa-f]{6}$/.test(c) ? ' style="stroke:' + c + '"' : '') + '/>';
+      });
+    });
+    svg.setAttribute('width', el.scrollWidth); svg.setAttribute('height', el.scrollHeight);
+    svg.innerHTML = out;
+  }
+  var linkTimer = 0;
+  function redrawSoon() { if (S.view !== 'web') return; cancelAnimationFrame(linkTimer); linkTimer = requestAnimationFrame(drawLinks); }
+  window.addEventListener('resize', redrawSoon);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(redrawSoon);
 
   /* ---------- goal map ---------- */
   function box(g, cls) {
@@ -364,6 +432,12 @@
     if (act === 'dept-new') return deptDialog(null);
     if (act === 'dept-edit') return deptDialog(S.depts.filter(function (d) { return d.id === S.dept; })[0]);
     if (act === 'goal') { var g = goalById(t.getAttribute('data-id')); if (g) goalDialog(g); return; }
+    if (act === 'web-dept') { var w = t.getAttribute('data-id'); if (S.webShut[w]) delete S.webShut[w]; else S.webShut[w] = true; return render(); }
+    if (act === 'web-ind') { S.webInd = !S.webInd; return render(); }
+    if (act === 'web-all') {
+      if (Object.keys(S.webShut).length) S.webShut = {}; else S.depts.forEach(function (x) { S.webShut[x.id] = true; });
+      return render();
+    }
     if (act === 'goal-new') {
       return goalDialog({ level: t.getAttribute('data-level'), parent_id: t.getAttribute('data-parent') || null, department_id: S.dept });
     }

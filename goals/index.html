@@ -72,6 +72,30 @@ main.wrap{padding-block:20px 56px}
 .team{display:grid;gap:6px;padding-left:14px;border-left:2px solid var(--line)}
 .inds{display:grid;gap:6px;padding-left:14px;border-left:2px solid var(--line)}
 
+/* goal web: all departments, left to right */
+.web{position:relative;overflow:auto;padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+.wlinks{position:absolute;top:0;left:0;pointer-events:none}
+.wlinks path{fill:none;stroke:var(--line);stroke-width:1.5}
+.wn{display:flex;align-items:center;gap:44px;position:relative}
+.wkids{display:grid;gap:8px;justify-items:start}
+.wn>.wkids>.wn>.wkids{gap:6px}
+.wbox{display:grid;gap:2px;text-align:left;padding:8px 12px;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--c,var(--line));border-radius:var(--r);flex:none;position:relative;z-index:1}
+button.wbox{cursor:pointer}
+button.wbox:hover{border-color:var(--ink);border-left-color:var(--c,var(--ink))}
+.wbox b{font-weight:600;font-size:.9rem;line-height:1.25}
+.wbox span{color:var(--muted);font-family:var(--f-mono);font-size:.68rem}
+.wbox em{font-style:normal;font-weight:500;color:var(--muted)}
+.wbox.wr{width:150px;border:2px solid var(--ink);background:var(--bar);color:var(--bar-ink)}
+.wbox.wr b,.wbox.wd b{font-family:var(--f-display);font-size:1.25rem;text-transform:uppercase;letter-spacing:.04em;line-height:1.1}
+.wbox.wr span{color:inherit;opacity:.75}
+.wbox.wd{width:210px;border:2px solid var(--c);border-left-width:6px;background:color-mix(in srgb,var(--c) 10%,var(--surface))}
+.wbox.wd[aria-expanded=false]{background:var(--surface)}
+.wbox.wg{width:250px}
+.wbox.wt{width:230px;background:var(--sunken)}
+.wbox.wi{width:270px;border-style:dashed;border-left-style:solid;padding:5px 10px}
+.wbox.wi b{font-size:.82rem;font-weight:500}
+.wn>.wkids>.wn{margin-block:3px}
+
 /* reporting matrix */
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
 .bar .sp{flex:1}
@@ -126,6 +150,6 @@ h3.sec{font-size:1rem;padding-top:12px;border-top:1px solid var(--line)}
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
-<script src="goals.js?v=1"></script>
+<script src="goals.js?v=2"></script>
 </body>
 </html>
