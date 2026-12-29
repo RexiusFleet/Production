@@ -1996,7 +1996,8 @@
   function drawSizes(Y) {
     var panel = $('#sizesPanel'); if (!panel) return;
     panel.hidden = !E.id; if (!E.id) return;
-    var zs = sizesOf(E.id), recipe = editorRecipe(), baseY = num(E.yards) > 0 ? num(E.yards) : 0, mixSt = (mixById(E.id) || {}).status, n = { ok: 0, wait: 0, draft: 0 };
+    /* on the recipe page the sizes run smallest to largest */
+    var zs = sizesOf(E.id).reverse(), recipe = editorRecipe(), baseY = num(E.yards) > 0 ? num(E.yards) : 0, mixSt = (mixById(E.id) || {}).status, n = { ok: 0, wait: 0, draft: 0 };
     recipe.lines = recipe.lines.filter(function (l) { return num(l.amount) > 0; });
     var mixListed = zs.some(function (z) { return Math.abs(Number(z.yards) - baseY) < 0.005; }), mixRow = '';
     if (baseY && !mixListed && E.id) {
@@ -2007,7 +2008,7 @@
         '<td><span class="tag ' + (mst.key === 'ok' ? 'ok' : mst.key === 'wait' ? 'warn' : 'bad') + '">' + esc(mst.label) + '</span><span class="sub">Approved with the mix itself</span></td>' +
         '<td class="n">' + (mon ? '<span class="tag ok">Working on this size</span>' : '<button type="button" class="btn sm" data-zback="1">Work on this size</button>') + '</td></tr>';
     }
-    $('#sizeRows').innerHTML = zs.length || mixRow ? mixRow + zs.map(function (z) {
+    var rowHtml = zs.map(function (z) {
       var c = sizeCheck(recipe, baseY, z), w = c.w, st = sizeState(c, mixSt), on = E.runId === z.id; n[st.key]++;
       return '<tr class="sizerow' + (on ? ' on' : '') + '" data-zview="' + esc(z.id) + '" title="Work on the mix at this size">' +
         '<td class="n mono">' + (E.sizeEdit === z.id
@@ -2021,7 +2022,9 @@
         (c.needs && (st.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn" data-zok="' + esc(z.id) + '" data-sig="' + esc(c.sig) + '" data-step="' + (st.second ? 'second' : 'first') + '">' + (st.second ? 'Confirm (' + esc(STEP.second) + ')' : 'Confirm this size') + '</button> ' : '') +
         '<button type="button" class="btn sm" data-zedit="' + esc(z.id) + '" title="Change the yards of this run size">Edit</button> ' +
         (z.board_product_id ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
-    }).join('') : '<tr><td colspan="5" class="empty">' + (S.sizesErr ? 'The run sizes could not be read: ' + esc(S.sizesErr) : 'No run sizes yet. Add the sizes this mix is made at.') + '</td></tr>';
+    }), mixAt = zs.filter(function (z) { return Number(z.yards) < baseY; }).length;
+    if (mixRow) rowHtml.splice(mixAt, 0, mixRow);
+    $('#sizeRows').innerHTML = rowHtml.length ? rowHtml.join('') : '<tr><td colspan="5" class="empty">' + (S.sizesErr ? 'The run sizes could not be read: ' + esc(S.sizesErr) : 'No run sizes yet. Add the sizes this mix is made at.') + '</td></tr>';
     /* the same sizes as a strip over the recipe: which one is on screen, and where each one stands */
     var strip = $('#runStrip');
     if (strip) {
@@ -2034,7 +2037,7 @@
           '<span class="runs">' + (on ? 'Working on this · ' : '') + esc(st.label) + '</span></button>';
       });
       var mxs = mixSizeState(mixSt, recipe.lines.length > 0);
-      if (baseY && !mixIn) pills.unshift('<button type="button" class="runpill ' + (mxs.key === 'ok' ? 'ok' : mxs.key === 'wait' ? 'wait' : 'draft') + (onMix ? ' on' : '') + '" data-zback="1" aria-pressed="' + (onMix ? 'true' : 'false') + '" title="' + esc(mxs.label + '. ' + mxs.why) + '"><span class="runy">' + esc(qty(baseY)) + ' yd' + (unitsNice(baseY) ? ' <span class="runu">' + esc(unitsNice(baseY)) + '</span>' : '') + '</span><span class="runb">mix size</span><span class="runs">' + (onMix ? 'Working on this · ' : '') + esc(mxs.label) + '</span></button>');
+      if (baseY && !mixIn) pills.splice(mixAt, 0, '<button type="button" class="runpill ' + (mxs.key === 'ok' ? 'ok' : mxs.key === 'wait' ? 'wait' : 'draft') + (onMix ? ' on' : '') + '" data-zback="1" aria-pressed="' + (onMix ? 'true' : 'false') + '" title="' + esc(mxs.label + '. ' + mxs.why) + '"><span class="runy">' + esc(qty(baseY)) + ' yd' + (unitsNice(baseY) ? ' <span class="runu">' + esc(unitsNice(baseY)) + '</span>' : '') + '</span><span class="runb">mix size</span><span class="runs">' + (onMix ? 'Working on this · ' : '') + esc(mxs.label) + '</span></button>');
       strip.hidden = pills.length < 2;
       var cur = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null, cc = cur ? sizeCheck(recipe, baseY, cur) : null, cst = cc ? sizeState(cc, mixSt) : {};
       strip.innerHTML = '<span class="runlab">Run sizes</span>' + pills.join('') +
