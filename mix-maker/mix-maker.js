@@ -1071,7 +1071,8 @@
       (E.status === 'pending' && (S.can.first || S.can.second) ? '<button class="btn" id="sendBack">Send back to draft</button>' : '') +
       (E.status === 'active' ? '<button class="btn" id="saveOrder">Save and start an order</button>' : '') +
       '<button class="btn" id="cancel"' + (E.id && E.status === 'draft' ? ' title="A draft saves as you go, so there is nothing to cancel: this closes it">Close' : '>Cancel') + '</button><span class="sp"></span>' +
-      (E.id ? '<button class="btn" id="dupe">Duplicate</button>' : '') + '</div></div>';
+      (E.id ? '<button class="btn" id="dupe">Duplicate</button>' : '') +
+      (E.id && S.can.first ? '<button class="btn delmix" id="delMix">Delete mix</button>' : '') + '</div></div>';
 
     $('#name').value = E.name; $('#desc').value = E.description;
     var wasMix = E.id ? mixById(E.id) : null, wasSt = wasMix ? wasMix.status : 'draft';
@@ -1320,6 +1321,7 @@
       var b = $('#' + x[0]); if (b) b.addEventListener('click', function () { saveMix(x[1]); });
     });
     if ($('#sendBack')) $('#sendBack').addEventListener('click', sendBackDialog);
+    if ($('#delMix')) $('#delMix').addEventListener('click', deleteMixDialog);
     $('#sizesPanel').addEventListener('click', sizeAction);
     $('#runStrip').addEventListener('click', function (e) {
       e.stopPropagation();                               /* the cards sit inside the Run sizes panel: they are handled here, once */
@@ -2137,6 +2139,26 @@
       S.sizes = must(await db.from('mix_sizes').select('*').order('sort')); drawCalc();
       if (okb) toast('Run size confirmed.');
     } catch (err) { hint.textContent = friendly(err); if (okb) okb.disabled = false; }
+  }
+  /* Deleting a mix, whatever its status. Asks twice; the server keeps a mix that has orders. */
+  function deleteMixDialog() {
+    var id = E.id, mix = mixById(id) || {}, name = mix.name || E.name || 'this mix', st = mix.status || E.status, step = 1;
+    var stNote = st === 'active' ? 'It is approved.' : st === 'pending' ? 'It is waiting for ' + STEP.second + '.' : st === 'archived' ? 'It is archived.' : 'It is a draft.';
+    var m = openModal('<h2>Delete this mix</h2><div id="dm-body"></div><div class="hint" id="dm-hint" role="alert"></div>' +
+      '<div class="actions"><button class="btn danger" id="dm-ok"></button><button class="btn" id="dm-cancel">Keep it</button></div>');
+    function draw() {
+      $('#dm-body', m).innerHTML = step === 1 ? '<p style="margin:0"><b>Delete ' + esc(name) + '?</b> ' + esc(stNote) + '</p>'
+        : '<p style="margin:0"><b>Are you sure?</b> Deleting ' + esc(name) + ' removes its recipe, run sizes, approvals and notes. It cannot be undone.</p>';
+      $('#dm-ok', m).textContent = step === 1 ? 'Yes, delete it' : 'Delete for good';
+    }
+    draw();
+    $('#dm-cancel', m).addEventListener('click', closeModal);
+    $('#dm-ok', m).addEventListener('click', async function () {
+      if (step === 1) { step = 2; draw(); return; }
+      this.disabled = true;
+      try { must(await db.rpc('delete_mix', { p_mix: id })); closeModal(); E = null; await refresh(name + ' was deleted.'); }
+      catch (err) { this.disabled = false; $('#dm-hint', m).textContent = friendly(err); }
+    });
   }
   function sendBackDialog() {
     var id = E.id, m = openModal('<h2>Send back to draft</h2><p class="muted" style="margin:0">The mix goes back to draft and needs both approvals again.</p>' +
