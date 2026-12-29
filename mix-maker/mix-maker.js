@@ -302,6 +302,11 @@
     return status === 'active' ? { key: 'ok', label: 'Approved', why: 'The mix size' } : status === 'pending' ? { key: 'wait', label: 'Waiting for ' + STEP.second, why: 'The mix size' }
       : { key: 'draft', label: 'Draft', why: has ? 'The mix size. The mix is not approved yet' : 'No ingredients yet' };
   }
+  /* The mix size is approved by approving the mix: the same button, offered on the size itself. */
+  function mixApproveBtn(status, cls) {
+    return status === 'draft' && S.can.first ? '<button type="button" class="btn sm addbtn ' + (cls || '') + '" data-zmix="approve1">Approve this size</button> '
+      : status === 'pending' && S.can.second ? '<button type="button" class="btn sm addbtn ' + (cls || '') + '" data-zmix="approve2">Approve (' + esc(STEP.second) + ')</button> ' : '';
+  }
   function boardState(m) {
     var lines = linesOf(m.id), recipe = recipeOfMix(m), todo = 0, sizes = [];
     sizesOf(m.id).forEach(function (z) {
@@ -2012,7 +2017,7 @@
         '<td>' + (mhas ? '<b>' + esc(whole(mw.batches)) + '</b> × ' + esc(qty(mw.man.rawPerBatch)) + ' yd' + (mw.over ? '<span class="sub badtext">' + esc(mw.over) + '</span>' : '') : '—') + '</td>' +
         '<td>' + (!mhas ? '—' : mps.length ? partialList(mps) : '<span class="muted">None: whole packages</span>') + '</td>' +
         '<td><span class="tag ' + (mst.key === 'ok' ? 'ok' : mst.key === 'wait' ? 'warn' : 'bad') + '">' + esc(mst.label) + '</span><span class="sub">Approved with the mix itself</span></td>' +
-        '<td class="n">' + (mon ? '<span class="tag ok">Working on this size</span>' : '<button type="button" class="btn sm" data-zback="1">Work on this size</button>') + '</td></tr>';
+        '<td class="n">' + (mon ? '<span class="tag ok">Working on this size</span> ' : '<button type="button" class="btn sm" data-zback="1">Work on this size</button> ') + (mhas ? mixApproveBtn(mixSt) : '') + '</td></tr>';
     }
     var rowHtml = zs.map(function (z) {
       var c = sizeCheck(recipe, baseY, z), w = c.w, st = sizeState(c, mixSt), on = E.runId === z.id; n[st.key]++;
@@ -2026,6 +2031,7 @@
           (!c.needs && c.done ? '<span class="sub">Size confirmed ' + esc(when(z.confirmed_at)) + '</span>' : '') + '</td><td class="n">' +
         (on ? '<span class="tag ok">Working on this size</span> ' : '<button type="button" class="btn sm" data-zview="' + esc(z.id) + '">Work on this size</button> ') +
         (c.needs && (st.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn" data-zok="' + esc(z.id) + '" data-sig="' + esc(c.sig) + '" data-step="' + (st.second ? 'second' : 'first') + '">' + (st.second ? 'Confirm (' + esc(STEP.second) + ')' : 'Confirm this size') + '</button> ' : '') +
+        (c.isBase && c.has ? mixApproveBtn(mixSt) : '') +
         '<button type="button" class="btn sm" data-zedit="' + esc(z.id) + '" title="Change the yards of this run size">Edit</button> ' +
         (z.board_product_id ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
     }), mixAt = zs.filter(function (z) { return Number(z.yards) < baseY; }).length;
@@ -2048,6 +2054,7 @@
       var cur = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null, cc = cur ? sizeCheck(recipe, baseY, cur) : null, cst = cc ? sizeState(cc, mixSt) : {};
       strip.innerHTML = '<span class="runlab">Run sizes</span>' + pills.join('') +
         (cc && cc.needs && (cst.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn runok" data-zok="' + esc(cur.id) + '" data-sig="' + esc(cc.sig) + '" data-step="' + (cst.second ? 'second' : 'first') + '">Confirm the ' + esc(qty(cur.yards)) + ' yd size' + (cst.second ? ' (' + esc(STEP.second) + ')' : '') + '</button>' : '') +
+        (onMix && baseY && recipe.lines.length ? mixApproveBtn(mixSt, 'runok') : '') +
         (cur && E.sizeEdit === cur.id ? '<span class="runedit">Change the ' + esc(qty(cur.yards)) + ' yd size to <input class="numin" data-zval="' + esc(cur.id) + '" inputmode="decimal" value="' + esc(qty(cur.yards)) + '" aria-label="New run size in yards"> yd <button type="button" class="btn sm addbtn" data-zsave="1">Save</button> <button type="button" class="btn sm" data-zcancel="1">Cancel</button></span>'
           : cur ? '<button type="button" class="btn sm" data-zedit="' + esc(cur.id) + '">Change this size</button>' + (cur.board_product_id ? '' : '<button type="button" class="btn sm runrm" data-zrm="' + esc(cur.id) + '">Delete this size</button>') : '') +
         '<span class="runhelp">Numbers typed on a size stay with that size.</span>';
@@ -2099,6 +2106,7 @@
   async function sizeAction(e) {
     var okb = e.target.closest('[data-zok]'), rm = e.target.closest('[data-zrm]'), hint = $('#sizeHint'); hint.textContent = '';
     if (e.target.closest('[data-zval]')) return;                       /* typing a new size */
+    var zm = e.target.closest('[data-zmix]'); if (zm) { if (E.runId) { setRun(''); drawLines(); drawCalc(); } saveMix(zm.dataset.zmix); return; }
     if (e.target.closest('[data-zback]')) { setRun(''); drawLines(); drawCalc(); return; }
     var ed = e.target.closest('[data-zedit]'); if (ed) { E.sizeEdit = ed.dataset.zedit; E.sizeDel = null; drawCalc(); return; }
     if (e.target.closest('[data-zcancel]')) { E.sizeEdit = ''; drawCalc(); return; }
