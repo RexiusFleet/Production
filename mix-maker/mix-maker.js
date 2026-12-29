@@ -612,18 +612,18 @@
     $('#view').innerHTML =
       '<div class="tools"><input type="search" id="q" placeholder="Search mix or customer" aria-label="Search mixes">' +
       '<select id="ftype" aria-label="Filter by mix type"><option value="">Goes anywhere</option>' + Object.keys(MIXTYPE).map(function (k) { return '<option value="' + k + '">' + esc(MIXTYPE[k]) + ' mixes</option>'; }).join('') + '</select>' +
-      '<select id="fstatus" aria-label="Filter by status"><option value="open">Draft and approved</option>' +
-      '<option value="draft">Draft</option><option value="pending">Waiting for ' + esc(STEP.second) + '</option><option value="active">Approved</option><option value="archived">Archived</option><option value="board">Still to confirm</option></select>' +
-      '<span class="sp"></span><button class="btn primary" id="newMix">New mix</button></div><div id="boardNote"></div><div id="waitNote"></div>' +
+      '<span class="sp"></span><button class="btn primary" id="newMix">New mix</button></div>' +
+      /* where each mix stands, as tabs: the count on each is for the whole list, whatever is searched */
+      '<div class="subtabs" id="fstatus" role="tablist" aria-label="Mixes by status"></div><div id="boardNote"></div><div id="waitNote"></div>' +
       '<div class="scroll"><table><thead><tr><th>Mix</th><th>Customer</th><th class="n">Run sizes</th><th class="n">Cost / yd</th>' +
       '<th class="n">Suggested / yd</th><th class="n">Price / yd</th><th class="n">Margin</th><th>Status</th></tr></thead>' +
       '<tbody id="rows"></tbody></table></div>';
-    $('#q').value = S.q; $('#fstatus').value = S.status;
+    $('#q').value = S.q;
     $('#q').addEventListener('input', function (e) { S.q = e.target.value; mixRows(); });
-    $('#fstatus').addEventListener('change', function (e) { S.status = e.target.value; mixRows(); });
+    $('#fstatus').addEventListener('click', function (e) { var b = e.target.closest('[data-st]'); if (!b) return; S.status = b.dataset.st; mixRows(); });
     $('#ftype').value = S.mtype || ''; $('#ftype').addEventListener('change', function (e) { S.mtype = e.target.value; mixRows(); });
     $('#newMix').addEventListener('click', function () { openEditor(null); });
-    $('#waitNote').addEventListener('click', function (e) { if (!e.target.closest('button')) return; S.status = 'pending'; $('#fstatus').value = 'pending'; mixRows(); });
+    $('#waitNote').addEventListener('click', function (e) { if (!e.target.closest('button')) return; S.status = 'pending'; mixRows(); });
     $('#rows').addEventListener('click', function (e) {
       var b = e.target.closest('[data-open]'); if (b) openEditor(mixById(b.dataset.open));
     });
@@ -639,6 +639,10 @@
     $('#boardNote').innerHTML = bids.length ? '<div class="boardbar"><b>' + esc(MIXTYPE[ptype]) + ' mixes: ' + bc.done + ' of ' + bids.length + ' confirmed</b>' +
       '<span>' + bc.sizes + ' approved with a run size still to confirm</span><span>' + bc.pending + ' waiting for ' + esc(STEP.second) + '</span><span>' + bc.started + ' in progress</span><span>' + bc['new'] + ' not started</span>' +
       '<span class="bartrack"><span style="width:' + Math.round(bc.done / bids.length * 100) + '%"></span></span></div>' : '';
+    var inType = S.mixes.filter(function (m) { return !S.mtype || (m.uses || []).indexOf(S.mtype) !== -1; });
+    var nOf = function (st) { return inType.filter(function (m) { return st === 'open' ? m.status !== 'archived' : st === 'board' ? !!(bstate[m.id] && bstate[m.id].state !== 'done') : m.status === st; }).length; };
+    $('#fstatus').innerHTML = [['open', 'All'], ['draft', 'Draft'], ['pending', 'Awaiting ' + STEP.second], ['active', 'Approved'], ['archived', 'Archived'], ['board', 'Run sizes to confirm']].map(function (t) {
+      return '<button type="button" class="subtab' + (t[0] === 'board' ? ' aside' : '') + '" role="tab" data-st="' + t[0] + '" aria-selected="' + (S.status === t[0]) + '">' + esc(t[1]) + ' <span class="n">' + nOf(t[0]) + '</span></button>'; }).join('');
     var list = S.mixes.filter(function (m) {
       if (S.mtype && (m.uses || []).indexOf(S.mtype) === -1) return false;
       if (S.status === 'board' ? !(bstate[m.id] && bstate[m.id].state !== 'done') : S.status === 'open' ? m.status === 'archived' : m.status !== S.status) return false;

@@ -42,6 +42,11 @@ main.wrap{padding-block:20px 56px}
 .head h1{font-size:2rem}
 .head .count{font-family:var(--f-mono);font-size:.78rem;color:var(--muted)}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.subtabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.subtab{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 13px;font:inherit;font-size:.86rem;font-weight:600;color:var(--muted);cursor:pointer}
+.subtab .n{font-family:var(--f-mono);font-weight:400;margin-left:4px;opacity:.8}
+.subtab[aria-selected="true"]{background:#111;border-color:#111;color:#fff}
+.subtab.aside{margin-left:auto}
 .tab{border:0;background:none;padding:8px 14px;font-weight:600;font-size:.9rem;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
 .tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
@@ -485,6 +490,6 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=28"></script>
-<script src="mix-maker.js?v=118"></script>
+<script src="mix-maker.js?v=119"></script>
 </body>
 </html>
