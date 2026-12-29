@@ -316,7 +316,7 @@
     /* the mix size is a size too, even when it is not listed as a run size */
     var my = Number(m.default_yards);
     if (my > 0 && !sizes.some(function (z) { return Math.abs(z.yards - my) < 0.005; })) sizes.push({ yards: my, state: mixSizeState(m.status, lines.length > 0) });
-    sizes.sort(function (a, b) { return b.yards - a.yards; });
+    sizes.sort(function (a, b) { return a.yards - b.yards; });          /* smallest to largest, as on the recipe page */
     return { state: m.status === 'active' ? (todo ? 'sizes' : 'done') : m.status === 'pending' ? 'pending' : lines.length ? 'started' : 'new', todo: todo, sizes: sizes };
   }
 
