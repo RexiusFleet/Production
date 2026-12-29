@@ -286,10 +286,10 @@
       if (c.second) return { key: 'wait', label: 'Needs ' + STEP.second, second: true, why: [c.w.over ? 'Its batches are over the screen (' + c.w.over + ')' : '', c.partials.length ? 'It uses partial packages' : ''].filter(Boolean).join('; ') + '. ' + STEP.second + ' confirms this size' };
       return { key: 'draft', label: 'Needs review', why: c.auto ? 'Packages filled in from another size: check them, then confirm' : 'Not confirmed at this size yet' };
     }
-    if (c.done && mixStatus !== 'active' && mixStatus !== 'pending') return { key: 'ok', label: 'Confirmed', why: 'Size confirmed; the mix itself is not approved yet' };
-    if (mixStatus === 'active') return { key: 'ok', label: 'Approved', why: c.isBase ? 'The mix size' : c.same ? 'Same batches as the mix size' : '' };
+    if (c.done && mixStatus !== 'active' && mixStatus !== 'pending') return { key: 'ok', label: 'Confirmed', why: 'Size confirmed; the recipe is not approved yet' };
+    if (mixStatus === 'active') return { key: 'ok', label: 'Approved', why: c.same && !c.isBase ? 'Same batches as an approved size' : '' };
     if (mixStatus === 'pending') return { key: 'wait', label: 'Waiting for ' + STEP.second, why: '' };
-    return { key: 'draft', label: 'Draft', why: 'The mix is not approved yet' };
+    return { key: 'draft', label: 'Draft', why: 'The recipe is not approved yet' };
   }
   /* The size the editor is working at: a run size being worked on, otherwise the mix's own size. */
   function curYards() {
@@ -299,8 +299,8 @@
   /* Where a Mix Board product stands. */
   /* Where the mix size itself stands: it follows the mix's own approval. */
   function mixSizeState(status, has) {
-    return status === 'active' ? { key: 'ok', label: 'Approved', why: 'The mix size' } : status === 'pending' ? { key: 'wait', label: 'Waiting for ' + STEP.second, why: 'The mix size' }
-      : { key: 'draft', label: 'Draft', why: has ? 'The mix size. The mix is not approved yet' : 'No ingredients yet' };
+    return status === 'active' ? { key: 'ok', label: 'Approved', why: '' } : status === 'pending' ? { key: 'wait', label: 'Waiting for ' + STEP.second, why: '' }
+      : { key: 'draft', label: 'Draft', why: has ? 'The recipe is not approved yet' : 'No ingredients yet' };
   }
   /* The mix size is approved by approving the mix: the same button, offered on the size itself. */
   function mixApproveBtn(status, cls) {
@@ -631,8 +631,8 @@
       '<span class="sp"></span><button class="btn primary" id="newMix">New mix</button></div>' +
       /* where each mix stands, as tabs: the count on each is for the whole list, whatever is searched */
       '<div class="subtabs" id="fstatus" role="tablist" aria-label="Mixes by status"></div><div id="boardNote"></div><div id="waitNote"></div>' +
-      '<div class="scroll"><table><thead><tr><th>Mix</th><th>Customer</th><th class="n">Run sizes</th><th class="n">Cost / yd</th>' +
-      '<th class="n">Price / yd</th><th class="n">Margin</th><th>Status</th></tr></thead>' +
+      '<div class="scroll"><table><thead><tr><th>Mix</th><th>Customer</th><th class="n">Run sizes</th>' +
+      '<th>Status</th></tr></thead>' +
       '<tbody id="rows"></tbody></table></div>';
     $('#q').value = S.q;
     $('#q').addEventListener('input', function (e) { S.q = e.target.value; mixRows(); });
@@ -683,15 +683,10 @@
         '<td class="n mono">' + (bstate[m.id] && bstate[m.id].sizes.length ? '<span class="rslist">' + bstate[m.id].sizes.map(function (z) {
             return '<span class="rs ' + z.state.key + '" title="' + esc(qty(z.yards) + ' yd, ' + unitsText(z.yards) + ': ' + z.state.label + (z.state.why ? '. ' + z.state.why : '')) + '">' + esc(qty(z.yards)) + ' yd' + (unitsNice(z.yards) ? ' <span class="rsu">' + esc(unitsNice(z.yards)) + '</span>' : '') + '</span>'; }).join('') + '</span>'
           : sized ? esc(qty(m.default_yards)) + ' yd' + (unitsNice(m.default_yards) ? '<span class="sub">' + esc(unitsNice(m.default_yards)) + '</span>' : '') : '<span class="tag">Not set</span>') + '</td>' +
-        '<td class="n mono">' + (has ? esc(money(p.costPerYard)) : '—') +
-        (has && !w.man.complete ? ' <span class="tag bad">Incomplete</span>' : '') +
-        (has && w.man.unchecked ? ' <span class="tag warn" title="Uses an ingredient whose cost has not been checked">Check costs</span>' : '') + '</td>' +
-        '<td class="n mono">' + esc(money(m.price_per_yard)) + '</td>' +
-        '<td class="n mono">' + (mg == null ? '—' : esc(mg.toFixed(1)) + '%' + (mg < floor ? ' <span class="tag bad">Low</span>' : '')) + '</td>' +
         '<td><div class="stcell"><span class="tag' + (m.status === 'active' ? ' ok' : m.status === 'pending' ? ' warn' : '') + '">' + esc(MIXST[m.status] || m.status) + '</span>' +
           (m.status !== 'archived' ? ' <button type="button" class="btn sm rowact delmix" data-arch="' + esc(m.id) + '" title="Move this mix to the Archived tab">Archive</button>'
             : S.can.first ? ' <button type="button" class="btn sm rowact delmix" data-delmix="' + esc(m.id) + '" title="Delete this archived mix for good">Delete</button>' : '') + '</div></td></tr>';
-    }).join('') : '<tr><td colspan="7" class="empty">' +
+    }).join('') : '<tr><td colspan="4" class="empty">' +
       (S.mixes.length ? 'No mixes match.' : 'No mixes yet. Choose New mix to build the first one.') + '</td></tr>';
   }
 
@@ -705,6 +700,7 @@
       description: mix ? mix.description : '',
       status: mix && !copy ? mix.status : 'draft',
       yards: mix && mix.default_yards != null ? qty(mix.default_yards) : '',
+      yards0: mix && !copy && Number(mix.default_yards) > 0 ? Number(mix.default_yards) : 0,
       batches: mix && mix.batches ? String(mix.batches) : '',
       multiplier: mix ? qty(mix.multiplier, 4) : '1',
       processing: mix ? (mix.processing || []).slice() : [],
@@ -1020,7 +1016,7 @@
       '<label class="field">Status<select id="status"></select><small>Approval is given with the buttons at the bottom of the page.</small></label>' +
       '</div></div>' +
 
-      '<div class="panel" data-sec="size"><div class="sect"><h2>Mix size</h2><span class="muted">The mix is priced and split into packages at this size. Each order can use its own.</span></div>' +
+      '<div class="panel" data-sec="size"><div class="sect"><h2>Run size</h2><span class="muted">The yards and batches of the run size being worked on. Choose or add run sizes under Run sizes.</span></div>' +
       '<div class="grid2 sizegrid"><label class="field">Finished yards<input id="yards" inputmode="decimal" autocomplete="off" placeholder="e.g. 40"><small id="yardUnits"></small></label>' +
       '<div class="field"><label for="batches">Batches</label><input id="batches" inputmode="numeric" autocomplete="off" aria-describedby="batchHelp"><small id="batchHelp"></small></div>' +
       '<div class="field">At this size<div class="readout" id="sizeOut"></div><small id="sizeNote"></small></div></div></div>' +
@@ -1041,7 +1037,7 @@
       '<small>Fills in the Loss factor box on every bulk material. Change a line\'s own box to set it apart. 1.3 means 40 finished yards takes 52 yards of that material.</small></label>' +
       '<div class="lfbox">Volume Loss Factor, actual for this mix <span class="readout mono" id="multActual">—</span>' +
       '<small id="multNote"></small></div></div>' +
-      '<div class="scroll"><table class="flow"><thead><tr class="grp"><th></th><th colspan="2" class="g-work" title="What the rep types to set the target: mix size × loss factor × target %">Working</th>' +
+      '<div class="scroll"><table class="flow"><thead><tr class="grp"><th></th><th colspan="2" class="g-work" title="What the rep types to set the target: run size × loss factor × target %">Working</th>' +
       '<th colspan="3" class="g-act" title="What really goes into the mix once packages or amounts are settled">Actual</th><th class="g-hand"></th><th colspan="3" class="g-price" title="Preliminary pricing: what each unit costs and what the line comes to">Pricing</th></tr>' +
       '<tr><th>Ingredient</th><th class="n">Target %<br>of mix</th><th class="n">Loss<br>factor</th><th class="n" title="The real share this line is of all the bulk material going in, after loss factors and package sizes">Actual %<br>of mix</th><th class="n">Total<br>yd</th>' +
       '<th class="n">Per batch<br>yd</th><th class="n">On hand</th><th class="n">Cost<br>each</th><th class="n">Line<br>cost</th><th></th></tr></thead><tbody id="bulkBody"></tbody>' +
@@ -1358,7 +1354,7 @@
         '<span><b>' + esc(c.label) + '</b>' + (c.board ? '<span class="sub">On the Mix Board: ' + esc(c.board) + '</span>' : '') + '</span>' +
         '<span class="muted mono">' + (!c.ids.length ? '' : !Y ? '' : cost === 0 ? 'no charge' : esc(money(cost))) + '</span></label>';
     }).join('');
-    $('#procNote').textContent = !E.processing.length ? 'Pick how this mix is made.' : mine ? (Y ? 'Charges are for ' + qty(Y) + ' finished yards. Rates and minimums are on the Settings tab.' : 'Enter a mix size to see the charge.')
+    $('#procNote').textContent = !E.processing.length ? 'Pick how this mix is made.' : mine ? (Y ? 'Charges are for ' + qty(Y) + ' finished yards. Rates and minimums are on the Settings tab.' : 'Enter a run size to see the charge.')
       : 'This mix has a combination that is not on this list. Pick one to replace it.';
   }
   /* A synthetic ingredient makes the mix Non-Organic, whatever was chosen. Runs before the batches
@@ -1775,7 +1771,7 @@
     var ings = ingMap();
     function fill(sel, v) {   /* never overwrite the box being typed in */
       var el = $(sel); if (!el) return;
-      el.disabled = !Y; el.placeholder = Y ? '' : 'needs mix size'; el.title = Y ? '' : 'Enter the mix size at the top to see yards and batches';
+      el.disabled = !Y; el.placeholder = Y ? '' : 'needs run size'; el.title = Y ? '' : 'Enter the run size at the top to see yards and batches';
       if (el !== document.activeElement) { el.value = v == null ? '' : qty(v); el.classList.remove('err'); }
     }
     E.lines.forEach(function (l) {
@@ -1813,9 +1809,9 @@
         /* not typed yet: the boxes are empty and the suggested volume shows grey inside them */
         var put = loose && !held ? function (sel, v) {
           var el = $(sel); if (!el) return;
-          el.disabled = !Y; el.title = Y ? 'Suggested from the target % and working loss factor. Type the volume to use.' : 'Enter the mix size at the top to see yards and batches';
+          el.disabled = !Y; el.title = Y ? 'Suggested from the target % and working loss factor. Type the volume to use.' : 'Enter the run size at the top to see yards and batches';
           if (el !== document.activeElement) { el.value = ''; el.classList.remove('err'); }
-          el.placeholder = Y ? (v == null ? '' : qty(v)) : 'needs mix size';
+          el.placeholder = Y ? (v == null ? '' : qty(v)) : 'needs run size';
         } : fill;
         put('[data-pbin="' + l.ingredient_id + '"]', total == null ? null : total / w.batches * kU);
         put('[data-totin="' + l.ingredient_id + '"]', total == null ? null : total * kU);
@@ -1928,13 +1924,13 @@
       : money(w.man.cost) + (w.man.complete ? '' : ' +') + ' · ' + money(w.man.cost / Y) + ' per finished yard';
     var wn = weightNote(w.man, w.screen);
     var waiting = !Y && E.lines.some(function (l) { return num(l.amount) > 0; });      /* amounts typed, but nothing to work them out against */
-    $('#sizeOut').textContent = Y ? volumeLine(w) : waiting ? 'Enter a mix size to see total yards and yards per batch.' : 'Enter a mix size.';
+    $('#sizeOut').textContent = Y ? volumeLine(w) : waiting ? 'Enter a run size to see total yards and yards per batch.' : 'Enter a run size.';
     $('#sizeOut').classList.toggle('badtext', waiting); var yb = $('#yards'); if (yb && yb !== document.activeElement) yb.classList.toggle('err', waiting);
     var sn = $('#sizeNote'); sn.textContent = Y ? wn.text : ''; sn.className = wn.bad ? 'badtext' : '';
     drawOrganic(synNow);
     drawBreak('m', Y ? w : { man: { rows: [] }, prod: {}, price: {} }, rec.margin);
     drawEdits('m', w.edited);
-    if (!Y) $('#mBreak').innerHTML = '<dt class="muted">Enter a mix size to price this mix.</dt><dd></dd>';
+    if (!Y) $('#mBreak').innerHTML = '<dt class="muted">Enter a run size to price this mix.</dt><dd></dd>';
     drawVessels(w, Y);
     /* the batches box: what was chosen for the size being worked on, with the recommended number as a guide */
     var bb0 = $('#batches'), bh = $('#batchHelp');
@@ -1942,7 +1938,7 @@
       if (bb0 !== document.activeElement) { bb0.value = w.chosen ? String(w.batches) : ''; bb0.classList.remove('err'); }
       bb0.placeholder = Y ? String(w.suggested) : ''; bb0.disabled = !Y;
       var useBtn = function (label) { return ' <button type="button" class="linkbtn" data-usebatch="' + w.suggested + '">' + label + '</button>'; };
-      bh.innerHTML = !Y ? 'Enter the mix size first.'
+      bh.innerHTML = !Y ? 'Enter the run size first.'
         : !w.chosen ? '<span class="badtext">Not chosen yet.</span> It is following the recommended ' + w.suggested + ', which can change as ingredients change.' + useBtn('Choose ' + w.suggested)
         : (w.over ? '<span class="badtext">' + esc(w.over) + '.</span> ' : '') + (w.batches === w.suggested ? 'Recommended for this size: ' + w.suggested + '. Held at ' + w.batches + ' until you change it.'
           : 'Recommended: ' + w.suggested + '.' + useBtn('Use ' + w.suggested));
@@ -1952,11 +1948,11 @@
     drawAppr(w, Y);
     drawSizes(Y);
     var mY = num(E.yards) > 0 ? num(E.yards) : 0, yu = $('#yardUnits');
-    if (yu) yu.textContent = E.runId && Y ? '= ' + unitsText(Y) + ' of ' + UNIT_YD + ' yd. Run size being worked on; the mix size is ' + (mY ? qty(mY) + ' yd' : 'not set') + '.'
+    if (yu) yu.textContent = E.runId && Y ? '= ' + unitsText(Y) + ' of ' + UNIT_YD + ' yd.'
       : mY ? '= ' + unitsText(mY) + ' of ' + UNIT_YD + ' yd' + (E.id && sizesOf(E.id).length > 1 ? '. This mix has ' + sizesOf(E.id).length + ' run sizes, listed under Run sizes below.' : '') : 'One unit is ' + UNIT_YD + ' cubic yards.';
     /* Stays in view while the recipe scrolls: how many batches, and how big each is. */
     var bb = $('#batchBar');
-    if (bb) bb.innerHTML = !Y ? '<span class="muted">Enter a mix size to see the batches.</span>'
+    if (bb) bb.innerHTML = !Y ? '<span class="muted">Enter a run size to see the batches.</span>'
       : (sizesOf(E.id).length > 1 || E.runId ? '<span class="barsize" title="The size the numbers below are for. Change it in Run sizes, above.">Working on <b>' + esc(qty(Y)) + ' yd</b></span>' : '') +
         '<span><b>' + esc(whole(w.batches)) + '</b> ' + esc(plural('batch', w.batches)) + (w.chosen ? '' : ' <span class="muted">(recommended)</span>') + (w.over ? ' <span class="badtext">over the screen</span>' : '') + '</span>' +
         '<span><b>' + esc(qty(w.man.rawPerBatch)) + ' yd</b> per batch</span>' +
@@ -1996,7 +1992,7 @@
       : 'Draft. It needs ' + STEP.first + '\'s approval. It is inside the preapproved screen sizes and whole packages, so it does not need ' + STEP.second + '\'s.';
     box.innerHTML = '<b>' + esc(lead) + '</b>' +
       (st === 'draft' && m && m.sent_back_note ? '<div class="badtext">Sent back: ' + esc(m.sent_back_note) + '</div>' : '') +
-      (st !== 'draft' && st !== 'archived' ? '<div class="muted">Changing the recipe, mix size, loss factor, production or organic choice sends it back to draft.</div>' : '') +
+      (st !== 'draft' && st !== 'archived' ? '<div class="muted">Changing the recipe, loss factor, production or organic choice sends it back to draft.</div>' : '') +
       (E.owed ? '<div class="muted">' + E.owed + ' ' + plural('decision', E.owed) + ' in this mix ' + (E.owed === 1 ? 'has' : 'have') + ' no reason noted yet. Look for <b>Why?</b> on the ingredient lines.</div>' : '') +
       (settleList(w, Y).length ? '<div class="fitwarn"><b>For ' + esc(STEP.second) + ' to ' + (st === 'active' ? 'have settled' : 'settle') + ':</b><ul>' + settleList(w, Y).map(function (x) { return '<li>' + esc(x) + '.</li>'; }).join('') + '</ul></div>' : '') +
       (ps.length ? '<div class="fitwarn"><b>Partial packages ' + esc(STEP.second) + (st === 'active' ? ' approved' : ' is asked to approve') + ':</b>' + partialList(ps) + '</div>'
@@ -2012,14 +2008,14 @@
     var mixListed = zs.some(function (z) { return Math.abs(Number(z.yards) - baseY) < 0.005; }), mixRow = '';
     if (baseY && !mixListed && E.id) {
       var mw = work(recipe, baseY), mhas = mw.man.rows.length > 0, mst = mixSizeState(mixSt, mhas), mps = partialsOf(mw), mon = !E.runId;
-      mixRow = '<tr class="sizerow' + (mon ? ' on' : '') + '" data-zback="1" title="Work on the mix at its own size"><td class="n mono"><b>' + esc(qty(baseY)) + ' yd</b><span class="sub">' + esc([unitsNice(baseY), 'the mix size'].filter(Boolean).join(' · ')) + '</span></td>' +
+      mixRow = '<tr class="sizerow' + (mon ? ' on' : '') + '" data-zback="1" title="Work on the mix at this size"><td class="n mono"><b>' + esc(qty(baseY)) + ' yd</b><span class="sub">' + esc(unitsNice(baseY) || '') + '</span></td>' +
         '<td>' + (mhas ? '<b>' + esc(whole(mw.batches)) + '</b> × ' + esc(qty(mw.man.rawPerBatch)) + ' yd' + (mw.over ? '<span class="sub badtext">' + esc(mw.over) + '</span>' : '') : '—') + '</td>' +
         '<td>' + (!mhas ? '—' : mps.length ? partialList(mps) : '<span class="muted">None: whole packages</span>') + '</td>' +
-        '<td><span class="tag ' + (mst.key === 'ok' ? 'ok' : mst.key === 'wait' ? 'warn' : 'bad') + '">' + esc(mst.label) + '</span><span class="sub">Approved with the mix itself</span></td>' +
+        '<td><span class="tag ' + (mst.key === 'ok' ? 'ok' : mst.key === 'wait' ? 'warn' : 'bad') + '">' + esc(mst.label) + '</span>' + (mst.why ? '<span class="sub">' + esc(mst.why) + '</span>' : '') + '</td>' +
         '<td class="n">' + (mon ? '<span class="tag ok">Working on this size</span> ' : '<button type="button" class="btn sm" data-zback="1">Work on this size</button> ') + (mhas ? mixApproveBtn(mixSt) : '') + '</td></tr>';
     }
     var rowHtml = zs.map(function (z) {
-      var c = sizeCheck(recipe, baseY, z), w = c.w, st = sizeState(c, mixSt), on = E.runId === z.id; n[st.key]++;
+      var c = sizeCheck(recipe, baseY, z), w = c.w, st = sizeState(c, mixSt), on = E.runId === z.id || (!E.runId && c.isBase); n[st.key]++;
       return '<tr class="sizerow' + (on ? ' on' : '') + '" data-zview="' + esc(z.id) + '" title="Work on the mix at this size">' +
         '<td class="n mono">' + (E.sizeEdit === z.id
           ? '<input class="numin" data-zval="' + esc(z.id) + '" inputmode="decimal" value="' + esc(qty(z.yards)) + '" aria-label="Run size in yards"> yd'
@@ -2032,7 +2028,7 @@
         (c.needs && (st.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn" data-zok="' + esc(z.id) + '" data-sig="' + esc(c.sig) + '" data-step="' + (st.second ? 'second' : 'first') + '">' + (st.second ? 'Confirm (' + esc(STEP.second) + ')' : 'Confirm this size') + '</button> ' : '') +
         (c.isBase && c.has ? mixApproveBtn(mixSt) : '') +
         '<button type="button" class="btn sm" data-zedit="' + esc(z.id) + '" title="Change the yards of this run size">Edit</button> ' +
-        (z.board_product_id ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
+        (z.board_product_id || c.isBase ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
     }), mixAt = zs.filter(function (z) { return Number(z.yards) < baseY; }).length;
     if (mixRow) rowHtml.splice(mixAt, 0, mixRow);
     $('#sizeRows').innerHTML = rowHtml.length ? rowHtml.join('') : '<tr><td colspan="5" class="empty">' + (S.sizesErr ? 'The run sizes could not be read: ' + esc(S.sizesErr) : 'No run sizes yet. Add the sizes this mix is made at.') + '</td></tr>';
@@ -2048,7 +2044,7 @@
           '<span class="runs">' + (on ? 'Working on this · ' : '') + esc(st.label) + '</span></button>';
       });
       var mxs = mixSizeState(mixSt, recipe.lines.length > 0);
-      if (baseY && !mixIn) pills.splice(mixAt, 0, '<button type="button" class="runpill ' + (mxs.key === 'ok' ? 'ok' : mxs.key === 'wait' ? 'wait' : 'draft') + (onMix ? ' on' : '') + '" data-zback="1" aria-pressed="' + (onMix ? 'true' : 'false') + '" title="' + esc(mxs.label + '. ' + mxs.why) + '"><span class="runy">' + esc(qty(baseY)) + ' yd' + (unitsNice(baseY) ? ' <span class="runu">' + esc(unitsNice(baseY)) + '</span>' : '') + '</span><span class="runb">mix size</span><span class="runs">' + (onMix ? 'Working on this · ' : '') + esc(mxs.label) + '</span></button>');
+      if (baseY && !mixIn) pills.splice(mixAt, 0, '<button type="button" class="runpill ' + (mxs.key === 'ok' ? 'ok' : mxs.key === 'wait' ? 'wait' : 'draft') + (onMix ? ' on' : '') + '" data-zback="1" aria-pressed="' + (onMix ? 'true' : 'false') + '" title="' + esc(mxs.why || mxs.label) + '"><span class="runy">' + esc(qty(baseY)) + ' yd' + (unitsNice(baseY) ? ' <span class="runu">' + esc(unitsNice(baseY)) + '</span>' : '') + '</span><span class="runb">' + (function () { var bw = work(recipe, baseY); return bw.man.rows.length ? esc(whole(bw.batches)) + ' ' + esc(plural('batch', bw.batches)) : 'no recipe yet'; })() + '</span><span class="runs">' + (onMix ? 'Working on this · ' : '') + esc(mxs.label) + '</span></button>');
       strip.hidden = pills.length < 2;
       var cur = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null, cc = cur ? sizeCheck(recipe, baseY, cur) : null, cst = cc ? sizeState(cc, mixSt) : {};
       strip.innerHTML = '<span class="runlab">Run sizes</span>' + pills.join('') +
@@ -2065,7 +2061,7 @@
         : '<b>Are you sure?</b> Deleting the ' + esc(qty(del.yards)) + ' yd run size also removes its batches, typed volumes and package choices. It cannot be undone. <button type="button" class="btn sm danger" data-zdel="yes">Delete for good</button> <button type="button" class="btn sm" data-zdel="no">Keep it</button>') + '</div>' : '') +
       (zs.length ? '<b>' + n.ok + ' of ' + zs.length + ' run ' + plural('size', zs.length) + ' approved</b>' +
         (n.wait ? '<span>' + n.wait + ' waiting for ' + esc(STEP.second) + '</span>' : '') + (n.draft ? '<span class="badtext">' + n.draft + ' draft or not complete</span>' : '') : '') +
-      (run ? '<span class="runnote">Working on the <b>' + esc(qty(run.yards)) + ' yd</b> run. The mix size is ' + esc(baseY ? qty(baseY) + ' yd' : 'not set') + '. <button type="button" class="linkbtn" data-zback="1">Back to the mix size</button></span>' : '');
+      '';
     /* the Finished yards box shows the size being worked on; it is the mix's own size again on the way back */
     var yb = $('#yards'); if (yb) { yb.disabled = false; yb.title = run ? 'The run size being worked on. Type a new number to change this run size.' : ''; if (yb !== document.activeElement) yb.value = run ? qty(run.yards) : E.yards; }
     var zin = $('[data-zval]'); if (zin && zin !== document.activeElement) { zin.focus(); zin.select(); }
@@ -2093,6 +2089,11 @@
     if (!(y > 0)) { hint.textContent = 'Enter the run size in yards.'; return false; }
     if (Math.abs(Number(z.yards) - y) < 0.005) { E.sizeEdit = ''; drawCalc(); return true; }
     if (sizesOf(E.id).some(function (x) { return x.id !== id && Math.abs(Number(x.yards) - y) < 0.005; })) { hint.textContent = 'That size is already listed.'; return false; }
+    if (num(E.yards) > 0 && Math.abs(Number(z.yards) - num(E.yards)) < 0.005) {      /* the size the recipe is kept at */
+      if (E.runId) setRun('');
+      E.yards = qty(y); E.sizeEdit = ''; $('#yards').value = E.yards; drawProc(); drawLines(); drawCalc(); checkDirty(); touched();
+      toast('Run size changed to ' + qty(y) + ' yd. Check its volumes and packages.'); return true;
+    }
     try {
       var was = Number(z.yards);
       must(await db.from('mix_sizes').update({ yards: y }).eq('id', id));
@@ -2437,7 +2438,7 @@
     var proposed = auto ? 0 : proposeSizes();            /* the other run sizes follow from the one just worked out */
     if (!name && approving) return stop('Give the mix a name.', '#name');
     if (!name) name = 'Untitled mix ' + new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    if (yards !== null && !(yards > 0)) return stop('Mix size has to be a number of yards.', '#yards');
+    if (yards !== null && !(yards > 0)) return stop('Run size has to be a number of yards.', '#yards');
     if (!(mult >= 0.5 && mult <= 3)) return stop('The Volume Loss Factor has to be between 0.5 and 3. Use 1 for no loss.', '#mult');
     if (margin !== null && !(margin >= 0 && margin < 100)) return stop('Target margin has to be a percent under 100.', '#margin');
     if (!(freight >= 0)) return stop('Freight has to be a dollar amount.', '[data-freight]');
@@ -2458,7 +2459,7 @@
     if (blank.length) todo.push('an amount for ' + blank.map(function (l) { return (ingOf(l, byId) || {}).name; }).join(', '));
     var untyped = E.lines.filter(function (l) { return num(l.baseA) > 0 && isLoose(ingOf(l, byId)) && !heldAt(l, 'base'); });
     if (untyped.length) todo.push('a volume typed for ' + untyped.map(function (l) { return (ingOf(l, byId) || {}).name; }).join(', '));
-    if (!yards) todo.push('a mix size');
+    if (!yards) todo.push('a run size');
     else if (!(Math.round(num(E.batches)) >= 1)) todo.push('a number of batches chosen');
     var settle = settleList(w, yards || 0);              /* over the screen, or over 100%: not a stop, the second approver decides */
     if (!E.processing.length) todo.push('a production choice');
@@ -2480,6 +2481,19 @@
                        : must(await db.from('mixes').insert(row).select().single());
       E.id = saved.id;
       try { window.localStorage.setItem('mm.run.' + saved.id, E.runId || ''); } catch (e) { /* no storage */ }
+      /* every size is a run size: the one the recipe is kept at gets a row like the others, and follows its yards */
+      if (yards > 0) {
+        try {
+          var near = function (a, b) { return Math.abs(Number(a) - Number(b)) < 0.005; }, mine = (S.sizes || []).filter(function (z) { return z.mix_id === saved.id; });
+          if (!mine.some(function (z) { return near(z.yards, yards); })) {
+            var prev = E.yards0 > 0 ? mine.find(function (z) { return near(z.yards, E.yards0); }) : null;
+            if (prev) must(await db.from('mix_sizes').update({ yards: yards }).eq('id', prev.id));
+            else must(await db.from('mix_sizes').insert({ mix_id: saved.id, yards: yards, board_unit: 'yd', sort: 99 }));
+            S.sizes = must(await db.from('mix_sizes').select('*').order('sort'));
+          }
+          E.yards0 = yards;
+        } catch (e) { /* the size still shows from the mix; the row is made on the next save */ }
+      }
       /* The recipe lines are replaced in one step, so a failed save never leaves a mix half written. */
       must(await db.rpc('save_mix_lines', { p_mix: saved.id, p_lines: lines.map(function (l) {
         return { ref: l.ingredient_id, amount: l.amount, use_large: l.use_large !== false, name: l.name, supplier: l.supplier, round: l.round, costs: l.costs || {}, factor: lineFactor(l, 0) || '', packs: l.packs || {}, by_size: l.bySize || {}, unit: l.unit === 'cf' || l.unit === 'lb' ? l.unit : '', role: l.role || '', why: (l.why || '').trim(), decisions: cleanDec(l.dec) };
