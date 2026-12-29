@@ -632,7 +632,7 @@
       /* where each mix stands, as tabs: the count on each is for the whole list, whatever is searched */
       '<div class="subtabs" id="fstatus" role="tablist" aria-label="Mixes by status"></div><div id="boardNote"></div><div id="waitNote"></div>' +
       '<div class="scroll"><table><thead><tr><th>Mix</th><th>Customer</th><th class="n">Run sizes</th><th class="n">Cost / yd</th>' +
-      '<th class="n">Suggested / yd</th><th class="n">Price / yd</th><th class="n">Margin</th><th>Status</th></tr></thead>' +
+      '<th class="n">Price / yd</th><th class="n">Margin</th><th>Status</th></tr></thead>' +
       '<tbody id="rows"></tbody></table></div>';
     $('#q').value = S.q;
     $('#q').addEventListener('input', function (e) { S.q = e.target.value; mixRows(); });
@@ -686,13 +686,12 @@
         '<td class="n mono">' + (has ? esc(money(p.costPerYard)) : '—') +
         (has && !w.man.complete ? ' <span class="tag bad">Incomplete</span>' : '') +
         (has && w.man.unchecked ? ' <span class="tag warn" title="Uses an ingredient whose cost has not been checked">Check costs</span>' : '') + '</td>' +
-        '<td class="n mono">' + (has && w.man.complete ? esc(money(p.suggestedPerYard)) : '—') + '</td>' +
         '<td class="n mono">' + esc(money(m.price_per_yard)) + '</td>' +
         '<td class="n mono">' + (mg == null ? '—' : esc(mg.toFixed(1)) + '%' + (mg < floor ? ' <span class="tag bad">Low</span>' : '')) + '</td>' +
         '<td><span class="tag' + (m.status === 'active' ? ' ok' : m.status === 'pending' ? ' warn' : '') + '">' + esc(MIXST[m.status] || m.status) + '</span>' +
-          (m.status !== 'archived' ? ' <button type="button" class="btn sm rowact" data-arch="' + esc(m.id) + '" title="Move this mix to the Archived tab">Archive</button>'
+          (m.status !== 'archived' ? ' <button type="button" class="btn sm rowact delmix" data-arch="' + esc(m.id) + '" title="Move this mix to the Archived tab">Archive</button>'
             : S.can.first ? ' <button type="button" class="btn sm rowact delmix" data-delmix="' + esc(m.id) + '" title="Delete this archived mix for good">Delete</button>' : '') + '</td></tr>';
-    }).join('') : '<tr><td colspan="8" class="empty">' +
+    }).join('') : '<tr><td colspan="7" class="empty">' +
       (S.mixes.length ? 'No mixes match.' : 'No mixes yet. Choose New mix to build the first one.') + '</td></tr>';
   }
 
