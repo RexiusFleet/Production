@@ -807,6 +807,8 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
     <button role="tab" data-tab="schedule" aria-selected="true">Schedule</button>
     <button role="tab" data-tab="confirm" aria-selected="false">Confirm deliveries
       <span class="tabcount" id="cfCount" hidden></span></button>
+    <button role="tab" data-tab="followups" aria-selected="false">Follow-ups
+      <span class="tabcount" id="fuCount" hidden></span></button>
     <button role="tab" data-tab="history" aria-selected="false">Delivery history</button>
     <button role="tab" data-tab="monthend" aria-selected="false">Month end</button>
     <button role="tab" data-tab="scorecard" id="tabScore" aria-selected="false" hidden>Scorecard
@@ -969,6 +971,14 @@ code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:
       </div>
     </div>
     <div id="meBody"></div>
+  </section>
+
+  <section class="panel" id="panel-followups" hidden>
+    <div style="margin-bottom:12px">
+      <h3 style="margin:0 0 2px">Follow-ups</h3>
+      <div class="muted small">Who to call before a delivery, and who to check in with the working day after. First-time buyers are Kevin's; anyone can take the rest.</div>
+    </div>
+    <div id="fuBody"></div>
   </section>
 
   <section class="panel" id="panel-scorecard" hidden>
@@ -12818,6 +12828,7 @@ function showTab(name){
   if(name==='history') renderHistory();
   if(name==='monthend') renderMonthEnd();
   if(name==='scorecard') Goals.render();
+  if(name==='followups') Goals.renderFollow();
   if(name==='orders') renderOrders();
   if(name==='intake') renderIntake();
   if(name==='fleet') renderFleet();
@@ -13094,7 +13105,10 @@ const Goals = {
   canSee(){ if(!Auth.required) return true;
     const list = Array.isArray(DB.settings.scoreViewers) && DB.settings.scoreViewers.length ? DB.settings.scoreViewers : this.DEFAULT_VIEWERS;
     return list.map(x=>String(x).toLowerCase()).includes(String(Auth.email||'').toLowerCase()); },
-  tabVisible(){ const b = document.getElementById('tabScore'); if(!b) return; const ok = this.canSee(); b.hidden = !ok;
+  tabVisible(){
+    try{ const fc = document.getElementById('fuCount'); if(fc){ const k = this.followDueNow().length + this.welcomeOpen().length; fc.textContent = k; fc.hidden = !k;
+      fc.title = k ? `${k} customer${k===1?'':'s'} to call or follow up with` : ''; } }catch(e){}
+    const b = document.getElementById('tabScore'); if(!b) return; const ok = this.canSee(); b.hidden = !ok;
     if(ok){ const n = this.openMoves().length, c = document.getElementById('scCount'); if(c){ c.textContent = n; c.hidden = !n;
       c.title = n ? `${n} schedule change${n===1?'':'s'} waiting for a reason or for the customer to be told` : ''; } } },
 
@@ -13284,6 +13298,7 @@ const Goals = {
       out.access = val(m,'access').trim(); out.contactPref = val(m,'contactPref') || ''; out.email = val(m,'email').trim();
       if(out.firstOrder && out.firstOrder !== (o.firstOrder||'')) out.firstAskedAt = new Date().toISOString();
     }
+    if(!id) out.takenBy = Auth.email || '';
     const b = this.booked(m);
     if(b && (!id || !o.schedDate) && (val(m,'kind') || 'delivery') === 'delivery' && !val(m,'dept')){
       const offers = Array.isArray(m.__offers) ? m.__offers : null;
@@ -13326,6 +13341,20 @@ const Goals = {
     orders.forEach(o=>(o.moves||[]).forEach(mv=>{ if(this.inMonth(mv.from && mv.from.date, ym) && mv.reason !== this.MISTAKE && mv.reason !== this.CUSTOMER) moves.push({o, mv}); }));
     M.push({key:'told', goal:2, name:'Changes the customer was told about before their original time', all:moves, hit:moves.filter(x=>x.mv.told === 'before'), moves:true,
       note:`${moves.filter(x=>!x.mv.reason).length} waiting for a reason · ${moves.filter(x=>x.mv.told === 'no').length} not told yet`});
+    const firsts = byDay.filter(o=>this.counted(o) && o.firstOrder === 'yes');
+    M.push({key:'welcome', goal:2, name:'First-time buyers who heard from Kevin before delivery', all:firsts,
+      hit:firsts.filter(o=>String(o.takenBy||'').toLowerCase() === this.lead() || (o.welcome && (o.status !== 'delivered' || !o.deliveredAt || o.welcome.at <= o.deliveredAt))),
+      note:'Counts the order call when Kevin took it himself.'});
+    const t0 = todayISO(), fAll = byDay.filter(o=>this.wantsFollow(o) && this.followDue(o) <= t0);
+    const firstTry = o=>{ const t = ((o.follow||{}).tries||[])[0]; return t ? isoOf(new Date(t.at)) : null; };
+    M.push({key:'follow', goal:2, name:'Follow-ups made by the next working day', all:fAll, hit:fAll.filter(o=>{ const d = firstTry(o); return d && d <= this.followDue(o); }),
+      note:`${fAll.filter(o=>o.follow && o.follow.reached).length} reached · ${fAll.filter(o=>!firstTry(o)).length} not tried yet`});
+    const rated = byDay.filter(o=>this.wantsFollow(o) && o.follow && o.follow.rating);
+    M.push({key:'rating', goal:2, name:'Rating after delivery', all:rated, hit:rated, unit:'rating',
+      show: rated.length ? (rated.reduce((a,o)=>a + o.follow.rating, 0) / rated.length).toFixed(1) + ' / 5' : null,
+      note: rated.length ? `${rated.filter(o=>o.follow.rating <= 3).length} rated 3 or lower` : ''});
+    const praised = byDay.filter(o=>this.wantsFollow(o) && o.follow && o.follow.praise);
+    M.push({key:'praise', goal:2, name:'Compliments naming a person', all:praised, hit:praised, unit:'compliment', show: praised.length ? String(praised.length) : null});
     // Dispatch tool accurate
     const viaForm = byDay.filter(o=>this.counted(o) && o.sched);
     M.push({key:'offer', goal:3, name:'Bookings that took one of the tool\'s suggested times', all:sched, hit:sched.filter(o=>o.sched.took)});
@@ -13347,18 +13376,19 @@ const Goals = {
     $('#scMonth').textContent = this.monthLabel(ym);
     $('#scNext').disabled = ym >= this.shift(todayISO().slice(0,7), 2);       // deliveries are booked a few weeks ahead
     const GOALS = {1:['Orders Scheduled Well','Kevin'], 2:['Elevated Customer Experience','Kevin'], 3:['Dispatch Tool Accurate','Taylor']};
-    const later = {1:[], 2:['Arrived within the promised window','First-time buyers called by Kevin','Follow-ups made the day after delivery','Rating after delivery',
-      'Compliments or reviews naming a person','Deliveries with on-the-way, arrived and photo all recorded','Repeat order rate'], 3:['Arrivals inside the window the tool estimated']};
+    const later = {1:[], 2:['Arrived within the promised window','Deliveries with on-the-way, arrived and photo all recorded','Repeat order rate'], 3:['Arrivals inside the window the tool estimated']};
     const cell = v=>v == null ? '<span class="muted">—</span>' : v + '%';
-    const row = (m, i)=>{ const p = this.pct(m);
+    const big = m=>m.unit ? (m.show == null ? '<span class="muted">—</span>' : esc(m.show)) : cell(this.pct(m));
+    const row = (m, i)=>{ const empty = m.unit ? m.show == null : this.pct(m) == null;
       return `<tr><td><b>${esc(m.name)}</b>${m.note ? `<div class="small muted">${esc(m.note)}</div>` : ''}</td>
-        <td class="num" style="font-size:18px;font-weight:700;color:${p == null ? 'var(--ink-muted)' : 'var(--ink)'}">${cell(p)}</td>
-        <td class="num">${m.all.length ? `<button type="button" class="btn sm" data-open="${i}|hit">${m.hit.length}</button> of <button type="button" class="btn sm" data-open="${i}|all">${m.all.length}</button>` : '<span class="muted">nothing to count yet</span>'}</td>
-        ${hist.map(h=>`<td class="num small">${cell(this.pct(h[i]))}</td>`).join('')}</tr>`; };
+        <td class="num" style="font-size:18px;font-weight:700;white-space:nowrap;color:${empty ? 'var(--ink-muted)' : 'var(--ink)'}">${big(m)}</td>
+        <td class="num">${!m.all.length ? '<span class="muted">nothing to count yet</span>' : m.unit ? `<button type="button" class="btn sm" data-open="${i}|all">${m.all.length} ${esc(m.unit)}${m.all.length === 1 ? '' : 's'}</button>`
+          : `<button type="button" class="btn sm" data-open="${i}|hit">${m.hit.length}</button> of <button type="button" class="btn sm" data-open="${i}|all">${m.all.length}</button>`}</td>
+        ${hist.map(h=>`<td class="num small">${big(h[i])}</td>`).join('')}</tr>`; };
     const card = g=>histCard(GOALS[g][0], 'Accountable: ' + GOALS[g][1],
       `<div style="overflow-x:auto"><table><thead><tr><th>Measure</th><th class="num">${esc(this.monthLabel(ym))}</th><th class="num">Count</th>${back.map(b=>`<th class="num">${esc(this.monthLabel(b).replace(/ \d{4}$/, ''))}</th>`).join('')}</tr></thead>
         <tbody>${cur.map((m, i)=>m.goal === g ? row(m, i) : '').join('')}
-        ${later[g].length ? `<tr><td class="muted small" colspan="${3 + back.length}"><b>Not counted yet</b> — these come with the customer list, follow-ups and the driver page: ${esc(later[g].join(' · '))}</td></tr>` : ''}</tbody></table></div>`);
+        ${later[g].length ? `<tr><td class="muted small" colspan="${3 + back.length}"><b>Not counted yet</b> — these come with the customer list and the driver page: ${esc(later[g].join(' · '))}</td></tr>` : ''}</tbody></table></div>`);
     const open = this.openMoves();
     const openHtml = !open.length ? '' : histCard('Changes waiting on you', `${open.length} to finish`,
       `<div style="overflow-x:auto"><table><thead><tr><th>Customer</th><th>Was</th><th>Now</th><th>Waiting for</th><th></th></tr></thead><tbody>${open.map((x, i)=>
@@ -13378,12 +13408,147 @@ const Goals = {
   openList(m, which){
     const items = which === 'hit' ? m.hit : m.all, hitSet = new Set(m.hit);
     const rows = items.map((x, i)=>{ const o = m.moves ? x.o : x, ok = hitSet.has(x);
-      const extra = m.moves ? `${this.say(x.mv.from)} → ${this.say(x.mv.to)} · ${x.mv.reason || 'no reason yet'}` : (m.key === 'sugg' || m.key === 'offer' ? (o.sched.took ? 'Took “' + o.sched.took + '”' : (o.sched.reason || 'no reason')) : (m.key === 'drop' ? (o.dropSpot || '') : (m.key === 'first' ? ({yes:'First order', no:'Has ordered before'}[o.firstOrder] || 'Not asked') : (o.confirmedAt ? 'confirmed ' + prettyDate(isoOf(new Date(o.confirmedAt))) : 'not confirmed'))));
+      const extra = m.moves ? `${this.say(x.mv.from)} → ${this.say(x.mv.to)} · ${x.mv.reason || 'no reason yet'}` : (m.key === 'sugg' || m.key === 'offer' ? (o.sched.took ? 'Took “' + o.sched.took + '”' : (o.sched.reason || 'no reason')) : (m.key === 'drop' ? (o.dropSpot || '') : (m.key === 'first' ? ({yes:'First order', no:'Has ordered before'}[o.firstOrder] || 'Not asked') : m.key === 'welcome' ? (o.welcome ? 'called by ' + this.who(o.welcome.by) : (String(o.takenBy||'').toLowerCase() === this.lead() ? 'Kevin took the order' : 'not called')) : m.key === 'follow' ? (((o.follow||{}).tries||[]).length ? 'first tried ' + prettyDate(isoOf(new Date(o.follow.tries[0].at))) + ', due ' + prettyDate(this.followDue(o)) : 'not tried — due ' + prettyDate(this.followDue(o))) : m.key === 'rating' ? o.follow.rating + ' of 5' + (o.follow.comment ? ' — ' + o.follow.comment : '') : m.key === 'praise' ? 'praised ' + o.follow.praise : (o.confirmedAt ? 'confirmed ' + prettyDate(isoOf(new Date(o.confirmedAt))) : 'not confirmed'))));
       return `<tr data-i="${i}" style="cursor:pointer"><td>${esc(o.schedDate ? prettyDate(o.schedDate) : '—')}</td><td>${esc(o.customer||'')}</td><td>${esc(num(o.yards))} yd ${esc((productOf(o)||{}).name||'')}</td><td>${esc(extra)}</td><td>${ok ? '<span class="chip ok">yes</span>' : '<span class="chip late">no</span>'}</td></tr>`; }).join('');
     openModal(m.name, `<div class="small muted" style="margin-bottom:8px">${items.length} order${items.length===1?'':'s'}, ${esc(this.monthLabel(this.ym))}. Select a row to open the order.</div>
       <div style="overflow:auto;max-height:60vh"><table><thead><tr><th>Day</th><th>Customer</th><th>Load</th><th>Detail</th><th>Counts</th></tr></thead><tbody>${rows}</tbody></table></div>`,
       [{label:'Close', cls:'ghost', onClick:closeModal}]);
     $('#modal').querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick = ()=>{ const x = items[+tr.dataset.i], o = m.moves ? x.o : x; closeModal(); editOrder(o.id); });
+  },
+  /* ------------------------------------------------------------ follow-ups
+   * order.takenBy  — who took the order (new orders)
+   * order.welcome  — the call before delivery to a first-time or web customer
+   * order.follow   — the follow-up after delivery: every try, then what the customer said */
+  NAMES: {'kevinr@rexius.com':'Kevin', 'taylora@rexius.com':'Taylor', 'mollies@rexius.com':'Mollie', 'joeym@rexius.com':'Joey', 'nolanw@rexius.com':'Nolan',
+          'ianw@rexius.com':'Ian', 'jeffd@rexius.com':'Jeff', 'mikeg@rexius.com':'Mike', 'dans@rexius.com':'Dan'},
+  lead(){ return String(DB.settings.followLead || 'kevinr@rexius.com').toLowerCase(); },
+  me(){ return String(Auth.email || '').toLowerCase(); },
+  who(e){ e = String(e||'').toLowerCase(); if(!e) return 'someone'; const n = {...this.NAMES, ...(DB.settings.staffNames||{})}[e]; return n || e.split('@')[0]; },
+  followSince(){ return DB.settings.followSince || '2026-12-29'; },
+  doneDay(o){ return o.schedDate || String(o.deliveredAt||'').slice(0,10); },
+  followDue(o){ return this.nextWorkDay(this.doneDay(o)); },
+  wantsFollow(o){ return this.isCust(o) && o.status === 'delivered' && this.doneDay(o) >= this.followSince(); },
+  followOpen(){ return (DB.orders||[]).filter(o=>this.wantsFollow(o) && !(o.follow && o.follow.closed))
+    .sort((a,b)=>this.followDue(a).localeCompare(this.followDue(b)) || String(a.customer).localeCompare(String(b.customer))); },
+  followDueNow(){ const t = todayISO(); return this.followOpen().filter(o=>this.followDue(o) <= t); },
+  /** A first-time buyer hears from Kevin before the truck arrives; a web order is asked what the phone would have asked. */
+  welcomeWhy(o){
+    if(!this.isCust(o) || o.status === 'cancelled' || String(o.createdAt||'').slice(0,10) < this.followSince()) return '';
+    if(o.source === 'shopify' && !o.firstOrder) return 'Web order — not yet asked if it is their first, or where to drop it';
+    if(o.firstOrder === 'yes' && String(o.takenBy||'').toLowerCase() !== this.lead()) return `First order — taken ${o.source === 'shopify' ? 'online' : 'by ' + this.who(o.takenBy)}`;
+    return '';
+  },
+  welcomeOpen(){ return (DB.orders||[]).filter(o=>o.status !== 'delivered' && !o.welcome && this.welcomeWhy(o))
+    .sort((a,b)=>String(a.schedDate||'9').localeCompare(String(b.schedDate||'9'))); },
+  load(o){ return `${num(o.yards)} yd ${(productOf(o)||{}).name || ''}`.trim(); },
+  driverName(o){ try{ return driverOfJob(o) || ''; }catch(e){ return ''; } },
+  links(o){
+    const ph = String(o.phone||'').trim(), em = String(o.email||'').trim(), me = this.who(this.me());
+    const first = String(o.customer||'').trim().split(/\s+/)[0] || 'there';
+    const msg = `Hi ${first}, this is ${me} at Rexius. Your ${this.load(o)} was delivered ${prettyDate(this.doneDay(o))} and I wanted to check it arrived the way you wanted. How did we do, 1 to 5? And is there anything else you need for the project?`;
+    return (ph ? `<a class="btn sm" href="tel:${esc(ph.replace(/[^\d+]/g,''))}">Call ${esc(ph)}</a> <a class="btn sm" href="sms:${esc(ph.replace(/[^\d+]/g,''))}?&body=${encodeURIComponent(msg)}">Text</a> ` : '<span class="muted small">No phone on the order.</span> ') +
+      (em ? `<a class="btn sm" href="mailto:${esc(em)}?subject=${encodeURIComponent('How did your Rexius delivery go?')}&body=${encodeURIComponent(msg + '\n\n' + me + '\nRexius')}">Email ${esc(em)}</a>` : '');
+  },
+  about(o){
+    const past = this.history({phone:o.phone, address:o.address, customer:o.customer}, o.id).length, drv = this.driverName(o);
+    return `<table style="margin-bottom:10px"><tbody>
+      <tr><td class="muted">Customer</td><td><b>${esc(o.customer||'')}</b> ${o.firstOrder === 'yes' ? '<span class="chip new">First order</span>' : (past ? `<span class="chip">${past} earlier order${past===1?'':'s'}</span>` : '')}</td></tr>
+      <tr><td class="muted">${o.status === 'delivered' ? 'Delivered' : 'Booked'}</td><td>${esc(o.schedDate ? prettyDate(o.schedDate) : 'no day yet')} — ${esc(this.load(o))}${drv ? ' · driver ' + esc(drv) : ''}</td></tr>
+      <tr><td class="muted">Address</td><td>${esc(o.address||'—')}</td></tr>
+      ${o.project ? `<tr><td class="muted">Project</td><td>${esc(o.project)}</td></tr>` : ''}
+      ${o.dropSpot ? `<tr><td class="muted">Dropped</td><td>${esc(o.dropSpot)}</td></tr>` : ''}</tbody></table>`;
+  },
+  openFollow(o){
+    const f = o.follow || {tries:[]}, mine = o.firstOrder === 'yes';
+    if(mine && Auth.required && this.me() !== this.lead() && !confirm(`First-time buyers are ${this.who(this.lead())}'s to follow up. Log this one yourself anyway?`)) return;
+    const tries = (f.tries||[]).map(t=>`${prettyDate(isoOf(new Date(t.at)))} — ${this.who(t.by)}, ${t.how}: ${({spoke:'spoke with them', message:'left a message', none:'no answer'})[t.result] || t.result}`);
+    openModal('Follow up after delivery', `${this.about(o)}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${this.links(o)}</div>
+      ${tries.length ? `<div class="small muted" style="margin-bottom:8px">Tried already: ${tries.map(esc).join(' · ')}</div>` : ''}
+      <div class="two">
+        <label class="field">How did you reach out?<select name="fHow">${['Call','Text','Email','In person'].map(h=>`<option>${h}</option>`).join('')}</select></label>
+        <label class="field">What happened?<select name="fResult"><option value="spoke">Heard back from them</option><option value="message">Left a message</option><option value="none">No answer</option></select></label>
+      </div>
+      <div id="fSpoke">
+        <div class="field"><span>How did we do? <span class="muted" style="font-weight:400">— their rating, 1 to 5</span></span>
+          <div id="fStars" style="display:flex;gap:6px;margin-top:4px">${[1,2,3,4,5].map(n=>`<button type="button" class="btn sm" data-r="${n}" style="min-width:38px">${n}</button>`).join('')}
+            <span class="small muted" style="align-self:center">5 is best — leave blank if they did not say</span></div></div>
+        <label class="field">What did they say?<textarea name="fComment" style="min-height:56px" maxlength="600"></textarea></label>
+        <div class="two">
+          <label class="field">Did they praise anyone by name?<input type="text" name="fPraise" maxlength="80" placeholder="e.g. the driver, Kevin"></label>
+          <label class="field">Do they need anything more?<input type="text" name="fMore" maxlength="160" placeholder="blank if not — e.g. 2 more yards next week"></label>
+        </div>
+      </div>
+      <div class="small" id="fHint" style="color:var(--crit);min-height:1.3em"></div>`, [
+      ...((f.tries||[]).length >= 2 ? [{label:'Close without reaching them', cls:'ghost', onClick:()=>{ o.follow = {...f, closed:true, closedAt:new Date().toISOString(), reached:false}; this.followSaved(o, 'Closed'); }}] : []),
+      {label:'Cancel', cls:'ghost', onClick:closeModal},
+      {label:'Save', cls:'primary', onClick:(m)=>{
+        const res = val(m,'fResult'), rating = +((m.querySelector('#fStars .primary')||{dataset:{}}).dataset.r || 0) || null;
+        const t = {id:uid('f'), at:new Date().toISOString(), by:this.me(), how:val(m,'fHow'), result:res};
+        const nf = {...f, tries:[...(f.tries||[]), t]};
+        if(res === 'spoke') Object.assign(nf, {closed:true, closedAt:t.at, reached:true, by:t.by, rating, comment:val(m,'fComment').trim(), praise:val(m,'fPraise').trim(), more:val(m,'fMore').trim()});
+        o.follow = nf;
+        logActivity('edited', o, res === 'spoke' ? `follow-up by ${this.who(t.by)}${rating ? ' — rated ' + rating + ' of 5' : ''}` : `follow-up tried by ${this.who(t.by)} (${t.how.toLowerCase()})`);
+        this.followSaved(o, res === 'spoke' ? 'Follow-up saved' : 'Saved — it stays on the list to try again');
+      }}]);
+    const m = $('#modal'), sel = m.querySelector('[name="fResult"]'), sp = m.querySelector('#fSpoke');
+    sel.onchange = ()=>{ sp.hidden = sel.value !== 'spoke'; };
+    m.querySelectorAll('#fStars [data-r]').forEach(b=>b.onclick = ()=>{ const on = b.classList.contains('primary'); m.querySelectorAll('#fStars [data-r]').forEach(x=>x.classList.remove('primary')); if(!on) b.classList.add('primary'); });
+  },
+  followSaved(o, msg){ Store.save(); closeModal(); this.tabVisible(); if(UI.tab === 'followups') this.renderFollow(); if(UI.tab === 'scorecard') this.render(); toast(msg, 3500); },
+  openWelcome(o){
+    const sel = (name, opts, cur)=>`<select name="${name}">${opts.map(([v,l])=>`<option value="${esc(v)}" ${String(cur||'') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    openModal('Call before delivery', `${this.about(o)}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${String(o.phone||'').trim() ? `<a class="btn sm" href="tel:${esc(String(o.phone).replace(/[^\d+]/g,''))}">Call ${esc(o.phone)}</a>` : '<span class="muted small">No phone on the order.</span>'}</div>
+      <div class="two">
+        <label class="field">First order with Rexius?${sel('wFirst', [['','Not asked yet'],['yes','Yes, first time'],['no','No, has ordered before']], o.firstOrder)}</label>
+        <label class="field">What are they working on?<input type="text" name="wProject" maxlength="160" value="${esc(o.project||'')}"></label>
+      </div>
+      <div class="two">
+        <label class="field">Where do they want it dropped?<input type="text" name="wDrop" maxlength="200" value="${esc(o.dropSpot||'')}"></label>
+        <label class="field">Access notes for the driver<input type="text" name="wAccess" maxlength="200" value="${esc(o.access||'')}"></label>
+      </div>
+      <label class="field">Notes from the call <span class="muted">(optional)</span><input type="text" name="wNote" maxlength="200"></label>
+      <div class="small" id="wHint" style="color:var(--crit);min-height:1.3em"></div>`, [
+      {label:'Cancel', cls:'ghost', onClick:closeModal},
+      {label:'Could not reach them', cls:'ghost', onClick:()=>{ o.welcomeTries = (o.welcomeTries||0) + 1; this.followSaved(o, 'Noted — it stays on the list'); }},
+      {label:'Spoke with them', cls:'primary', onClick:(m)=>{
+        if(!val(m,'wFirst')){ m.querySelector('#wHint').textContent = 'Ask if this is their first order.'; return; }
+        Object.assign(o, {firstOrder:val(m,'wFirst'), project:val(m,'wProject').trim(), dropSpot:val(m,'wDrop').trim(), access:val(m,'wAccess').trim()});
+        o.firstAskedAt = o.firstAskedAt || new Date().toISOString();
+        o.welcome = {at:new Date().toISOString(), by:this.me(), note:val(m,'wNote').trim()};
+        logActivity('edited', o, `called before delivery by ${this.who(this.me())}`);
+        this.followSaved(o, 'Call saved');
+      }}]);
+  },
+  renderFollow(){
+    const box = document.getElementById('fuBody'); if(!box) return;
+    const t = todayISO(), wel = this.welcomeOpen(), open = this.followOpen(), due = open.filter(o=>this.followDue(o) <= t), soon = open.filter(o=>this.followDue(o) > t);
+    const done = (DB.orders||[]).filter(o=>this.wantsFollow(o) && o.follow && o.follow.closed && String(o.follow.closedAt||'').slice(0,10) >= addDays(t, -14))
+      .sort((a,b)=>String(b.follow.closedAt).localeCompare(String(a.follow.closedAt)));
+    const tag = o=>o.firstOrder === 'yes' ? ` <span class="chip new">First order</span> <span class="chip">${esc(this.who(this.lead()))}'s</span>` : '';
+    const tbl = (head, rows, none)=>rows.length ? `<div style="overflow-x:auto"><table><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : `<div class="empty" style="padding:14px">${esc(none)}</div>`;
+    const fRow = o=>{ const d = this.followDue(o), n = ((o.follow||{}).tries||[]).length;
+      return `<tr><td>${d < t ? `<span class="chip late">overdue</span> ${esc(prettyDate(d))}` : (d === t ? '<span class="chip early">today</span>' : esc(prettyDate(d)))}</td>
+        <td><b>${esc(o.customer||'')}</b>${tag(o)}</td><td>${esc(o.phone||'')}</td><td>${esc(prettyDate(this.doneDay(o)))} — ${esc(this.load(o))}</td>
+        <td>${n ? `tried ${n === 1 ? 'once' : n + ' times'}` : ''}</td><td><button type="button" class="btn sm primary" data-follow="${esc(o.id)}">Follow up</button></td></tr>`; };
+    box.innerHTML =
+      histCard('Before delivery — customers to call', wel.length ? `${wel.length} to call` : 'none waiting',
+        tbl(['Delivery day','Customer','Phone','Why','',''], wel.map(o=>`<tr><td>${esc(o.schedDate ? prettyDate(o.schedDate) : 'not booked yet')}</td><td><b>${esc(o.customer||'')}</b></td><td>${esc(o.phone||'')}</td>
+          <td>${esc(this.welcomeWhy(o))}</td><td>${o.welcomeTries ? `tried ${o.welcomeTries === 1 ? 'once' : o.welcomeTries + ' times'}` : ''}</td><td><button type="button" class="btn sm primary" data-welcome="${esc(o.id)}">Log the call</button></td></tr>`),
+          'No first-time or web customers are waiting for a call.')) +
+      histCard('After delivery — follow-ups due', due.length ? `${due.length} due` : 'all caught up',
+        tbl(['Due','Customer','Phone','Delivered','',''], due.map(fRow), 'Nothing is due. A delivery shows here the working day after it is confirmed.')) +
+      (soon.length ? histCard('Coming up', `${soon.length} delivered, due later`, tbl(['Due','Customer','Phone','Delivered','',''], soon.map(fRow), '')) : '') +
+      histCard('Done in the last two weeks', `${done.length}`,
+        tbl(['Closed','Customer','By','Rating','What they said','Needs more'], done.map(o=>{ const f = o.follow;
+          return `<tr data-done="${esc(o.id)}" style="cursor:pointer"><td>${esc(prettyDate(String(f.closedAt).slice(0,10)))}</td><td>${esc(o.customer||'')}</td><td>${esc(f.reached ? this.who(f.by) : '—')}</td>
+            <td>${f.reached ? (f.rating ? `<b>${f.rating}</b> of 5` : '<span class="muted">not given</span>') : '<span class="muted">not reached</span>'}</td>
+            <td>${esc(f.comment||'')}${f.praise ? ` <span class="chip ok">praised ${esc(f.praise)}</span>` : ''}</td><td>${f.more ? `<b>${esc(f.more)}</b>` : ''}</td></tr>`; }),
+          'No follow-ups have been finished yet.'));
+    box.querySelectorAll('[data-follow]').forEach(b=>b.onclick = ()=>this.openFollow(orderById(b.dataset.follow)));
+    box.querySelectorAll('[data-welcome]').forEach(b=>b.onclick = ()=>this.openWelcome(orderById(b.dataset.welcome)));
+    box.querySelectorAll('[data-done]').forEach(r=>r.onclick = ()=>editOrder(r.dataset.done));
   },
   wire(){
     const p = $('#scPrev'), n = $('#scNext'), t = $('#scThis');
