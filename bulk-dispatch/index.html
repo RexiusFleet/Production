@@ -13530,16 +13530,21 @@ const Goals = {
     const tbl = (head, rows, none)=>rows.length ? `<div style="overflow-x:auto"><table><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : `<div class="empty" style="padding:14px">${esc(none)}</div>`;
     const fRow = o=>{ const d = this.followDue(o), n = ((o.follow||{}).tries||[]).length;
       return `<tr><td>${d < t ? `<span class="chip late">overdue</span> ${esc(prettyDate(d))}` : (d === t ? '<span class="chip early">today</span>' : esc(prettyDate(d)))}</td>
-        <td><b>${esc(o.customer||'')}</b>${tag(o)}</td><td>${esc(o.phone||'')}</td><td>${esc(prettyDate(this.doneDay(o)))} — ${esc(this.load(o))}</td>
+        <td><b>${esc(o.customer||'')}</b>${tag(o)}<div class="small" style="white-space:nowrap">${esc(o.phone||'no phone')}</div></td><td>${esc(o.address||'—')}</td>
+        <td>${esc(prettyDate(this.doneDay(o)))}</td><td>${esc((productOf(o)||{}).name || o.productNote || '—')}</td><td style="white-space:nowrap">${esc(num(o.yards))} yd</td>
         <td>${n ? `tried ${n === 1 ? 'once' : n + ' times'}` : ''}</td><td><button type="button" class="btn sm primary" data-follow="${esc(o.id)}">Follow up</button></td></tr>`; };
     box.innerHTML =
       histCard('Before delivery — customers to call', wel.length ? `${wel.length} to call` : 'none waiting',
-        tbl(['Delivery day','Customer','Phone','Why','',''], wel.map(o=>`<tr><td>${esc(o.schedDate ? prettyDate(o.schedDate) : 'not booked yet')}</td><td><b>${esc(o.customer||'')}</b></td><td>${esc(o.phone||'')}</td>
-          <td>${esc(this.welcomeWhy(o))}</td><td>${o.welcomeTries ? `tried ${o.welcomeTries === 1 ? 'once' : o.welcomeTries + ' times'}` : ''}</td><td><button type="button" class="btn sm primary" data-welcome="${esc(o.id)}">Log the call</button></td></tr>`),
+        tbl(['Delivery','Customer','Address','Material','Volume','Drop location','Why','',''], wel.map(o=>{ const pr = this.promise(o), prod = productOf(o);
+          return `<tr><td style="white-space:nowrap">${esc(pr ? this.say(pr) : (o.schedDate ? prettyDate(o.schedDate) : 'not booked yet'))}</td>
+          <td><b>${esc(o.customer||'')}</b><div class="small" style="white-space:nowrap">${esc(o.phone||'no phone')}</div>${o.email ? `<div class="small muted">${esc(o.email)}</div>` : ''}</td>
+          <td>${esc(o.address||'—')}</td><td>${esc(prod ? prod.name : (o.productNote || '—'))}</td><td style="white-space:nowrap">${esc(num(o.yards))} yd</td>
+          <td>${o.dropSpot ? esc(o.dropSpot) + (o.access ? `<div class="small muted">${esc(o.access)}</div>` : '') : '<span class="muted">not asked yet</span>'}</td>
+          <td>${esc(this.welcomeWhy(o))}${o.notes ? `<div class="small muted">Notes: ${esc(o.notes)}</div>` : ''}</td><td>${o.welcomeTries ? `tried ${o.welcomeTries === 1 ? 'once' : o.welcomeTries + ' times'}` : ''}</td><td><button type="button" class="btn sm primary" data-welcome="${esc(o.id)}">Log the call</button></td></tr>`; }),
           'No first-time or web customers are waiting for a call.')) +
       histCard('After delivery — follow-ups due', due.length ? `${due.length} due` : 'all caught up',
-        tbl(['Due','Customer','Phone','Delivered','',''], due.map(fRow), 'Nothing is due. A delivery shows here the working day after it is confirmed.')) +
-      (soon.length ? histCard('Coming up', `${soon.length} delivered, due later`, tbl(['Due','Customer','Phone','Delivered','',''], soon.map(fRow), '')) : '') +
+        tbl(['Due','Customer','Address','Delivered','Material','Volume','',''], due.map(fRow), 'Nothing is due. A delivery shows here the working day after it is confirmed.')) +
+      (soon.length ? histCard('Coming up', `${soon.length} delivered, due later`, tbl(['Due','Customer','Address','Delivered','Material','Volume','',''], soon.map(fRow), '')) : '') +
       histCard('Done in the last two weeks', `${done.length}`,
         tbl(['Closed','Customer','By','Rating','What they said','Needs more'], done.map(o=>{ const f = o.follow;
           return `<tr data-done="${esc(o.id)}" style="cursor:pointer"><td>${esc(prettyDate(String(f.closedAt).slice(0,10)))}</td><td>${esc(o.customer||'')}</td><td>${esc(f.reached ? this.who(f.by) : '—')}</td>
