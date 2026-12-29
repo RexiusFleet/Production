@@ -2028,7 +2028,7 @@
         (c.needs && (st.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn" data-zok="' + esc(z.id) + '" data-sig="' + esc(c.sig) + '" data-step="' + (st.second ? 'second' : 'first') + '">' + (st.second ? 'Confirm (' + esc(STEP.second) + ')' : 'Confirm this size') + '</button> ' : '') +
         (c.isBase && c.has ? mixApproveBtn(mixSt) : '') +
         '<button type="button" class="btn sm" data-zedit="' + esc(z.id) + '" title="Change the yards of this run size">Edit</button> ' +
-        (z.board_product_id || c.isBase ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
+        (z.board_product_id || (c.isBase && zs.length < 2) ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
     }), mixAt = zs.filter(function (z) { return Number(z.yards) < baseY; }).length;
     if (mixRow) rowHtml.splice(mixAt, 0, mixRow);
     $('#sizeRows').innerHTML = rowHtml.length ? rowHtml.join('') : '<tr><td colspan="5" class="empty">' + (S.sizesErr ? 'The run sizes could not be read: ' + esc(S.sizesErr) : 'No run sizes yet. Add the sizes this mix is made at.') + '</td></tr>';
@@ -2051,7 +2051,8 @@
         (cc && cc.needs && (cst.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn runok" data-zok="' + esc(cur.id) + '" data-sig="' + esc(cc.sig) + '" data-step="' + (cst.second ? 'second' : 'first') + '">Confirm the ' + esc(qty(cur.yards)) + ' yd size' + (cst.second ? ' (' + esc(STEP.second) + ')' : '') + '</button>' : '') +
         (onMix && baseY && recipe.lines.length ? mixApproveBtn(mixSt, 'runok') : '') +
         (cur && E.sizeEdit === cur.id ? '<span class="runedit">Change the ' + esc(qty(cur.yards)) + ' yd size to <input class="numin" data-zval="' + esc(cur.id) + '" inputmode="decimal" value="' + esc(qty(cur.yards)) + '" aria-label="New run size in yards"> yd <button type="button" class="btn sm addbtn" data-zsave="1">Save</button> <button type="button" class="btn sm" data-zcancel="1">Cancel</button></span>'
-          : cur ? '<button type="button" class="btn sm" data-zedit="' + esc(cur.id) + '">Change this size</button>' + (cur.board_product_id ? '' : '<button type="button" class="btn sm runrm" data-zrm="' + esc(cur.id) + '">Delete this size</button>') : '') +
+          : cur ? '<button type="button" class="btn sm" data-zedit="' + esc(cur.id) + '">Change this size</button>' + (cur.board_product_id ? '' : '<button type="button" class="btn sm runrm" data-zrm="' + esc(cur.id) + '">Delete this size</button>')
+          : (function () { var bz = onMix ? zs.find(function (z) { return Math.abs(Number(z.yards) - baseY) < 0.005; }) : null; return bz && !bz.board_product_id && zs.length > 1 ? '<button type="button" class="btn sm runrm" data-zrm="' + esc(bz.id) + '">Delete this size</button>' : ''; })()) +
         '<span class="runhelp">Numbers typed on a size stay with that size.</span>';
     }
     var run = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null;
@@ -2082,6 +2083,16 @@
         l.packs = Object.assign({}, l.packs); if (npre) l.packs[npre + k.slice(pre.length)] = Object.assign({}, l.packs[k], { _auto: 1 }); delete l.packs[k];
       });
     });
+  }
+  /* No size is special: the one the recipe is kept at can go when another run size takes its place.
+     On an approved or waiting mix that other size has to be confirmed itself. */
+  function isBaseSize(z) { return !!z && num(E.yards) > 0 && Math.abs(Number(z.yards) - num(E.yards)) < 0.005; }
+  function takeOverSize(z) {
+    var others = sizesOf(E.id).filter(function (x) { return x.id !== z.id; }).reverse(), st = (mixById(E.id) || {}).status;
+    if (!others.length) return { why: 'A mix needs at least one run size. Add another run size before deleting this one.' };
+    var recipe = editorRecipe(), baseY = num(E.yards), done = others.filter(function (x) { return sizeCheck(recipe, baseY, x).done; });
+    if (st === 'pending' || st === 'active') return done.length ? { keep: done[0] } : { why: 'Confirm another run size first: an approved mix needs at least one approved run size.' };
+    return { keep: done[0] || others[0] };
   }
   async function changeRunYards(id, raw) {
     var y = num(raw), hint = $('#sizeHint'), z = S.sizes.find(function (x) { return x.id === id; }); hint.textContent = '';
@@ -2118,6 +2129,16 @@
       if (E.sizeDel.step === 1) { E.sizeDel.step = 2; drawCalc(); return; }
       var gone = S.sizes.find(function (x) { return x.id === E.sizeDel.id; }); E.sizeDel = null;
       try {
+        if (gone && isBaseSize(gone)) {
+          /* the recipe moves onto another run size, then this one goes; the server does both in one step */
+          var over = takeOverSize(gone); if (!over.keep) { hint.textContent = over.why; drawCalc(); return; }
+          if (isDirty()) { if (canAuto()) await saveMix('auto'); if (isDirty()) { hint.textContent = 'Save the mix first, then delete the run size.'; drawCalc(); return; } }
+          var mid = E.id, gy = qty(gone.yards);
+          must(await db.rpc('delete_base_size', { p_mix: mid, p_keep: over.keep.id }));
+          try { window.localStorage.setItem('mm.run.' + mid, ''); } catch (e2) { /* no storage */ }
+          E = null; await load(); openEditor(mixById(mid)); toast('The ' + gy + ' yd run size was deleted.');
+          return;
+        }
         if (gone) {
           if (E.runId === gone.id) setRun('');
           must(await db.from('mix_sizes').delete().eq('id', gone.id));
@@ -2142,7 +2163,11 @@
         var zSecond = !!zc && zc.second;
         if (zSecond && !S.can.second) { hint.textContent = 'This size is outside the preapproved bounds, so ' + STEP.second + ' confirms it.'; return; }
         okb.disabled = true; must(await db.rpc('confirm_mix_size', { p_size: okb.dataset.zok, p_sig: okb.dataset.sig, p_step: zSecond ? 'second' : 'first' }));
-      } else if (rm) { E.sizeDel = { id: rm.dataset.zrm, step: 1 }; E.sizeEdit = ''; drawCalc(); return; }
+      } else if (rm) {
+        var rz = S.sizes.find(function (x) { return x.id === rm.dataset.zrm; });
+        if (isBaseSize(rz)) { var to = takeOverSize(rz); if (!to.keep) { hint.textContent = to.why; return; } }
+        E.sizeDel = { id: rm.dataset.zrm, step: 1 }; E.sizeEdit = ''; drawCalc(); return;
+      }
       else if (e.target.id === 'sizeAdd') {
         var y = num($('#sizeNew').value); if (!(y > 0)) { hint.textContent = 'Enter the run size in yards.'; return; }
         if (sizesOf(E.id).some(function (z) { return Number(z.yards) === y; })) { hint.textContent = 'That size is already listed.'; return; }
