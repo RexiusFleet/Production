@@ -171,6 +171,13 @@ tr.subrow + tr:not(.subrow) td{border-top:1px solid var(--line)}
 .subtabs a{white-space:nowrap;padding:5px 11px;border:1px solid var(--line);border-radius:999px;font-size:.84rem;font-weight:600;color:var(--muted);text-decoration:none;background:var(--surface)}
 .subtabs a:hover{color:var(--ink);border-color:var(--ink)}
 .subtabs a[aria-current=page]{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+/* the sourcing form: one numbered question per block */
+.srcq{display:grid;gap:8px;margin-top:8px}
+.srcq .row{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:.9rem}
+.srcq input,.srcq select,.srcq textarea{padding:7px 9px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);font:inherit;font-size:.9rem}
+.srcq textarea{width:100%;resize:vertical;line-height:1.4}
+.srcq input[inputmode=decimal]{text-align:right;font-family:var(--f-mono)}
+.srcq ::placeholder{color:var(--muted);opacity:.6}
 /* where an ingredient goes: sold (green), made into (amber), in mixes (blue) */
 .go{display:inline-block;border:1px solid var(--line);border-radius:3px;padding:1px 6px;margin:0 4px 3px 0;font:inherit;font-size:.78rem;white-space:nowrap;background:none}
 .go.sell{color:var(--ok);border-color:var(--ok)}.go.make{color:var(--warn);border-color:var(--warn)}.go.mix{color:var(--accent);border-color:var(--accent)}
@@ -318,6 +325,7 @@ table.sheet8 td{vertical-align:top}
 <div class="wrap" id="weights" role="region" aria-label="Weights" hidden></div>
 <div class="wrap" id="testing" role="region" aria-label="Testing" hidden></div>
 <div id="modalRoot"></div>
+<datalist id="orderTypes"><option value="Full truckload"><option value="Partial truckload (LTL)"><option value="Pallets"><option value="Bulk"><option value="Capacity (as much as they can supply)"><option value="Totes"><option value="Will call"></datalist>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="suptag.js?v=1"></script>
 <script src="products.js?v=9"></script>
@@ -327,7 +335,7 @@ table.sheet8 td{vertical-align:top}
 <script src="suppliers.js?v=2"></script>
 <script src="overview.js?v=1"></script>
 <script src="mixing.js?v=3"></script>
-<script src="sourcing.js?v=1"></script>
+<script src="sourcing.js?v=2"></script>
 <script src="receiving.js?v=2"></script>
 <script src="../inventory-ids/match.js?v=1"></script>
 <script src="../inventory-ids/flow.js?v=3"></script>
