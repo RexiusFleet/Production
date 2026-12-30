@@ -231,7 +231,7 @@
     return '<span class="tag warn">Reserved</span> ' + esc(i.reserved.map(custName).filter(Boolean).join(', ') || 'a customer');
   }
   async function reload(msg) {
-    try { S.items = await fetchItems(); if (!S.counting) { rows(); setupBar(); } if (msg) toast(msg); }
+    try { S.items = await fetchItems(); if (!S.counting) { rows(); setupBar(); } if (msg) toast(msg); if (msg && window.RexiusIngredients && window.RexiusIngredients.refresh) window.RexiusIngredients.refresh(); }
     catch (err) { toast(R.friendly(err)); }
   }
   function failScreen(err) {
@@ -987,5 +987,12 @@
     });
   }
   /* Another tab added an item (Mix Maker Ingredients): show it here too, if this tab has been opened. */
-  window.RexiusFert = { reload: function () { if (S.items && $('#f-q')) reload(); } };
+  /* Open one item's window from another view (Ingredients > All ingredients). */
+  async function editItem(id) {
+    if (!S.loaded) await start(); else { try { S.items = await fetchItems(); } catch (e) { /* keep what is loaded */ } }
+    if (!S.loaded || !S.items) return 'failed';
+    var i = byId(id); if (!i) return 'missing';
+    itemDialog(i); return 'ok';
+  }
+  window.RexiusFert = { reload: function () { if (S.items && $('#f-q')) reload(); }, edit: editItem };
 })();

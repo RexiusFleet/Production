@@ -39,11 +39,14 @@
   function byId(id) { return S.products.find(function (p) { return p.id === id; }); }
 
   var HAS_CF = false;
+  var SALES = ['retail-yard', 'bulk-dispatch', 'blower', 'specialty'];   /* the apps that sell a product as it is */
   async function load() {
     var res = await Promise.all([core.from('products').select('*').order('name'), core.from('bulk_inventory').select('*'),
                                  core.from('product_suppliers').select('*'), core.from('suppliers').select('id,name,active'),
                                  core.from('product_apps').select('*'), core.from('apps').select('slug,name')]);
-    var inv = {}, supName = {}, sups = {}, appName = {}, apps = {};
+    var inv = {}, supName = {}, sups = {}, appName = {}, apps = {}, slugs = {};
+    S.channels = (res[5].data || []).filter(function (a) { return SALES.indexOf(a.slug) !== -1; }).sort(function (a, b) { return SALES.indexOf(a.slug) - SALES.indexOf(b.slug); });
+    (res[4].data || []).forEach(function (a) { (slugs[a.product_id] = slugs[a.product_id] || []).push(a.app_slug); });
     (res[5].data || []).forEach(function (a) { appName[a.slug] = a.name; });
     (res[4].data || []).forEach(function (a) { if (appName[a.app_slug]) (apps[a.product_id] = apps[a.product_id] || []).push(appName[a.app_slug]); });
     must(res[1]).forEach(function (b) { inv[b.product_id] = b; });
@@ -55,7 +58,7 @@
       (sups[l.product_id] = sups[l.product_id] || []).push({ id: l.supplier_id, name: supName[l.supplier_id], primary: l.is_primary, notes: l.notes || '' });
     });
     Object.keys(sups).forEach(function (k) { sups[k].sort(function (a, b) { return (b.primary - a.primary) || a.name.localeCompare(b.name); }); });
-    S.products = must(res[0]).map(function (p) { return Object.assign({}, p, { inv: inv[p.id] || {}, sups: sups[p.id] || [], apps: (apps[p.id] || []).sort() }); });
+    S.products = must(res[0]).map(function (p) { return Object.assign({}, p, { inv: inv[p.id] || {}, sups: sups[p.id] || [], apps: (apps[p.id] || []).sort(), slugs: slugs[p.id] || [] }); });
   }
   /* The supplier column: every supplier of the product as a tag, primary first. */
   function supCell(p) {
@@ -209,6 +212,7 @@
   async function everywhere(msg) {
     await reload();
     if (window.RexiusProductsIO && window.RexiusProductsIO.reload) window.RexiusProductsIO.reload();
+    if (window.RexiusIngredients && window.RexiusIngredients.refresh) window.RexiusIngredients.refresh();
     if (msg) toast(msg);
   }
   /* Where a product is in use: the apps it is ticked for, and saved mixes. */
@@ -237,6 +241,8 @@
       (HAS_CF ? '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-cf"' + (b.measure_in_cf ? ' checked' : '') + '> Can be measured by the cubic foot <span class="muted">— a mix can take it in cu ft as well as yards</span></label>' : '') +
       '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-lbs"' + (b.measure_in_lbs ? ' checked' : '') + '> Weighed as well <span class="muted">— batch and mix sheets show pounds next to yards (needs Lbs per yard)</span></label>' +
       '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-mix"' + (b.in_mixes ? ' checked' : '') + '> In Mix Maker <span class="muted">— offered as a bulk ingredient in a recipe</span></label>' +
+      ((S.channels || []).length ? '<div class="field full"><span>Sold as is through <small>(tick each sales channel that offers it)</small></span><span style="display:flex;flex-wrap:wrap;gap:6px 16px;font-weight:400">' +
+        S.channels.map(function (a) { return '<label class="chk"><input type="checkbox" data-ch="' + esc(a.slug) + '"' + ((p.slugs || []).indexOf(a.slug) !== -1 ? ' checked' : '') + '> ' + esc(a.name === 'Blower Scheduler' ? 'Blowers' : a.name) + '</label>'; }).join('') + '</span></div>' : '') +
       '<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="bp-active"' + (p.active ? ' checked' : '') + '> Active <span class="muted">— untick to hide it everywhere without deleting it</span></label>' +
       '</form><div class="hint" id="bp-hint" role="alert"></div>' +
       '<div class="actions">' + (isNew ? '' : '<button class="btn danger" id="bp-del" type="button">Delete</button>') +
@@ -266,8 +272,15 @@
       /* Typing a cost counts as checking it; leaving it alone keeps its "check" flag. */
       if (cost !== (b.cost_per_yard == null ? null : Number(b.cost_per_yard))) { inv.cost_per_yard = cost; inv.needs_cost_check = false; }
       var r2 = await core.from('bulk_inventory').upsert(inv, { onConflict: 'product_id' });
+      /* sales channels: only the boxes that changed */
+      var chErr = null, boxes = m.querySelectorAll('[data-ch]');
+      for (var c = 0; c < boxes.length; c++) {
+        var slug = boxes[c].dataset.ch, had = (p.slugs || []).indexOf(slug) !== -1; if (boxes[c].checked === had) continue;
+        var r3 = boxes[c].checked ? await core.from('product_apps').upsert({ product_id: r.data.id, app_slug: slug }) : await core.from('product_apps').delete().eq('product_id', r.data.id).eq('app_slug', slug);
+        if (r3.error) chErr = r3.error;
+      }
       closeModal();
-      await everywhere(r2.error ? 'Product saved, but its cost and mix details were not: ' + R.friendly(r2.error) : isNew ? 'Product added.' : 'Saved.');
+      await everywhere(chErr ? 'Product saved, but its sales channels were not: ' + R.friendly(chErr) : r2.error ? 'Product saved, but its cost and mix details were not: ' + R.friendly(r2.error) : isNew ? 'Product added.' : 'Saved.');
     });
 
     if (isNew) return;
@@ -303,5 +316,13 @@
     });
   }
 
-  window.RexiusBulk = { show: show, reload: reload };
+  /* Open one product's edit window from another view (Ingredients > All ingredients). */
+  async function edit(id) {
+    if (!S.loaded) await show(); else await load();
+    if (!S.loaded) return 'failed';
+    if (!S.me.is_admin) return 'no';
+    var p = byId(id); if (!p) return 'missing';
+    productDialog(p); return 'ok';
+  }
+  window.RexiusBulk = { show: show, reload: reload, edit: edit };
 })();

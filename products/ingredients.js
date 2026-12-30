@@ -25,7 +25,7 @@
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core'), M = window.RexiusInvMatch;
   var view = $('#ingredients'), idsView = $('#invids'), flowView = $('#prodflow'), modalRoot = $('#modalRoot');
-  var S = { rows: [], items: [], byId: {}, canId: false, admin: false, canRcv: false, costs: false, built: {}, q: '', f: '', by: 'line', iq: '', iff: '', fq: '', asOf: null, cols: 'stock', into: {} };
+  var S = { rows: [], items: [], byId: {}, canId: false, admin: false, team: false, canRcv: false, costs: false, built: {}, q: '', f: '', by: 'line', iq: '', iff: '', fq: '', asOf: null, cols: 'stock', into: {} };
   try { S.by = window.localStorage.getItem('products.ing.by') === 'id' ? 'id' : 'line'; S.cols = window.localStorage.getItem('products.ing.cols') === 'goes' ? 'goes' : 'stock'; } catch (e) { /* no storage */ }
 
   function qty(v) { return v == null ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
@@ -46,11 +46,11 @@
   /* ---------- load (shared by the three views; re-read on each visit) ---------- */
   async function load() {
     var res = await Promise.all([core.rpc('ingredient_lines'), core.from('inventory_items').select('invt_id,descr').order('invt_id'),
-      core.rpc('can_edit_inventory_ids'), core.rpc('is_admin'), core.rpc('can_receive')]);
+      core.rpc('can_edit_inventory_ids'), core.rpc('is_admin'), core.rpc('can_receive'), core.rpc('can_count_fert')]);
     if (res[0].error) throw res[0].error;
     S.items = res[1].error ? [] : (res[1].data || []).map(function (x) { return { id: x.invt_id, descr: x.descr }; });   /* no list: still works, without names or suggestions */
     S.byId = {}; S.items.forEach(function (x) { S.byId[x.id.toLowerCase()] = x; });
-    S.canId = !res[2].error && res[2].data === true; S.admin = !res[3].error && res[3].data === true; S.canRcv = !res[4].error && res[4].data === true;
+    S.canId = !res[2].error && res[2].data === true; S.admin = !res[3].error && res[3].data === true; S.canRcv = !res[4].error && res[4].data === true; S.team = !res[5].error && res[5].data === true;
     var names = {}; (res[0].data || []).forEach(function (r) { names[norm(r.name)] = (names[norm(r.name)] || 0) + 1; });
     S.rows = (res[0].data || []).map(function (r) {
       return Object.assign({}, r, { inventory_id: r.inventory_id || '', line: r.name + (names[norm(r.name)] > 1 && r.unit ? ' | ' + r.unit : ''),
@@ -81,7 +81,7 @@
     view.innerHTML =
       '<div class="head"><h1>Ingredients</h1><span class="count" id="ig-count"></span></div>' +
       '<p class="muted" style="margin:0 0 10px">Everything we purchase: packaged ingredients and bulk materials, each with its inventory ID. ' +
-      (S.canId ? 'Type an inventory ID in its box; it saves when you move on. ' : '') + 'What was bought comes from Receiving. Supplier, package and cost are changed under Packaged &amp; fertilizers or Bulk materials.</p>' +
+      (S.canId ? 'Type an inventory ID in its box; it saves when you move on. ' : '') + 'What was bought comes from Receiving. Click a name to see where it goes; Edit opens the rest of a line\'s details.</p>' +
       '<div class="tools"><input type="search" id="ig-q" placeholder="Search ingredient, supplier or inventory ID" aria-label="Search ingredients">' +
       '<select id="ig-f" aria-label="Show"><option value="">Everything</option><option value="packaged">Packaged</option><option value="bulk">Bulk</option>' +
       '<option value="-noid">No inventory ID yet</option><option value="-nosup">No supplier yet</option><option value="-nowt">Bulk with no weight yet</option><option value="-made">Made from other products</option><option value="-bought">Has purchases recorded</option>' +
@@ -99,7 +99,9 @@
     list.addEventListener('change', function (e) { if (e.target.matches('.idin')) saveId(e.target); else if (e.target.matches('.wt')) saveWt(e.target); });
     list.addEventListener('click', function (e) {
       var u = e.target.closest('[data-use]'), p = e.target.closest('[data-prod]'), c = e.target.closest('[data-chain]');
-      if (c) chain(rowOf(c.dataset.chain));
+      var ed = e.target.closest('[data-editline]');
+      if (ed) editLine(rowOf(ed.dataset.editline));
+      else if (c) chain(rowOf(c.dataset.chain));
       else if (u) { var box = list.querySelector('.idin[data-ref="' + u.dataset.ref + '"]'); if (box) { box.value = u.dataset.use; saveId(box); } }
       else if (p) prodDialog(rowOf(p.dataset.prod));
     });
@@ -152,6 +154,17 @@
     return S.admin ? '<input class="wt" inputmode="decimal" autocomplete="off" data-ref="' + esc(r.ref) + '" value="' + esc(v) + '" aria-label="' + esc('Pounds per yard for ' + r.name) + '">'
       : (v === '' ? '<span class="warntext">None yet</span>' : '<span class="mono">' + esc(qty(v)) + '</span>');
   }
+  /* One Edit for every line: it opens the form the line lives in (a packaged item, or a bulk product with its sales channels). */
+  function canEdit(r) { return r.kind === 'bulk' ? S.admin : S.team; }
+  async function editLine(r) {
+    if (!r || !canEdit(r)) return;
+    var tool = r.kind === 'bulk' ? window.RexiusBulk : window.RexiusFert;
+    if (!tool || !tool.edit) { toast('The edit form did not load. Reload the page.'); return; }
+    closeModal();
+    var res = await tool.edit(r.ref.slice(2));
+    if (res === 'missing') toast('That line could not be found. Reload the page.');
+    else if (res !== 'ok') toast('The edit form could not be opened.');
+  }
   function chips(list, cls, none) { return list.length ? list.map(function (x) { return '<span class="go ' + cls + '">' + esc(x) + '</span>'; }).join('') : '<span class="muted">' + none + '</span>'; }
   function intoChips(r, none) {
     var l = intoOf(r); return l.length ? l.map(function (x) { return '<button type="button" class="go make" data-chain="' + esc(x.ref) + '" title="See where ' + esc(x.line) + ' goes">' + esc(x.line) + '</button>'; }).join('') : '<span class="muted">' + none + '</span>';
@@ -172,7 +185,8 @@
   }
   function cells(r) {
     return '<td class="name"><button type="button" class="namebtn" data-chain="' + esc(r.ref) + '" title="See where it comes from and where it goes"><b>' + esc(r.name) + '</b></button> <span class="muted">' + esc(r.unit || '') + '</span><span class="sub">' + tags(r) + '</span>' + madeFrom(r) + '</td>' +
-      '<td class="id">' + idInner(r) + '</td>' + (S.cols === 'goes' ? goesCells(r) : stockCells(r));
+      '<td class="id">' + idInner(r) + '</td>' + (S.cols === 'goes' ? goesCells(r) : stockCells(r)) +
+      (S.team || S.admin ? '<td class="n">' + (canEdit(r) ? '<button type="button" class="btn sm" data-editline="' + esc(r.ref) + '" aria-label="' + esc('Edit ' + r.line) + '">Edit</button>' : '') + '</td>' : '');
   }
   function count(n) {
     var ids = {}, none = 0; S.rows.forEach(function (r) { if (r.inventory_id) ids[r.inventory_id.toLowerCase()] = 1; else none++; });
@@ -185,7 +199,7 @@
   }
   function draw() {
     var goes = S.cols === 'goes', rows = shown(), head = '<thead><tr><th>Ingredient</th><th>Inventory ID</th>' + (goes ? '<th>Sold as is</th><th>Made into</th><th>In mixes</th>'
-      : '<th>Supplier</th><th class="n">On hand</th><th class="n">Lbs per yard</th><th class="n">Bought</th>' + (S.costs ? '<th class="n">Paid</th><th class="n">Cost on file</th>' : '')) + '</tr></thead>';
+      : '<th>Supplier</th><th class="n">On hand</th><th class="n">Lbs per yard</th><th class="n">Bought</th>' + (S.costs ? '<th class="n">Paid</th><th class="n">Cost on file</th>' : '')) + (S.team || S.admin ? '<th></th>' : '') + '</tr></thead>';
     count(rows.length);
     if (!rows.length) { $('#ig-list').innerHTML = '<p class="muted">Nothing matches.</p>'; return; }
     if (S.by === 'line') { $('#ig-list').innerHTML = '<div class="scroll"><table>' + head + '<tbody>' + rows.map(function (r) { return '<tr>' + cells(r) + '</tr>'; }).join('') + '</tbody></table></div>'; return; }
@@ -197,7 +211,7 @@
       var g = groups[k], b = bought(g), hit = S.byId[k];
       var label = (k ? '<span class="mono">' + esc(g[0].inventory_id) + '</span> ' + esc(hit ? hit.descr : g[0].inventory_name || '') : 'No inventory ID yet') + ' <span class="muted mono">' + g.length + (g.length === 1 ? ' line' : ' lines') + '</span>';
       return '<tr class="idgrp">' + (goes ? '<th colspan="5">' + label + '</th>' : '<th colspan="5">' + label + '</th>' +
-        '<th class="n mono">' + esc(b.text || '—') + '</th>' + (S.costs ? '<th class="n mono">' + (b.paid != null ? esc(money(b.paid)) : '') + '</th><th></th>' : '')) + '</tr>' +
+        '<th class="n mono">' + esc(b.text || '—') + '</th>' + (S.costs ? '<th class="n mono">' + (b.paid != null ? esc(money(b.paid)) : '') + '</th><th></th>' : '')) + (S.team || S.admin ? '<th></th>' : '') + '</tr>' +
         g.map(function (r) { return '<tr class="idline">' + cells(r) + '</tr>'; }).join('');
     }).join('') + '</tbody></table></div>';
   }
@@ -309,11 +323,12 @@
       '<div><div class="clab">This material</div>' + goesBox(r, true) + '</div><div class="carrow" aria-hidden="true">&rarr;</div>' +
       '<div><div class="clab">Becomes</div>' + (out.length ? out.map(function (x) { return goesBox(x, false); }).join('') : '<div class="cbox"><span class="muted">Nothing: it is not run through production</span></div>') + '</div></div>' +
       (mx.length ? '<div><div class="clab">Recipes that use it</div><div class="chips">' + mx.slice().sort().map(function (n) { return '<span class="go mix">' + esc(n) + '</span>'; }).join('') + '</div></div>' : '') +
-      '<div class="actions">' + (S.canId ? '<button type="button" class="btn" id="c-prod">' + (ins.length ? 'Change what it is made from' : 'It is made from other products') + '</button>' : '') + '<span class="sp"></span><button type="button" class="btn primary" id="c-close">Close</button></div>');
+      '<div class="actions">' + (canEdit(r) ? '<button type="button" class="btn" id="c-edit">Edit this line</button>' : '') + (S.canId ? '<button type="button" class="btn" id="c-prod">' + (ins.length ? 'Change what it is made from' : 'It is made from other products') + '</button>' : '') + '<span class="sp"></span><button type="button" class="btn primary" id="c-close">Close</button></div>');
     m.classList.add('wide');
     m.addEventListener('click', function (e) { var b = e.target.closest('[data-chain]'); if (b) chain(rowOf(b.dataset.chain)); });
     $('#c-close', m).addEventListener('click', closeModal);
     if ($('#c-prod', m)) $('#c-prod', m).addEventListener('click', function () { prodDialog(r); });
+    if ($('#c-edit', m)) $('#c-edit', m).addEventListener('click', function () { editLine(r); });
   }
 
   /* ---------- production: one or more products -> this product ---------- */
@@ -382,5 +397,7 @@
   }
   window.addEventListener('beforeunload', function () { var a = document.activeElement; if (a && a.matches && a.matches('.idin,.wt')) a.blur(); });
 
-  window.RexiusIngredients = { show: show, showIds: showIds, showFlow: showFlow };
+  /* another view saved a line: re-read whichever of these views is showing */
+  function refresh() { if (S.built.ing && !view.hidden) show(); else if (S.built.ids && !idsView.hidden) showIds(); else if (S.built.flow && !flowView.hidden) showFlow(); }
+  window.RexiusIngredients = { show: show, showIds: showIds, showFlow: showFlow, refresh: refresh };
 })();
