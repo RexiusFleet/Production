@@ -166,6 +166,16 @@ tr.subrow + tr:not(.subrow) td{border-top:1px solid var(--line)}
 .tabs a{white-space:nowrap;padding:8px 14px;font-family:var(--f-display);font-weight:700;font-size:1.05rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px}
 .tabs a:hover{color:var(--ink)}
 .tabs a[aria-current=page]{color:var(--ink);border-bottom-color:var(--accent)}
+/* the views inside one section: Ingredients has several, Testing has one (and then this row is hidden) */
+.subtabs{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px}
+.subtabs a{white-space:nowrap;padding:5px 11px;border:1px solid var(--line);border-radius:999px;font-size:.84rem;font-weight:600;color:var(--muted);text-decoration:none;background:var(--surface)}
+.subtabs a:hover{color:var(--ink);border-color:var(--ink)}
+.subtabs a[aria-current=page]{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+.embed{width:100%;height:calc(100vh - 190px);min-height:520px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+tr.idgrp th{background:var(--bg);text-align:left;font-weight:700}
+tr.idline td.name{padding-left:22px}
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chip{border:1px solid var(--line);border-radius:3px;padding:1px 6px;font-size:.78rem;white-space:nowrap}
+@media print{.subtabs{display:none!important}}
 
 /* fertilizer inventory */
 tr.grp th{position:static;background:var(--sunken);color:var(--ink);font-family:var(--f-display);font-weight:700;font-size:.98rem;letter-spacing:.06em;padding-block:6px}
@@ -246,17 +256,8 @@ table.sheet8 td{vertical-align:top}
 </style>
 </head>
 <body>
-<nav class="wrap tabs" id="tabs" aria-label="Sections" hidden>
-  <a href="#all" data-team hidden>All products</a>
-  <a href="#products">Available Products</a>
-  <a href="#mix" data-team hidden>Mix Maker Ingredients</a>
-  <a href="#bulk" data-team hidden>Bulk Inventory</a>
-  <a href="#cost" data-admin hidden>Cost &amp; Pricing</a>
-  <a href="#fertilizer" data-team hidden>Fertilizers</a>
-  <a href="#receiving" data-rcv hidden>Receiving</a>
-  <a href="#suppliers">Suppliers</a>
-  <a href="#sourcing" data-src hidden>Ingredient Sourcing</a>
-</nav>
+<nav class="wrap tabs" id="tabs" aria-label="Sections" hidden></nav>
+<nav class="wrap subtabs" id="subtabs" aria-label="In this section" hidden></nav>
 <main class="wrap" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <div class="wrap" id="bulk" role="region" aria-label="Bulk inventory" hidden></div>
 <div class="wrap" id="cost" role="region" aria-label="Cost and pricing" hidden></div>
@@ -267,18 +268,26 @@ table.sheet8 td{vertical-align:top}
 <div class="wrap" id="mixing" role="region" aria-label="Mix Maker ingredients" hidden></div>
 <div class="wrap" id="sourcing" role="region" aria-label="Ingredient sourcing" hidden></div>
 <div class="wrap" id="receiving" role="region" aria-label="Receiving" hidden></div>
+<div class="wrap" id="ingredients" role="region" aria-label="All ingredients" hidden></div>
+<div class="wrap" id="invids" role="region" aria-label="Inventory IDs" hidden></div>
+<div class="wrap" id="prodflow" role="region" aria-label="Production" hidden></div>
+<div class="wrap" id="weights" role="region" aria-label="Weights" hidden></div>
+<div class="wrap" id="testing" role="region" aria-label="Testing" hidden></div>
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="suptag.js?v=1"></script>
 <script src="products.js?v=9"></script>
 <script src="bulk.js?v=8"></script>
 <script src="cost.js?v=1"></script>
-<script src="fertilizer.js?v=22"></script>
+<script src="fertilizer.js?v=23"></script>
 <script src="suppliers.js?v=2"></script>
 <script src="overview.js?v=1"></script>
 <script src="mixing.js?v=3"></script>
 <script src="sourcing.js?v=1"></script>
-<script src="receiving.js?v=1"></script>
+<script src="receiving.js?v=2"></script>
+<script src="ingredients.js?v=1"></script>
+<script src="weights.js?v=1"></script>
+<script src="testing.js?v=1"></script>
 <script src="listupload.js?v=5"></script>
 </body>
 </html>

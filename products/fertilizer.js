@@ -64,29 +64,42 @@
   }
 
   /* ================= tabs ================= */
+  /* The tool is laid out by what it is for. Each section (top row) holds one or more views (second row);
+     every view keeps the address it always had, so old links and bookmarks still land in the right place. */
+  var ingView = $('#ingredients'), idsView = $('#invids'), flowView = $('#prodflow'), wtView = $('#weights'), testView = $('#testing'), subtabs = $('#subtabs');
+  function frame(el, src) { return function () { if (!el.firstChild) el.innerHTML = '<iframe class="embed" title="' + esc(el.getAttribute('aria-label')) + '" src="' + src + '"></iframe>'; }; }
+  function call(name) { return function () { if (window[name]) window[name].show(); }; }
+  var TOPS = [['ing', 'Ingredients'], ['prod', 'Production'], ['sale', 'For sale'], ['sup', 'Suppliers'], ['wt', 'Weights'], ['test', 'Testing']];
+  var VIEWS = [
+    { h: '#ingredients', top: 'ing', label: 'All ingredients', el: ingView, can: function () { return team; }, show: call('RexiusIngredients') },
+    { h: '#fertilizer', top: 'ing', label: 'Packaged & fertilizers', el: view, can: function () { return team; }, show: function () { if (!S.loaded) start(); } },
+    { h: '#bulk', top: 'ing', label: 'Bulk materials', el: bulkView, can: function () { return team; }, show: call('RexiusBulk') },
+    { h: '#mix', top: 'ing', label: 'In Mix Maker', el: mixView, can: function () { return team; }, show: call('RexiusMixing') },
+    { h: '#receiving', top: 'ing', label: 'Receiving', el: rcvView, can: function () { return canRcv; }, show: call('RexiusReceiving') },
+    { h: '#fertilizer-history', top: 'ing', label: 'Count history', el: histView, can: function () { return team; }, show: function () { historyTab(); } },   /* re-read each visit so a count just saved shows up */
+    { h: '#inventory-ids', top: 'ing', label: 'Inventory IDs', el: idsView, can: function () { return team; }, show: frame(idsView, '../inventory-ids/?embed=1#list') },
+    { h: '#production', top: 'prod', label: 'Production flow', el: flowView, can: function () { return team; }, show: frame(flowView, '../inventory-ids/?embed=1#flow') },
+    { h: '#products', top: 'sale', label: 'By sales channel', el: catalog, can: function () { return true; }, show: function () {} },
+    { h: '#all', top: 'sale', label: 'All products', el: mapView, can: function () { return team; }, show: call('RexiusOverview') },
+    { h: '#cost', top: 'sale', label: 'Costs', el: costView, can: function () { return admin; }, show: call('RexiusCost') },
+    { h: '#suppliers', top: 'sup', label: 'Suppliers', el: supView, can: function () { return true; }, show: call('RexiusSuppliers') },
+    { h: '#sourcing', top: 'sup', label: 'Sourcing by ingredient', el: srcView, can: function () { return canSrc; }, show: call('RexiusSourcing') },
+    { h: '#weights', top: 'wt', label: 'Weights', el: wtView, can: function () { return true; }, show: call('RexiusWeights') },
+    { h: '#testing', top: 'test', label: 'Testing', el: testView, can: function () { return true; }, show: call('RexiusTesting') }
+  ];
   function showTab() {
-    var h = location.hash;
-    var which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : h === '#bulk' ? 'bulk' : h === '#cost' ? 'cost' : h === '#suppliers' ? 'sup' : h === '#all' ? 'map' : h === '#mix' ? 'mix' : h === '#sourcing' ? 'src' : h === '#receiving' ? 'rcv' : 'cat';
-    if (which === 'cost' ? !admin : which === 'src' ? !canSrc : which === 'rcv' ? !canRcv : (which !== 'cat' && which !== 'sup' && !team)) { which = 'cat'; if (h) history.replaceState(null, '', '#products'); }
-    var cur = which === 'cat' ? '#products' : which === 'hist' ? '#fertilizer' : h;
-    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist'; bulkView.hidden = which !== 'bulk'; supView.hidden = which !== 'sup'; if (mapView) mapView.hidden = which !== 'map'; if (mixView) mixView.hidden = which !== 'mix'; if (srcView) srcView.hidden = which !== 'src'; if (rcvView) rcvView.hidden = which !== 'rcv'; if (costView) costView.hidden = which !== 'cost';
-    Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
-      if (a.hasAttribute('data-team')) a.hidden = !team;
-      if (a.hasAttribute('data-admin')) a.hidden = !admin;
-      if (a.hasAttribute('data-src')) a.hidden = !canSrc;
-      if (a.hasAttribute('data-rcv')) a.hidden = !canRcv;
-      if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page');
-      else a.removeAttribute('aria-current');
-    });
-    if (which === 'fert' && !S.loaded) start();
-    if (which === 'hist') historyTab();             /* re-read each visit so a count just saved shows up */
-    if (which === 'bulk' && window.RexiusBulk) window.RexiusBulk.show();
-    if (which === 'cost' && window.RexiusCost) window.RexiusCost.show();
-    if (which === 'sup' && window.RexiusSuppliers) window.RexiusSuppliers.show();
-    if (which === 'map' && window.RexiusOverview) window.RexiusOverview.show();
-    if (which === 'mix' && window.RexiusMixing) window.RexiusMixing.show();
-    if (which === 'src' && window.RexiusSourcing) window.RexiusSourcing.show();
-    if (which === 'rcv' && window.RexiusReceiving) window.RexiusReceiving.show();
+    var h = location.hash, v = VIEWS.filter(function (x) { return x.h === h; })[0];
+    if (!v || !v.el || !v.can()) { v = VIEWS.filter(function (x) { return x.h === '#products'; })[0]; if (h && h !== '#products') history.replaceState(null, '', '#products'); }
+    VIEWS.forEach(function (x) { if (x.el) x.el.hidden = x !== v; });
+    var open = VIEWS.filter(function (x) { return x.el && x.can(); });
+    tabs.innerHTML = TOPS.map(function (t) {
+      var first = open.filter(function (x) { return x.top === t[0]; })[0];
+      return first ? '<a href="' + first.h + '"' + (v.top === t[0] ? ' aria-current="page"' : '') + '>' + esc(t[1]) + '</a>' : '';
+    }).join('');
+    var mine = open.filter(function (x) { return x.top === v.top; });
+    subtabs.hidden = mine.length < 2;
+    subtabs.innerHTML = mine.map(function (x) { return '<a href="' + x.h + '"' + (x === v ? ' aria-current="page"' : '') + '>' + esc(x.label) + '</a>'; }).join('');
+    v.show();
   }
   R.session().then(async function (s) {
     if (!s) return;                                  /* products.js sends them to the hub to sign in */

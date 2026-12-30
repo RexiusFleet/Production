@@ -46,7 +46,9 @@
   async function boot() {
     var s = await R.session();
     if (!s) { location.replace(R.safePath((window.REXIUS_CONFIG || {}).hubPath) || '../hub/'); return; }
-    R.mountBar({ app: 'Inventory IDs' });
+    /* shown inside the Products tool (Ingredients > Inventory IDs, Production): Products has the bar and the tabs */
+    var embed = /[?&]embed=1/.test(location.search);
+    if (embed) document.documentElement.classList.add('embed'); else R.mountBar({ app: 'Inventory IDs' });
     try {
       var ok = await core.rpc('can_edit_inventory_ids');
       if (ok.error) throw ok.error;

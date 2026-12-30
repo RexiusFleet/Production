@@ -7,7 +7,8 @@
    Entered by the people an admin ticks under "Who can receive" (core.receivers), plus admins; only
    they see the tab. Reads core.receipts_list(), writes core.save_receipt() / core.delete_receipt().
    Slip photos go to the private "receipts" bucket. See sql/core_024_receiving.sql.
-   Bulk materials are not received here yet: they have no counts to start from. */
+   Bulk materials are received too, by the yard: the volume and cost bought are recorded. Their volume
+   on hand is not tracked, so their cost on file is left as it is. See sql/core_025_products_cleanup.sql. */
 (function () {
   'use strict';
   var R = window.RexiusCore;
@@ -30,7 +31,7 @@
   /* "Bags" -> "bag": what one of them is called, for the cost box */
   function one(unit) { var u = String(unit || '').trim().toLowerCase(); if (/^(lb|lbs|pound|pounds)$/.test(u)) return 'lb'; return u.replace(/s$/, '') || 'package'; }
   function label(i) { return i.name + ' · ' + (i.unit || 'each') + (i.supplier ? ' · ' + i.supplier : ''); }
-  function itemById(id) { return S.items.find(function (i) { return i.id === id; }); }
+  
 
   async function show() {
     if (S.loaded) return;
@@ -40,24 +41,23 @@
   }
   async function load() {
     var res = await Promise.all([
-      core.rpc('fert_inventory'),
-      core.from('fert_items').select('id,supplier,supplier_id,owner,basis,package_lbs'),
+      core.rpc('ingredient_lines'),
       core.from('suppliers').select('id,name,active').order('name'),
       core.rpc('receipts_list', { p_limit: 300 }),
       core.rpc('is_admin')
     ]);
-    var inv = must(res[0]) || [], extra = {}; (must(res[1]) || []).forEach(function (x) { extra[x.id] = x; });
-    S.items = inv.filter(function (i) { return i.active; }).map(function (i) { return Object.assign({}, i, extra[i.id] || {}); })
-      .sort(function (a, b) { return a.name.localeCompare(b.name) || String(a.unit).localeCompare(String(b.unit)); });
-    S.sups = (must(res[2]) || []).filter(function (s) { return s.active !== false; });
-    S.rows = must(res[3]) || [];
-    S.admin = !res[4].error && res[4].data === true;
+    S.items = lines(must(res[0]));
+    S.sups = (must(res[1]) || []).filter(function (s) { return s.active !== false; });
+    S.rows = must(res[2]) || [];
+    S.admin = !res[3].error && res[3].data === true;
+  }
+  /* every purchased line, packaged or bulk; a name used twice (bags and totes) is told apart by how it is counted */
+  function lines(list) {
+    return (list || []).slice().sort(function (a, b) { return a.name.localeCompare(b.name) || String(a.unit).localeCompare(String(b.unit)); });
   }
   async function reloadRows() {
-    var res = await Promise.all([core.rpc('receipts_list', { p_limit: 300 }), core.rpc('fert_inventory')]);
-    S.rows = must(res[0]) || [];
-    var inv = {}; (must(res[1]) || []).forEach(function (i) { inv[i.id] = i; });
-    S.items.forEach(function (i) { var n = inv[i.id]; if (n) { i.on_hand = n.on_hand; i.counted_on = n.counted_on; i.received = n.received; i.stock = n.stock; } });
+    var res = await Promise.all([core.rpc('receipts_list', { p_limit: 300 }), core.rpc('ingredient_lines')]);
+    S.rows = must(res[0]) || []; S.items = lines(must(res[1]));
   }
 
   function shell() {
@@ -93,8 +93,9 @@
     var i = chosen();
     $('#rc-qty-l').textContent = i ? 'How many ' + String(i.unit || 'packages').toLowerCase() + ' arrived' : 'How many arrived';
     $('#rc-cost-l').innerHTML = (i ? 'Cost per ' + esc(one(i.unit)) : 'Cost') + ' on this delivery <small>(optional)</small>';
-    $('#rc-now').textContent = !i ? '' : 'On hand now: ' + qty(i.stock) + ' ' + String(i.unit || '').toLowerCase() +
-      (i.counted_on ? ' (counted ' + qty(i.on_hand) + ' on ' + day(i.counted_on) + (Number(i.received) > 0 ? ', ' + qty(i.received) + ' received since' : '') + ')' : ' (never counted)') +
+    $('#rc-now').textContent = !i ? '' : !i.tracked ? 'Volume on hand is not tracked for this one. The receipt records what was bought and what it cost.'
+      : 'On hand now: ' + qty(i.on_hand) + ' ' + String(i.unit || '').toLowerCase() +
+      (i.counted_on ? ' (counted ' + qty(i.counted) + ' on ' + day(i.counted_on) + (Number(i.received) > 0 ? ', ' + qty(i.received) + ' received since' : '') + ')' : ' (never counted)') +
       (i.owner && i.owner !== 'rexius' ? ' · customer-owned: its cost is recorded but not averaged' : '');
   }
 
@@ -132,7 +133,7 @@
         var up = await R.client.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
         if (up.error) throw up.error;
       }
-      must(await core.rpc('save_receipt', { p: { item: i.id, qty: q, received_on: $('#rc-date').value || today(), cost_each: costTxt === '' ? null : Number(costTxt),
+      must(await core.rpc('save_receipt', { p: { ref: i.ref, qty: q, received_on: $('#rc-date').value || today(), cost_each: costTxt === '' ? null : Number(costTxt),
         supplier_id: $('#rc-sup').value || null, slip_no: $('#rc-slip').value, photo_path: path, note: $('#rc-note').value } }));
       await reloadRows();
       ['rc-item', 'rc-qty', 'rc-cost', 'rc-slip', 'rc-note'].forEach(function (id) { $('#' + id).value = ''; });
