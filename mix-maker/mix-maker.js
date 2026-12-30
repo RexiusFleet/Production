@@ -2028,7 +2028,7 @@
         (c.needs && (st.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn" data-zok="' + esc(z.id) + '" data-sig="' + esc(c.sig) + '" data-step="' + (st.second ? 'second' : 'first') + '">' + (st.second ? 'Confirm (' + esc(STEP.second) + ')' : 'Confirm this size') + '</button> ' : '') +
         (c.isBase && c.has ? mixApproveBtn(mixSt) : '') +
         '<button type="button" class="btn sm" data-zedit="' + esc(z.id) + '" title="Change the yards of this run size">Edit</button> ' +
-        (z.board_product_id || (c.isBase && zs.length < 2) ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
+        ((c.isBase && zs.length < 2) ? '' : '<button type="button" class="btn sm" data-zrm="' + esc(z.id) + '" title="Remove">&#10005;</button>') + '</td></tr>';
     }), mixAt = zs.filter(function (z) { return Number(z.yards) < baseY; }).length;
     if (mixRow) rowHtml.splice(mixAt, 0, mixRow);
     $('#sizeRows').innerHTML = rowHtml.length ? rowHtml.join('') : '<tr><td colspan="5" class="empty">' + (S.sizesErr ? 'The run sizes could not be read: ' + esc(S.sizesErr) : 'No run sizes yet. Add the sizes this mix is made at.') + '</td></tr>';
@@ -2051,15 +2051,15 @@
         (cc && cc.needs && (cst.second ? S.can.second : S.can.first) ? '<button type="button" class="btn sm addbtn runok" data-zok="' + esc(cur.id) + '" data-sig="' + esc(cc.sig) + '" data-step="' + (cst.second ? 'second' : 'first') + '">Confirm the ' + esc(qty(cur.yards)) + ' yd size' + (cst.second ? ' (' + esc(STEP.second) + ')' : '') + '</button>' : '') +
         (onMix && baseY && recipe.lines.length ? mixApproveBtn(mixSt, 'runok') : '') +
         (cur && E.sizeEdit === cur.id ? '<span class="runedit">Change the ' + esc(qty(cur.yards)) + ' yd size to <input class="numin" data-zval="' + esc(cur.id) + '" inputmode="decimal" value="' + esc(qty(cur.yards)) + '" aria-label="New run size in yards"> yd <button type="button" class="btn sm addbtn" data-zsave="1">Save</button> <button type="button" class="btn sm" data-zcancel="1">Cancel</button></span>'
-          : cur ? '<button type="button" class="btn sm" data-zedit="' + esc(cur.id) + '">Change this size</button>' + (cur.board_product_id ? '' : '<button type="button" class="btn sm runrm" data-zrm="' + esc(cur.id) + '">Delete this size</button>')
-          : (function () { var bz = onMix ? zs.find(function (z) { return Math.abs(Number(z.yards) - baseY) < 0.005; }) : null; return bz && !bz.board_product_id && zs.length > 1 ? '<button type="button" class="btn sm runrm" data-zrm="' + esc(bz.id) + '">Delete this size</button>' : ''; })()) +
+          : cur ? '<button type="button" class="btn sm" data-zedit="' + esc(cur.id) + '">Change this size</button>' + '<button type="button" class="btn sm runrm" data-zrm="' + esc(cur.id) + '">Delete this size</button>'
+          : (function () { var bz = onMix ? zs.find(function (z) { return Math.abs(Number(z.yards) - baseY) < 0.005; }) : null; return bz && zs.length > 1 ? '<button type="button" class="btn sm runrm" data-zrm="' + esc(bz.id) + '">Delete this size</button>' : ''; })()) +
         '<span class="runhelp">Numbers typed on a size stay with that size.</span>';
     }
     var run = E.runId ? zs.find(function (z) { return z.id === E.runId; }) : null;
     var del = E.sizeDel ? zs.find(function (z) { return z.id === E.sizeDel.id; }) : null; if (E.sizeDel && !del) E.sizeDel = null;
     $('#sizeSum').innerHTML = (del ? '<div class="sizedel" role="alertdialog">' + (E.sizeDel.step === 1
         ? '<b>Delete the ' + esc(qty(del.yards)) + ' yd run size?</b> <button type="button" class="btn sm danger" data-zdel="yes">Yes, delete it</button> <button type="button" class="btn sm" data-zdel="no">Keep it</button>'
-        : '<b>Are you sure?</b> Deleting the ' + esc(qty(del.yards)) + ' yd run size also removes its batches, typed volumes and package choices. It cannot be undone. <button type="button" class="btn sm danger" data-zdel="yes">Delete for good</button> <button type="button" class="btn sm" data-zdel="no">Keep it</button>') + '</div>' : '') +
+        : '<b>Are you sure?</b> Deleting the ' + esc(qty(del.yards)) + ' yd run size also removes its batches, typed volumes and package choices' + (del.board_product_id ? ', and takes it off the Mix Board (if it has already been scheduled there, it is kept as archived for the history)' : '') + '. It cannot be undone. <button type="button" class="btn sm danger" data-zdel="yes">Delete for good</button> <button type="button" class="btn sm" data-zdel="no">Keep it</button>') + '</div>' : '') +
       (zs.length ? '<b>' + n.ok + ' of ' + zs.length + ' run ' + plural('size', zs.length) + ' approved</b>' +
         (n.wait ? '<span>' + n.wait + ' waiting for ' + esc(STEP.second) + '</span>' : '') + (n.draft ? '<span class="badtext">' + n.draft + ' draft or not complete</span>' : '') : '') +
       '';
