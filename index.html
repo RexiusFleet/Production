@@ -195,6 +195,23 @@ dialog.wide{width:min(960px,calc(100vw - 32px))}
 .prodtable tr.inactive td{color:var(--muted);text-decoration:line-through}
 .prodtable tr.mine td.name::after{content:" · on your list";color:var(--accent);font-weight:500;font-size:11px}
 .prodtable .btn{padding:4px 8px;font-size:12px}
+.prodtable tr.off td{color:var(--muted)}
+.mmtag{display:inline-block;font-size:11px;font-weight:600;border-radius:3px;padding:1px 6px;border:1px solid var(--line-strong);color:var(--muted);background:var(--surface-2)}
+.mmtag.ok{color:var(--confirm-bg);border-color:var(--confirm-bg);background:transparent}
+.mmtag.warn{color:var(--lmix);border-color:var(--lmix);background:var(--lmix-soft)}
+.needt{color:var(--danger);font-weight:600}
+.prod-form .what{grid-column:1/-1;font-weight:600}
+.sheet-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 18px;font-size:13px}
+.sheet-meta b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+.sheet-warn{color:var(--danger);font-size:13px;font-weight:600}
+.sheet-h{margin:6px 0 0;font-family:var(--font-display);font-size:18px}
+.sheettable{border-collapse:collapse;width:100%;font-size:13px}
+.sheettable th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--line)}
+.sheettable td{padding:7px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+.sheettable td.name{font-weight:600}
+.sheettable td.name small{display:block;font-weight:400;color:var(--muted)}
+.sheettable .bx{width:34px;text-align:center}
+.sheettable .bx span{display:inline-block;width:16px;height:16px;border:1.5px solid var(--fg);border-radius:2px}
 .assign h4{margin:0 0 4px;font-family:var(--font-display);font-size:18px}
 .assign-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 14px;margin:10px 0}
 .assign-list label{display:flex;gap:6px;align-items:center;font-size:13px}
@@ -291,6 +308,7 @@ dialog::backdrop{background:rgba(10,14,10,.45)}
         <input id="fProduct" list="products" placeholder="Type a one-off product name…" autocomplete="off" required hidden>
         <datalist id="products"></datalist>
         <div class="hint" id="prodInfo"></div>
+        <div><button type="button" class="btn" id="sheetBtn" hidden title="The batch sheet for this run size, from Mix Maker">Batch sheet</button></div>
       </div>
       <div class="field job-only"><label for="fPnum">Project number</label>
         <div class="proj">
@@ -340,30 +358,29 @@ dialog::backdrop{background:rgba(10,14,10,.45)}
 
 
 <dialog id="prodDlg" class="wide">
-  <div class="dlg-head"><h3>Mix catalog</h3><span class="hint" id="prodHint"></span><span class="spacer" style="flex:1"></span><button type="button" class="btn" id="prodAddBtn" hidden>+ Add product</button><button type="button" class="btn" id="prodClose">Close</button></div>
+  <div class="dlg-head"><h3>Mixes from Mix Maker</h3><span class="hint" id="prodHint"></span><span class="spacer" style="flex:1"></span><button type="button" class="btn" id="prodClose">Close</button></div>
   <div class="prod-body">
     <form id="prodForm" class="prod-form" hidden>
       <input type="hidden" id="pfId">
-      <div class="field" style="grid-column:span 2"><label for="pfName">Name</label><input id="pfName" required></div>
-      <div class="field"><label for="pfQty">Total volume</label><input id="pfQty" type="number" step="0.5" min="0" required></div>
-      <div class="field"><label for="pfUnit">Unit</label><select id="pfUnit"><option value="unit">Units (7.5 yd)</option><option value="yd">Yards</option></select></div>
-      <div class="field"><label for="pfType">Mix type</label><select id="pfType"><option value="">—</option><option>Mix Only</option><option>Screen Only</option><option>Blender Only</option><option>B/S Mix</option></select></div>
-      <div class="field"><label for="pfLine">Line (blender)</label><select id="pfLine"><option value="">—</option><option value="386">386</option><option value="384">384</option><option value="mix">Mix Only</option></select></div>
-      <div class="field"><label for="pfScreen">Screen</label><input id="pfScreen" placeholder="305 / 383"></div>
-      <div class="field"><label for="pfPrep">Setup / mix hrs</label><input id="pfPrep" type="number" step="0.5" min="0" placeholder="blank = none"></div>
-      <div class="field"><label for="pfBatches">30-min batches</label><input id="pfBatches" type="number" step="1" min="0" value="0"></div>
-      <div class="field"><label for="pfActive">Active</label><select id="pfActive"><option value="true">Yes</option><option value="false">No (hidden)</option></select></div>
-      <div class="field" style="grid-column:1/-1;flex-direction:row;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="pfCancel">Cancel</button><button type="submit" class="btn primary">Save product</button></div>
+      <div class="what" id="pfWhat"></div>
+      <div class="field" style="grid-column:span 2"><label for="pfPrep" id="pfPrepLabel">Setup hours</label><input id="pfPrep" type="number" step="0.5" min="0" placeholder="blank = not set"></div>
+      <div class="field" style="grid-column:span 2"><label>On the board</label><div class="hint" id="pfSum" style="padding-top:8px"></div></div>
+      <div class="field" style="grid-column:1/-1;flex-direction:row;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="pfCancel">Cancel</button><button type="submit" class="btn primary">Save timing</button></div>
     </form>
     <div class="tablewrap"><table class="prodtable" id="prodTable"></table></div>
     <section class="assign" id="assignSec" hidden>
       <h4>Who can request what</h4>
-      <p class="hint">A person with nothing ticked can request any active product. Tick products to limit them to that list.</p>
+      <p class="hint">A person with nothing ticked can request any mix that is ready to schedule. Tick mixes to limit them to that list.</p>
       <div class="field" style="max-width:360px"><label for="assignUser">Person</label><select id="assignUser"></select></div>
       <div class="assign-list" id="assignList"></div>
       <div style="display:flex;gap:8px;align-items:center"><button type="button" class="btn primary" id="assignSave">Save list</button><button type="button" class="btn" id="assignClear">Clear (allow all)</button><span class="hint" id="assignNote"></span></div>
     </section>
   </div>
+</dialog>
+
+<dialog id="sheetDlg" class="wide">
+  <div class="dlg-head"><h3 id="sheetTitle">Batch sheet</h3><span class="spacer" style="flex:1"></span><button type="button" class="btn" id="sheetPrint">Print</button><button type="button" class="btn" id="sheetClose">Close</button></div>
+  <div class="prod-body" id="sheetBody"></div>
 </dialog>
 
 <dialog id="confirmDlg">
@@ -507,11 +524,20 @@ function canTouch(b){ if(!isRequestor) return true; return !!(b.kind==='job'&&b.
 function isLate(b,date,start,hours){ date=date??b.date; start=start??b.start; hours=hours??b.hours; if(!b.need_by) return false; if(date>b.need_by) return true; return date===b.need_by&&b.need_by_time!=null&&(start+hours)>b.need_by_time+1e-9; }
 function fmtNeed(b){ return b.need_by?fmtDate(fromIso(b.need_by))+(b.need_by_time!=null?' '+fmtT(b.need_by_time):''):''; }
 async function lateCheck(b,pos,what){ const date=pos.date??b.date, start=pos.start??b.start, hours=pos.hours??b.hours; if(!isLate(b,date,start,hours)) return true; return confirmBox('⚠ Past the need-by '+(b.need_by_time!=null&&date===b.need_by?'time':'date'),`${describe(b)} is needed by ${fmtNeed(b)}. ${what} has it finishing ${fmtDate(fromIso(date))} at ${fmtT(start+hours)}, after that. Go ahead anyway?`,{danger:true,yes:'Do it anyway'}); }
-function normProduct(r){ return {...r, qty:r.qty==null?null:Number(r.qty), prep:r.prep==null?null:Number(r.prep), hours:r.hours==null?null:Number(r.hours), batches:Number(r.batches)||0}; }
-function myAllowedProducts(){ const act=products.filter(p=>p.active!==false); if(!me) return act; const mine=productAccess.filter(a=>a.user_id===me.id).map(a=>a.product_id); if(!mine.length) return act; return act.filter(p=>mine.includes(p.id)); }
-function prodLabel(p){ return `${p.name} — ${p.qty} ${p.unit==='unit'?'units':'yd'}${p.type?' · '+p.type:''}${p.line?' · '+(LINES.find(l=>l.id===p.line)||{}).short:''}${p.screen?'/'+p.screen:''}`; }
+function normProduct(r){ return {...r, qty:r.qty==null?null:Number(r.qty), prep:r.prep==null?null:Number(r.prep), hours:r.hours==null?null:Number(r.hours), batches:Number(r.batches)||0, mm_yards:r.mm_yards==null?null:Number(r.mm_yards), mm_batches:r.mm_batches==null?null:Number(r.mm_batches)}; }
+// The catalog is fed by Mix Maker: one entry per run size. A run size can be scheduled once it is approved there
+// (or approved and waiting for Mike) and the production manager has set its timing here.
+const MM_OK=['approved','needs_mike'];
+function mmReady(p){ return !p.mm_state||MM_OK.includes(p.mm_state); }
+function schedulable(p){ return p.active!==false&&p.hours!=null&&mmReady(p); }
+function mmStatus(p){ if(!p.mm_state) return null; if(p.mm_state==='approved') return {t:'Approved',c:'ok'}; if(p.mm_state==='needs_mike') return {t:'Needs Mike',c:'warn'}; if(p.mm_state==='archived') return {t:'Archived',c:''}; return {t:'Draft',c:''}; }
+function mmOrganic(p){ return p.mm_organic==='non_organic'?'Non-Organic':p.mm_organic?'Natural & Organic':''; }
+function mmBatches(p){ const n=p.mm_batches; if(!n) return ''; const y=p.mm_yards!=null?Math.round(p.mm_yards/n*100)/100:null; return `${n} batch${n===1?'':'es'}${y!=null?' × '+y+' yd':''}`; }
+function myAllowedProducts(){ const act=products.filter(schedulable); if(!me) return act; const mine=productAccess.filter(a=>a.user_id===me.id).map(a=>a.product_id); if(!mine.length) return act; return act.filter(p=>mine.includes(p.id)); }
+function prodLabel(p){ return `${p.name} — ${p.qty} ${p.unit==='unit'?'units':'yd'}${p.type?' · '+p.type:''}${p.line?' · '+(LINES.find(l=>l.id===p.line)||{}).short:''}${p.screen?'/'+p.screen:''}${p.mm_state==='needs_mike'?' · needs Mike':''}`; }
 function prodById(id){ return products.find(p=>p.id===id)||null; }
-function fillProductSelect(){ const sel=$('#fProductSel'); const cur=sel.value; const allowed=myAllowedProducts();
+function fillProductSelect(){ const sel=$('#fProductSel'); const cur=sel.value; const allowed=myAllowedProducts().slice();
+  const kept=editing&&editing.product_id?prodById(editing.product_id):null; if(kept&&!allowed.includes(kept)) allowed.push(kept);   // a job already on the board keeps its mix in the list
   let html=isRequestor?'<option value="">Choose a mix…</option>':'<option value="">— One-off / custom —</option>';
   const groups={}; allowed.forEach(p=>{ (groups[p.name]=groups[p.name]||[]).push(p); });
   Object.keys(groups).forEach(n=>{ const g=groups[n]; if(g.length===1) html+=`<option value="${g[0].id}">${esc(prodLabel(g[0]))}</option>`; else { html+=`<optgroup label="${esc(n)}">`; g.forEach(p=>html+=`<option value="${p.id}">${esc(prodLabel(p))}</option>`); html+='</optgroup>'; } });
@@ -525,8 +551,10 @@ function applyProduct(){
     $('#fQty').value=p.qty; $('#fUnit').value=p.unit; if(p.type) $('#fType').value=p.type; if(p.line) $('#fLine').value=p.line;
     if(p.hours!=null){ if(isBatchType(p.type)){ fPrep.value=p.prep??1; fBatches.value=p.batches||0; } else { fHours.value=p.hours; } }
     $('#fBqty').value='';
-    $('#prodInfo').textContent=`${p.screen?'Screen '+p.screen+' · ':''}${p.hours!=null?(isBatchType(p.type)?`${p.prep} hr setup + ${p.batches} batch${p.batches===1?'':'es'}`:`${p.hours} hr`):'no timing on file — set the duration'}${lock?' · details set by the catalog':''}`;
+    const st=mmStatus(p);
+    $('#prodInfo').textContent=[mmOrganic(p),p.screen?'Screen '+p.screen:'',mmBatches(p),p.hours!=null?(isBatchType(p.type)?`${p.prep} hr setup + ${p.batches} × 30 min`:`${p.hours} hr`):'timing not set yet',st?(schedulable(p)?st.t+' in Mix Maker':st.t+' in Mix Maker: cannot be scheduled'):'',lock?'details come from Mix Maker':''].filter(Boolean).join(' · ');
   } else $('#prodInfo').textContent='';
+  $('#sheetBtn').hidden=!(p&&p.mm_sheet);
   LOCK_IDS.forEach(i=>{ const el=$('#'+i); const timing=['fPrep','fBatches','fHours'].includes(i); el.disabled=lock&&!(timing&&p.hours==null)&&!(i==='fType'&&!p.type)&&!(i==='fLine'&&!p.line); });
   if(p&&p.line) $('#fLine').disabled=true;   // the catalog decides the line, for everyone
   syncLineToType();
@@ -603,7 +631,7 @@ function cardHtml(b){
   let batches='';
   if(nBatch>0){ const bq=batchQty(b,nBatch); const u=b.unit==='unit'?'units':'yd'; batches='<div class="batches">'; for(let i=0;i<nBatch;i++){ const t=b.start+b.prep+i*.5; batches+=`<div class="batch num"><b><span class="bw">batch </span><span class="bh">#</span>${i+1}</b><span class="bl">${fmtT(t)}</span>${bq!=null?`<span class="bq">${bq}<span class="bw"> ${u}</span><span class="bh">${b.unit==='unit'?'un':'yd'}</span></span>`:''}</div>`; } batches+='</div>'; }
   const pl=projLabel(b);
-  const late=isLate(b); const tags=`${b.notes?`<span class="tag notef" title="${esc(b.notes)}">⚑</span>`:''}${b.screen?`<span class="tag scr" title="Screen ${esc(b.screen)}">${esc(b.screen)}</span>`:''}${b.tentative?'<span class="tag tent">Tentative</span>':''}${b.need_by?`<span class="tag ${late?'late':'need'}" title="Need by ${fmtNeed(b)}">${late?'Late · ':'Need '}${fmtNeed(b)}</span>`:''}`;
+  const late=isLate(b); const mp=b.product_id?prodById(b.product_id):null; const tags=`${mp&&mp.mm_state==='needs_mike'?'<span class="tag need" title="Approved in Mix Maker, waiting for Mike">Needs Mike</span>':''}${mp&&mp.mm_state&&!mmReady(mp)?'<span class="tag late" title="No longer approved in Mix Maker">Not approved</span>':''}${b.notes?`<span class="tag notef" title="${esc(b.notes)}">⚑</span>`:''}${b.screen?`<span class="tag scr" title="Screen ${esc(b.screen)}">${esc(b.screen)}</span>`:''}${b.tentative?'<span class="tag tent">Tentative</span>':''}${b.need_by?`<span class="tag ${late?'late':'need'}" title="Need by ${fmtNeed(b)}">${late?'Late · ':'Need '}${fmtNeed(b)}</span>`:''}`;
   return `<div class="card job${b.confirmed?' confirmed':''}${b.tentative?' tentative':''}${canTouch(b)?'':' locked'}${prepRows<=2?' short':''}" data-id="${b.id}" data-line="${b.line}" draggable="${canTouch(b)?'true':'false'}" style="${style};--head-h:calc(var(--slot-h) * ${prepRows} - 3px)" title="${esc(b.product)}${pl?' '+pl:''}${b.tentative?' · tentative request':''}${b.need_by?' · need by '+fmtNeed(b):''} — ${esc(b.notes||'')}">
     <div class="head">
       <div class="p">${tags}${pl?`<span class="badge num">${esc(pl)}</span>`:''}${esc(b.product)}</div>
@@ -826,30 +854,57 @@ $('#productsBtn').onclick=async()=>{ if(store.mode==='live') await store.loadCat
 $('#prodClose').onclick=()=>prodDlg.close();
 function fmtProdTiming(p){ if(p.hours==null) return '—'; return isBatchType(p.type)?`${p.prep} hr + ${p.batches} × 30 min = ${p.hours} hr`:`${p.hours} hr`; }
 function renderProducts(){
-  const mgr=canConfirm; $('#prodAddBtn').hidden=!mgr; $('#assignSec').hidden=!mgr;
-  $('#prodHint').textContent=mgr?`${products.length} products · you can add, edit and assign`:(isRequestor?'Products you can request are marked':'Read-only · the production manager maintains this list');
+  const mgr=canConfirm; $('#assignSec').hidden=!mgr;
+  const ready=products.filter(schedulable).length, waiting=products.filter(p=>p.active!==false&&mmReady(p)&&p.hours==null).length;
+  $('#prodHint').textContent=mgr?`${ready} ready to schedule${waiting?` · ${waiting} waiting for timing`:''} · mixes are added and changed in Mix Maker`:(isRequestor?'Mixes you can request are marked':'Read-only · fed by Mix Maker');
   const mine=me?productAccess.filter(a=>a.user_id===me.id).map(a=>a.product_id):[];
-  let h='<thead><tr><th>Product</th><th>Size</th><th>Type</th><th>Line / screen</th><th>Timing</th>'+(mgr?'<th></th>':'')+'</tr></thead><tbody>';
-  const list=mgr?products:products.filter(p=>p.active!==false);
-  list.forEach(p=>{ h+=`<tr class="${p.active===false?'inactive':''}${mine.includes(p.id)?' mine':''}"><td class="name">${esc(p.name)}</td><td class="num">${p.qty} ${p.unit==='unit'?'units':'yd'}</td><td>${esc(p.type||'—')}</td><td>${p.line?((LINES.find(l=>l.id===p.line)||{}).name||p.line):'—'}${p.screen?' / '+esc(p.screen):''}</td><td class="num">${fmtProdTiming(p)}</td>${mgr?`<td><button type="button" class="btn" data-edit="${p.id}">Edit</button></td>`:''}</tr>`; });
+  let h='<thead><tr><th>Mix</th><th>Size</th><th>Type</th><th>Line / screen</th><th>Batches</th><th>Mix Maker</th><th>Timing</th>'+(mgr?'<th></th>':'')+'</tr></thead><tbody>';
+  const list=mgr?products.filter(p=>p.mm_state!=='archived'):products.filter(schedulable);
+  list.forEach(p=>{ const st=mmStatus(p), ok=mmReady(p);
+    h+=`<tr class="${schedulable(p)?'':'off'}${mine.includes(p.id)?' mine':''}"><td class="name">${esc(p.name)}</td><td class="num">${p.qty} ${p.unit==='unit'?'units':'yd'}</td><td>${esc(p.type||'—')}${mmOrganic(p)?' · '+esc(mmOrganic(p)):''}</td><td>${p.line?((LINES.find(l=>l.id===p.line)||{}).name||p.line):'—'}${p.screen?' / '+esc(p.screen):''}</td><td class="num">${esc(mmBatches(p)||'—')}</td><td>${st?`<span class="mmtag ${st.c}">${st.t}</span>`:'—'}</td><td class="num">${p.hours!=null?fmtProdTiming(p):(ok?'<span class="needt">Needs timing</span>':'—')}</td>${mgr?`<td>${ok?`<button type="button" class="btn" data-edit="${p.id}">${p.hours!=null?'Change timing':'Set timing'}</button>`:''}${p.mm_sheet?` <button type="button" class="btn" data-sheet="${p.id}">Sheet</button>`:''}</td>`:''}</tr>`; });
   $('#prodTable').innerHTML=h+'</tbody>';
   if(mgr){ const sel=$('#assignUser'); const cur=sel.value; sel.innerHTML='<option value="">Choose a person…</option>'+boardUsers.map(u=>`<option value="${u.user_id}">${esc(u.display_name||u.email)} · ${esc(u.role||'crew')}</option>`).join(''); sel.value=cur; renderAssign(); }
 }
-$('#prodTable').addEventListener('click',e=>{ const b=e.target.closest('[data-edit]'); if(b) openProdForm(prodById(b.dataset.edit)); });
-$('#prodAddBtn').onclick=()=>openProdForm(null);
+$('#prodTable').addEventListener('click',e=>{ const sh=e.target.closest('[data-sheet]'); if(sh){ openSheet(prodById(sh.dataset.sheet),null); return; } const b=e.target.closest('[data-edit]'); if(b) openProdForm(prodById(b.dataset.edit)); });
 $('#pfCancel').onclick=()=>{ $('#prodForm').hidden=true; };
-function openProdForm(p){ $('#prodForm').hidden=false; $('#pfId').value=p?p.id:''; $('#pfName').value=p?p.name:''; $('#pfQty').value=p?p.qty:''; $('#pfUnit').value=p?p.unit:'unit'; $('#pfType').value=p?(p.type||''):''; $('#pfLine').value=p?(p.line||''):''; $('#pfScreen').value=p?(p.screen||''):''; $('#pfPrep').value=p&&p.prep!=null?p.prep:''; $('#pfBatches').value=p?(p.batches||0):0; $('#pfActive').value=p?String(p.active!==false):'true'; $('#pfName').focus(); }
+// The production manager sets one thing here: how long the mix takes. Everything else comes from Mix Maker.
+function pfSum(){ const p=prodById($('#pfId').value); if(!p) return; const v=$('#pfPrep').value; if(v===''){ $('#pfSum').textContent='Not set: this mix cannot be scheduled yet'; return; } const prep=Number(v); $('#pfSum').textContent=isBatchType(p.type)?`${prep} hr + ${p.batches} × 30 min = ${prep+p.batches*.5} hr`:`${prep} hr`; }
+function openProdForm(p){ if(!p) return; $('#prodForm').hidden=false; $('#pfId').value=p.id; $('#pfWhat').textContent=`${p.name} — ${p.qty} ${p.unit==='unit'?'units':'yd'}${p.type?' · '+p.type:''}`; $('#pfPrepLabel').textContent=isBatchType(p.type)?`Setup hours before the ${p.batches} batch${p.batches===1?'':'es'}`:'Hours it takes'; $('#pfPrep').value=p.prep!=null?p.prep:''; pfSum(); $('#pfPrep').focus(); $('#prodForm').scrollIntoView({block:'nearest'}); }
+$('#pfPrep').addEventListener('input',pfSum);
 $('#prodForm').addEventListener('submit',async e=>{
   e.preventDefault(); if(!sb) return;
-  const prep=$('#pfPrep').value===''?null:Number($('#pfPrep').value); const nb=Math.max(0,Math.round(Number($('#pfBatches').value)||0)); const type=$('#pfType').value||null;
-  const row={name:$('#pfName').value.trim(),qty:Number($('#pfQty').value),unit:$('#pfUnit').value,type,line:$('#pfLine').value||null,screen:$('#pfScreen').value.trim()||null,prep,batches:isBatchType(type)?nb:0,hours:prep==null?null:(isBatchType(type)?prep+nb*.5:prep),active:$('#pfActive').value==='true'};
-  if($('#pfId').value) row.id=$('#pfId').value;
-  const {error}=await sb.from('mix_products').upsert(row); if(error){ toast('Could not save product: '+error.message); return; }
-  $('#prodForm').hidden=true; await store.loadCatalog(); renderProducts(); toast('Product saved');
+  const p=prodById($('#pfId').value); if(!p) return;
+  const prep=$('#pfPrep').value===''?null:Number($('#pfPrep').value);
+  if(prep!=null&&(isBatchType(p.type)?prep+p.batches*.5:prep)<.5){ toast('A mix takes at least half an hour on the board'); return; }
+  const {error}=await sb.from('mix_products').update({prep}).eq('id',p.id); if(error){ toast('Could not save timing: '+error.message); return; }
+  $('#prodForm').hidden=true; await store.loadCatalog(); renderProducts(); toast('Timing saved');
 });
+// ---------- batch sheet (written by Mix Maker onto the run size) ----------
+const sheetDlg=$('#sheetDlg'); let sheetHtmlNow='';
+function sheetHtml(p,b){
+  const sh=p.mm_sheet||{}, n=Number(sh.batches)||0, rows=sh.rows||[], st=mmStatus(p), br=t=>esc(t??'').replace(/\n/g,'<br>');
+  const size=`${p.qty} ${p.unit==='unit'?'units':'yd'}${p.unit==='unit'&&p.mm_yards!=null?' ('+p.mm_yards+' yd)':''}`;
+  const meta=[['Mix',p.name],['Run size',size],['Batches',n?`${n} × ${sh.perBatch} yd raw blend`:'—'],['Made by',sh.production||p.type||'—'],['Organic',sh.organic||mmOrganic(p)||'—'],['Screen',[sh.screen,p.screen?'screen '+p.screen:''].filter(Boolean).join(' · ')||'—'],sh.lbsPerBatch?['Weight',`about ${Number(sh.lbsPerBatch).toLocaleString('en-US')} lb a batch`]:null,b?['Scheduled',`${fmtDate(fromIso(b.date))} ${fmtT(b.start)} · ${(LINES.find(l=>l.id===b.line)||{}).name||b.line}`]:null,b&&projLabel(b)?['Project',projLabel(b)]:null,st?['Mix Maker',st.t+(sh.why?' · '+sh.why:'')]:null].filter(Boolean);
+  const differs=b&&(Number(b.qty)!==Number(p.qty)||b.unit!==p.unit);
+  const boxes=Array.from({length:n},(_,i)=>`<th class="bx">B${i+1}</th>`).join(''), ticks=Array.from({length:n},()=>'<td class="bx"><span></span></td>').join('');
+  return `<div class="sheet-meta">${meta.map(m=>`<div><b>${esc(m[0])}</b>${esc(m[1])}</div>`).join('')}</div>
+    ${differs?`<div class="sheet-warn">This job is on the board at ${b.qty} ${b.unit==='unit'?'units':'yd'}. The sheet below is for the ${esc(size)} run size.</div>`:''}
+    ${sh.over?`<div class="sheet-warn">${esc(sh.over)}</div>`:''}
+    ${b&&b.notes?`<div><b>Notes:</b> ${esc(b.notes)}</div>`:''}
+    <h4 class="sheet-h">Whole mix</h4>
+    <table class="sheettable"><thead><tr><th>Ingredient</th><th>Share</th><th>Total</th></tr></thead><tbody>${rows.map(r=>`<tr><td class="name">${esc(r.name)}${r.note?`<small>${esc(r.note)}</small>`:''}</td><td>${br(r.share)}</td><td>${br(r.total)}</td></tr>`).join('')||'<tr><td colspan="3">No ingredients yet.</td></tr>'}</tbody></table>
+    <h4 class="sheet-h pagebreak">Each batch${n?` (${n} batch${n===1?'':'es'})`:''}</h4>
+    <table class="sheettable"><thead><tr><th>Ingredient</th><th>Per batch</th>${boxes}</tr></thead><tbody>${rows.map(r=>`<tr><td class="name">${esc(r.name)}${r.note?`<small>${esc(r.note)}</small>`:''}</td><td><b>${br(r.perBatch)}</b></td>${ticks}</tr>`).join('')}</tbody></table>`;
+}
+function openSheet(p,b){ if(!p||!p.mm_sheet){ toast('No batch sheet for this mix yet'); return; } $('#sheetTitle').textContent=`Batch sheet · ${p.name}`; sheetHtmlNow=sheetHtml(p,b); $('#sheetBody').innerHTML=sheetHtmlNow; sheetDlg.showModal(); }
+$('#sheetClose').onclick=()=>sheetDlg.close();
+$('#sheetBtn').onclick=()=>{ const p=prodById($('#fProductSel').value); openSheet(p,editing&&editing.kind==='job'?editing:null); };
+$('#sheetPrint').onclick=()=>{ const w=window.open('','_blank'); if(!w){ toast('Allow pop-ups for this page to print the sheet'); return; }
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc($('#sheetTitle').textContent)}</title><style>body{font:13px/1.4 system-ui,Arial,sans-serif;color:#000;margin:24px}h1{font-size:20px;margin:0 0 12px}h4{font-size:15px;margin:18px 0 4px}.sheet-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px}.sheet-meta b{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#555}.sheet-warn{font-weight:700;margin-top:8px}table{border-collapse:collapse;width:100%}th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.08em;border-bottom:1.5px solid #000;padding:5px 6px}td{padding:7px 6px;border-bottom:1px solid #999;vertical-align:top}td.name{font-weight:700}td.name small{display:block;font-weight:400}.bx{width:34px;text-align:center}.bx span{display:inline-block;width:16px;height:16px;border:1.5px solid #000}.pagebreak{break-before:page}</style></head><body><h1>${esc($('#sheetTitle').textContent)}</h1>${sheetHtmlNow}</body></html>`);
+  w.document.close(); w.focus(); setTimeout(()=>w.print(),150); };
 $('#assignUser').addEventListener('change',renderAssign);
 function renderAssign(){ const uid=$('#assignUser').value; const list=$('#assignList'); if(!uid){ list.innerHTML=''; $('#assignNote').textContent=''; return; } const mine=productAccess.filter(a=>a.user_id===uid).map(a=>a.product_id);
-  list.innerHTML=products.filter(p=>p.active!==false).map(p=>`<label><input type="checkbox" value="${p.id}" ${mine.includes(p.id)?'checked':''}> ${esc(p.name)} — ${p.qty} ${p.unit==='unit'?'units':'yd'}</label>`).join('');
+  list.innerHTML=products.filter(p=>schedulable(p)||mine.includes(p.id)).map(p=>`<label><input type="checkbox" value="${p.id}" ${mine.includes(p.id)?'checked':''}> ${esc(p.name)} — ${p.qty} ${p.unit==='unit'?'units':'yd'}</label>`).join('');
   $('#assignNote').textContent=mine.length?`${mine.length} product${mine.length===1?'':'s'} allowed`:'No restriction (can request any product)'; }
 $('#assignSave').onclick=async()=>{ const uid=$('#assignUser').value; if(!uid||!sb) return; const ids=[...$('#assignList').querySelectorAll('input:checked')].map(i=>i.value);
   let {error}=await sb.from('mix_product_access').delete().eq('user_id',uid); if(!error&&ids.length){ ({error}=await sb.from('mix_product_access').insert(ids.map(id=>({product_id:id,user_id:uid})))); }

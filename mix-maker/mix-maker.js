@@ -320,6 +320,52 @@
     return { state: m.status === 'active' ? (todo ? 'sizes' : 'done') : m.status === 'pending' ? 'pending' : lines.length ? 'started' : 'new', todo: todo, sizes: sizes };
   }
 
+  /* ---------- the Mix Board ----------
+     The Mix Board schedules straight from the run sizes here. The database keeps one board entry per
+     run size; what it cannot work out itself is where a size stands and what its batch sheet says, so
+     this page writes both on the size (board_state, board_sheet) whenever they are out of date. The
+     sheet is text only, with no costs, so the crew can read it on the board without Mix Maker access. */
+  function boardStamp(m, z) {
+    var c = sizeCheck(recipeOfMix(m), m.default_yards, z), st = sizeState(c, m.status), w = c.w, sc = w.screen || {};
+    var state = st.key === 'wait' ? 'needs_mike' : st.key === 'ok' && m.status === 'active' ? 'approved' : 'draft';
+    var r2 = function (v) { return Math.round(Number(v) * 100) / 100; };
+    return { state: state, sheet: !c.has ? null : {
+      batches: w.batches, chosen: !!w.chosen, yards: Number(z.yards), rawYards: r2(w.man.rawYards), perBatch: r2(w.man.rawPerBatch),
+      lbsPerBatch: w.man.lbsKnown ? Math.round(w.man.lbsPerBatch) : null,
+      production: prodLabel(m.processing), organic: ORGANIC[m.organic_status] || '', screen: sc.set && !sc.none ? sc.name : '',
+      status: st.label, why: st.why || '', over: w.over || '',
+      rows: w.man.rows.map(function (r) { var t = rowText(r, w.batches); return { name: r.name, note: r.note || '', share: t.share, total: t.total, perBatch: t.perBatch }; }) } };
+  }
+  /* The database stores the sheet with its keys in its own order, so compare by sorted keys. */
+  function canon(v) {
+    if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + canon(v[k]); }).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  var stamping = false, stampAgain = false;
+  async function stampBoard() {
+    if (stamping) { stampAgain = true; return; }
+    if (S.sizesErr || !S.sizes || !S.sizes.length) return;
+    stamping = true;
+    try {
+      var todo = [];
+      S.mixes.forEach(function (m) {
+        if (m.status === 'archived') return;
+        sizesOf(m.id).forEach(function (z) {
+          var b; try { b = boardStamp(m, z); } catch (e) { return; }
+          if ((z.board_state || '') !== b.state || canon(z.board_sheet || null) !== canon(b.sheet)) todo.push({ z: z, b: b });
+        });
+      });
+      for (var i = 0; i < todo.length; i++) {
+        var t = todo[i], r = await db.from('mix_sizes').update({ board_state: t.b.state, board_sheet: t.b.sheet }).eq('id', t.z.id);
+        if (r.error) break;                               /* the board keeps what it had; the next load tries again */
+        t.z.board_state = t.b.state; t.z.board_sheet = t.b.sheet;
+      }
+    } catch (e) { /* never in the way of the page */ }
+    stamping = false;
+    if (stampAgain) { stampAgain = false; stampBoard(); }
+  }
+
   /* How one line reads on a sheet. Saved with the order so a locked sheet never changes. */
   function rowText(r, batches) {
     /* "3 totes + 3 bags"; a size with none is left out, unless that leaves nothing to show. */
@@ -592,6 +638,7 @@
       return Object.assign({}, o, { tiers: tiers.filter(function (t) { return t.option_id === o.id; }) });
     });
     S.orders = must(res[7]);
+    stampBoard();
   }
   function failScreen(err) {
     var code = err && err.code, m = String((err && err.message) || '');
@@ -2027,7 +2074,7 @@
       return '<tr class="sizerow' + (on ? ' on' : '') + '" data-zview="' + esc(z.id) + '" title="Work on the mix at this size">' +
         '<td class="n mono">' + (E.sizeEdit === z.id
           ? '<input class="numin" data-zval="' + esc(z.id) + '" inputmode="decimal" value="' + esc(qty(z.yards)) + '" aria-label="Run size in yards"> yd'
-          : '<b>' + esc(qty(z.yards)) + ' yd</b><span class="sub">' + esc([unitsNice(z.yards), z.board_product_id ? 'on the Mix Board' : ''].filter(Boolean).join(' · ')) + '</span>') + '</td>' +
+          : '<b>' + esc(qty(z.yards)) + ' yd</b><span class="sub">' + esc([unitsNice(z.yards), z.board_state === 'approved' || z.board_state === 'needs_mike' ? 'on the Mix Board' : ''].filter(Boolean).join(' · ')) + '</span>') + '</td>' +
         '<td>' + (c.has ? '<b>' + esc(whole(w.batches)) + '</b> × ' + esc(qty(w.man.rawPerBatch)) + ' yd' + (w.chosen ? '' : '<span class="sub">batches not chosen</span>') + (w.over ? '<span class="sub badtext">' + esc(w.over) + '</span>' : '') : '—') + '</td>' +
         '<td>' + (!c.has ? '—' : c.partials.length ? partialList(c.partials) : '<span class="muted">None: whole packages</span>') + '</td>' +
         '<td><span class="tag ' + (st.key === 'ok' ? 'ok' : st.key === 'wait' ? 'warn' : 'bad') + '">' + esc(st.label) + '</span>' + (st.why ? '<span class="sub">' + esc(st.why) + '</span>' : '') +
