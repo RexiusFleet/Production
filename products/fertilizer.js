@@ -8,8 +8,8 @@
   if (!R || R.problem) return;                      /* products.js already shows the problem */
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core');
-  var view = $('#fert'), histView = $('#ferthist'), bulkView = $('#bulk'), supView = $('#suppliers'), mapView = $('#map'), mixView = $('#mixing'), srcView = $('#sourcing'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
-  var costView = $('#cost'), admin = false, canSrc = false;   /* Ingredient Sourcing: its own picked people, plus the team */   /* Cost & Pricing is for hub admins only */
+  var view = $('#fert'), histView = $('#ferthist'), bulkView = $('#bulk'), supView = $('#suppliers'), mapView = $('#map'), mixView = $('#mixing'), srcView = $('#sourcing'), rcvView = $('#receiving'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
+  var costView = $('#cost'), admin = false, canSrc = false, canRcv = false;   /* Ingredient Sourcing: its own picked people, plus the team */   /* Cost & Pricing is for hub admins only */
   var team = null;   /* the inventory team (admins + picked people) sees Bulk Inventory and Fertilizers */
   var H = { counts: [], cells: {}, items: [], q: '', grp: '', showOff: false, seq: 0 };
   var S = { loaded: false, me: {}, can: false, items: [], q: '', grp: '', showOff: false, counting: false };
@@ -66,14 +66,15 @@
   /* ================= tabs ================= */
   function showTab() {
     var h = location.hash;
-    var which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : h === '#bulk' ? 'bulk' : h === '#cost' ? 'cost' : h === '#suppliers' ? 'sup' : h === '#all' ? 'map' : h === '#mix' ? 'mix' : h === '#sourcing' ? 'src' : 'cat';
-    if (which === 'cost' ? !admin : which === 'src' ? !canSrc : (which !== 'cat' && which !== 'sup' && !team)) { which = 'cat'; if (h) history.replaceState(null, '', '#products'); }
+    var which = h === '#fertilizer' ? 'fert' : h === '#fertilizer-history' ? 'hist' : h === '#bulk' ? 'bulk' : h === '#cost' ? 'cost' : h === '#suppliers' ? 'sup' : h === '#all' ? 'map' : h === '#mix' ? 'mix' : h === '#sourcing' ? 'src' : h === '#receiving' ? 'rcv' : 'cat';
+    if (which === 'cost' ? !admin : which === 'src' ? !canSrc : which === 'rcv' ? !canRcv : (which !== 'cat' && which !== 'sup' && !team)) { which = 'cat'; if (h) history.replaceState(null, '', '#products'); }
     var cur = which === 'cat' ? '#products' : which === 'hist' ? '#fertilizer' : h;
-    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist'; bulkView.hidden = which !== 'bulk'; supView.hidden = which !== 'sup'; if (mapView) mapView.hidden = which !== 'map'; if (mixView) mixView.hidden = which !== 'mix'; if (srcView) srcView.hidden = which !== 'src'; if (costView) costView.hidden = which !== 'cost';
+    catalog.hidden = which !== 'cat'; view.hidden = which !== 'fert'; histView.hidden = which !== 'hist'; bulkView.hidden = which !== 'bulk'; supView.hidden = which !== 'sup'; if (mapView) mapView.hidden = which !== 'map'; if (mixView) mixView.hidden = which !== 'mix'; if (srcView) srcView.hidden = which !== 'src'; if (rcvView) rcvView.hidden = which !== 'rcv'; if (costView) costView.hidden = which !== 'cost';
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
       if (a.hasAttribute('data-team')) a.hidden = !team;
       if (a.hasAttribute('data-admin')) a.hidden = !admin;
       if (a.hasAttribute('data-src')) a.hidden = !canSrc;
+      if (a.hasAttribute('data-rcv')) a.hidden = !canRcv;
       if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
@@ -85,12 +86,14 @@
     if (which === 'map' && window.RexiusOverview) window.RexiusOverview.show();
     if (which === 'mix' && window.RexiusMixing) window.RexiusMixing.show();
     if (which === 'src' && window.RexiusSourcing) window.RexiusSourcing.show();
+    if (which === 'rcv' && window.RexiusReceiving) window.RexiusReceiving.show();
   }
   R.session().then(async function (s) {
     if (!s) return;                                  /* products.js sends them to the hub to sign in */
     try { var r = await core.rpc('can_count_fert'); team = !r.error && r.data === true; } catch (e) { team = false; }
     try { var ad = await core.rpc('is_admin'); admin = !ad.error && ad.data === true; } catch (e) { admin = false; }
     try { var sr = await core.rpc('can_edit_sourcing'); canSrc = !sr.error && sr.data === true; } catch (e) { canSrc = false; }
+    try { var rv = await core.rpc('can_receive'); canRcv = !rv.error && rv.data === true; } catch (e) { canRcv = false; }
     tabs.hidden = false;
     window.addEventListener('hashchange', showTab);
     showTab();
@@ -264,7 +267,7 @@
       '<div class="scroll"><table class="' + (setup ? 'setup' : 'sheet8') + '"><thead><tr><th>Product</th>' +
       '<th class="noprint">Supplier</th><th class="noprint">Counted in</th><th class="noprint">Minimum for a mix</th>' +
       '<th class="noprint">Paid for by</th><th class="noprint">Can be used by</th>' +
-      '<th class="n">On hand<span class="sub noprint">last count</span></th><th class="ponly pbox">Count</th>' +
+      '<th class="n">On hand<span class="sub noprint">last count + received</span></th><th class="ponly pbox">Count</th>' +
       '<th class="noprint">Cost<span class="sub">stock on hand</span></th><th class="noprint">Incoming cost<span class="sub">stock on the way</span></th>' +
       (setup ? '<th class="noprint">Name in a recipe / family</th><th class="noprint">Organic</th>' : '<th class="noprint">Notes</th><th class="noprint"></th>') +
       '</tr></thead><tbody id="f-rows"></tbody></table></div>' +
@@ -297,16 +300,18 @@
   }
   /* A count of bags or totes as pounds, once the weight of one package is known. */
   /* A count of bales or pallets as usable yards, once what one package makes is known. */
+  /* On hand now: the last count plus what has been received since (the Receiving tab). */
+  function nowQty(i) { return i.stock != null ? i.stock : i.on_hand; }
   function ydOnHand(i) {
     var cf = i.yield_cf != null ? Number(i.yield_cf) : i.basis === 'volume' && i.package !== 'yard' ? cfOf(i) : null;
-    return cf == null || i.on_hand == null ? null : Math.round(Number(i.on_hand) * cf / 27 * 10) / 10;
+    return cf == null || nowQty(i) == null ? null : Math.round(Number(nowQty(i)) * cf / 27 * 10) / 10;
   }
   function lbsOnHand(i) {
-    if (i.package_lbs == null || i.on_hand == null || /^(lb|lbs|pound|pounds)$/i.test((i.unit || '').trim())) return null;
-    return Math.round(Number(i.on_hand) * Number(i.package_lbs) * 100) / 100;
+    if (i.package_lbs == null || nowQty(i) == null || /^(lb|lbs|pound|pounds)$/i.test((i.unit || '').trim())) return null;
+    return Math.round(Number(nowQty(i)) * Number(i.package_lbs) * 100) / 100;
   }
   function onHandCell(i, last) {
-    return '<span class="mono">' + esc(qty(i.on_hand)) + '</span>' + (lbsOnHand(i) != null ? '<span class="sub noprint mono">' + esc(qty(lbsOnHand(i))) + ' lb</span>' : '') + (ydOnHand(i) != null ? '<span class="sub noprint mono" title="Usable in mixes">' + esc(qty(ydOnHand(i))) + ' yd</span>' : '') +
+    return '<span class="mono">' + esc(qty(nowQty(i))) + '</span>' + (Number(i.received) > 0 ? '<span class="sub noprint mono" title="Counted, plus what has been received since">' + esc(qty(i.on_hand == null ? 0 : i.on_hand)) + ' counted + ' + esc(qty(i.received)) + ' received</span>' : '') + (lbsOnHand(i) != null ? '<span class="sub noprint mono">' + esc(qty(lbsOnHand(i))) + ' lb</span>' : '') + (ydOnHand(i) != null ? '<span class="sub noprint mono" title="Usable in mixes">' + esc(qty(ydOnHand(i))) + ' yd</span>' : '') +
       '<span class="sub noprint">' + (i.counted_on ? esc(day(i.counted_on)) + (i.counted_on < last ? ' · <span class="warntext" title="This item was not in the latest count">older</span>' : '') : 'never counted') + '</span>';
   }
 
@@ -569,8 +574,8 @@
       html += '<tr class="grp"><th colspan="3">' + esc(grpName(g)) + '</th></tr>';
       html += list.filter(function (i) { return (i.grp || '') === g; }).map(function (i) {
         return '<tr><td class="name">' + nameHtml(i) + '</td>' +
-          '<td class="n"><span class="mono">' + esc(qty(i.on_hand)) + '</span>' +
-          (i.counted_on ? '<span class="sub wide">' + esc(day(i.counted_on)) + '</span>' : '') + '</td>' +
+          '<td class="n"><span class="mono">' + esc(qty(nowQty(i))) + '</span>' +
+          (i.counted_on ? '<span class="sub wide">' + esc(day(i.counted_on)) + (Number(i.received) > 0 ? ' + ' + esc(qty(i.received)) + ' received' : '') + '</span>' : '') + '</td>' +
           '<td class="n" style="white-space:nowrap"><input class="wt" inputmode="decimal" autocomplete="off" data-count="' + esc(i.id) + '" value="' +
           esc(lines[i.id] != null ? Number(lines[i.id]) : '') + '" aria-label="Count for ' + esc(fullName(i)) + '">' +
           '<span class="unit muted">' + esc(i.unit) + '</span></td></tr>';
@@ -751,13 +756,25 @@
         list.map(function (c) {
           return '<tr><td><b>' + esc(day(c.count_date)) + '</b></td><td class="n mono">' + esc(c.items) + '</td>' +
             '<td>' + esc(c.by_name || '—') + '</td><td class="muted">' + esc(c.note) + '</td><td class="n" style="white-space:nowrap">' +
+            '<button class="btn sm" data-diff="' + esc(c.id) + '">Differences</button> ' +
             (S.can ? '<button class="btn sm" data-fix="' + esc(c.id) + '">Correct</button> ' : '') +
             (admin ? '<button class="btn sm danger" data-del="' + esc(c.id) + '">Delete</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>'
       : '<p class="muted">No counts have been saved yet.</p>';
     $('#h-body', m).addEventListener('click', async function (e) {
-      var fix = e.target.closest('[data-fix]'), del = e.target.closest('[data-del]'), hint = $('#h-hint', m), r;
-      if (fix) {
+      var fix = e.target.closest('[data-fix]'), del = e.target.closest('[data-del]'), dif = e.target.closest('[data-diff]'), hint = $('#h-hint', m), r;
+      if (dif) {
+        /* where this count differed from what on hand was expected to be (the count before it plus what was received) */
+        var old = m.querySelector('tr.diffrow'); if (old) { var same = old.dataset.for === dif.dataset.diff; old.remove(); if (same) return; }
+        dif.disabled = true; r = await core.rpc('fert_count_differences', { p_count: dif.dataset.diff }); dif.disabled = false;
+        if (r.error) { hint.textContent = R.friendly(r.error); return; }
+        var tr = document.createElement('tr'); tr.className = 'diffrow'; tr.dataset.for = dif.dataset.diff;
+        tr.innerHTML = '<td colspan="5" style="background:var(--bg)">' + ((r.data || []).length
+          ? '<table><thead><tr><th>Product</th><th class="n">Expected</th><th class="n">Counted</th><th class="n">Difference</th></tr></thead><tbody>' + r.data.map(function (d) {
+              return '<tr><td><b>' + esc(d.name) + '</b> <span class="muted">' + esc(d.unit || '') + '</span></td><td class="n mono">' + esc(qty(d.expected)) + '</td><td class="n mono">' + esc(qty(d.counted)) + '</td><td class="n mono ' + (Number(d.diff) < 0 ? 'warntext' : '') + '">' + (Number(d.diff) > 0 ? '+' : '') + esc(qty(d.diff)) + '</td></tr>'; }).join('') + '</tbody></table>'
+          : '<span class="muted">No differences recorded for this count. Counts saved before receiving was added have nothing to compare against.</span>') + '</td>';
+        dif.closest('tr').after(tr);
+      } else if (fix) {
         var c = list.find(function (x) { return x.id === fix.dataset.fix; });
         fix.disabled = true;
         r = await core.from('fert_count_lines').select('item_id,qty').eq('count_id', c.id);
