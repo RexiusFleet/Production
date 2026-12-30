@@ -1662,9 +1662,18 @@
       return '<label class="sub unitpick">Draw from <select class="supsel" data-only="' + esc(l.ingredient_id) + '" aria-label="' + esc('Package to draw ' + i.name + ' from') + '"><option value="">Closest fit, any package</option>' +
         items.map(function (x) { return '<option value="' + esc(x.id) + '"' + (cur === x.id ? ' selected' : '') + '>' + esc((x.stockName || x.name) + ' only (' + whole(x.min_lbs) + ' lb)') + '</option>'; }).join('') + '</select></label>';
     }
+    /* Stock held for particular customers: said on the line, by name. Green when this mix's customer is one of them. */
+    function onlyTag(items) {
+      var held = (items || []).filter(function (x) { return x.reserved && x.reserved.length; }); if (!held.length) return '';
+      var ids = []; held.forEach(function (x) { x.reserved.forEach(function (c) { if (ids.indexOf(c) === -1) ids.push(c); }); });
+      var names = ids.map(custName).filter(Boolean).join(', ') || 'one customer', all = held.length === items.length;
+      var mine = !!E.customer_id && ids.indexOf(E.customer_id) !== -1;
+      return ' <span class="tag onlyfor' + (all ? (mine ? ' ok' : ' bad') : '') + '" title="' + esc(all ? (mine ? 'This ingredient is held for this mix\'s customer.' : 'This ingredient is held for ' + names + ', not for this mix\'s customer.')
+        : 'Some of the packages under this name are held for ' + names + '. The rest can go in any mix.') + '">' + esc((all ? 'Only for ' : 'Some stock only for ') + names) + '</span>';
+    }
     function pickRow(l, i) {
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
-      return '<tr class="ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div>' + drawPick(l, i) + '<span class="sub" data-using="' + id + '"></span><span class="sub" data-fitnote="' + id + '"></span></td>' +
+      return '<tr class="ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + onlyTag((i.group || {}).items) + supPick(l, i) + '</div>' + drawPick(l, i) + '<span class="sub" data-using="' + id + '"></span><span class="sub" data-fitnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) + '" aria-label="' + esc('Pounds per yard of ' + i.name) + '"><span class="unit" data-u="lb / yd"></span></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-totin="' + id + '" aria-label="' + esc(i.name + ' total') + '"><span class="unit" data-u="lb"></span><span class="sub mono" data-tot="' + id + '"></span></td>' +
         '<td class="n"><input class="numin" inputmode="decimal" data-pbin="' + id + '" aria-label="' + esc(i.name + ' per batch') + '"><span class="unit" data-u="lb"></span><span class="sub mono" data-pb="' + id + '"></span></td>' +
@@ -1673,7 +1682,7 @@
     }
     function groupRow(l, i) {
       var id = esc(l.ingredient_id), bad = !(num(l.amount) > 0);
-      return '<tr class="grow ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + supPick(l, i) + '</div><span class="sub" data-fitnote="' + id + '"></span></td>' +
+      return '<tr class="grow ingrow"><td><div class="gname"><b>' + esc(i.name) + '</b>' + onlyTag((i.group || {}).items) + supPick(l, i) + '</div><span class="sub" data-fitnote="' + id + '"></span></td>' +
         '<td class="n"><input class="numin' + (bad && l.amount !== '' ? ' err' : '') + '" inputmode="decimal" data-amt="' + id + '" value="' + esc(l.amount) +
         '" aria-label="' + esc('Percent of ' + i.name) + '"><span class="unit" data-u="%"></span><span class="sub muted" data-exact="' + id + '"></span></td>' +
         '<td class="n"><input class="numin lfin" inputmode="decimal" data-lf="' + id + '" aria-label="' + esc('Loss factor for ' + i.name) + '"><span class="unit" data-u="factor"></span><span class="sub badtext" data-lfnote="' + id + '"></span></td>' +
@@ -1694,8 +1703,7 @@
         (f ? '<label class="chk sub"><input type="checkbox" data-large="' + esc(i.id) + '"' + (l.use_large !== false ? ' checked' : '') + '> Use ' + esc(f.large.package) + 's, then ' + esc(f.small.package) + 's</label>'
            : i.basis === 'volume' && i.package !== 'yard' ? '<span class="sub">By the ' + esc(i.package) + '</span>' : '') +
         (flagged ? ' <span class="tag warn">Check cost</span>' : '') + (i.active ? '' : ' <span class="tag">Inactive</span>') +
-        (i.reserved.length ? ' <span class="tag' + (heldFor(i) ? ' ok' : ' bad') + '" title="This stock is held for specific customers">' +
-          esc(heldFor(i) ? 'Reserved for this customer' : 'Reserved for ' + i.reserved.map(custName).filter(Boolean).join(', ')) + '</span>' : '') +
+        onlyTag([i]) +
         (i.source === 'fert' && i.stockName !== i.name ? '<span class="sub">' + esc(i.stockName) + '</span>' : '') +
         (i.source === 'bulk' && i.measure_in_lbs ? (lbsOf(i) ? '<span class="sub">Type yards or pounds · ' + esc(qty(lbsOf(i))) + ' lb a yard' + (l.unit === 'lb' ? ' · <b>set by weight</b>' : '') + '</span>'
           : '<span class="sub badtext">To use pounds, fill in Lbs per yard for ' + esc(i.name) + ' in Bulk Inventory.</span>') : '') +
