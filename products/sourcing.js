@@ -199,7 +199,8 @@
     var same = r.supplier ? S.rows.filter(function (x) { return x !== r && x.supplier === r.supplier; }).length : 0;
     var made = isRexius(v.supplier) || r.produced || v.made.length;
     return '<div class="srcbox" role="group" aria-label="' + esc('Sourcing for ' + r.line) + '"><div class="srcgrid">' +
-      q(1, 'Who is the supplier', '<div class="row">' + txt('supplier', v.supplier, 'Supplier', 'flex:1;min-width:200px', 'Type or pick the supplier', 'srcSups') + '</div>' +
+      q(1, 'Who is the supplier', '<div class="row">' + txt('supplier', v.supplier, 'Supplier', 'flex:1;min-width:200px', 'Type or pick the supplier', 'srcSups') +
+        (r.supplier_id && norm(v.supplier) === norm(r.supplier) ? '<button type="button" class="btn sm" id="sf-supedit" title="Contacts, address, terms, logistics and the rest of this supplier\'s profile">Edit ' + esc(r.supplier) + '\'s profile</button>' : '') + '</div>' +
         '<span class="muted" style="font-size:.8rem">To change the supplier, type or pick another name and save. A name that is not on the list is added as a new supplier.</span>' +
         (made ? '<div class="madebox"><b>' + (isRexius(v.supplier) ? 'Rexius is the supplier because we make it here.' : 'This one is made here.') + '</b> It is made from:<div id="sf-made">' + madeHtml(v) + '</div></div>' : '')) +
       q(2, 'Why we buy from them', area('why', v.why, made ? 'Why we make it ourselves, or why we buy what goes into it where we do' : 'Price, quality, the only source, a long relationship, they deliver…')) +
@@ -266,6 +267,10 @@
       var id = t.closest('[data-frm]').dataset.frm, res = await core.rpc('delete_sourcing_file', { p_id: id });
       if (res.error) { toast(res.error.code === 'P0001' && res.error.message ? res.error.message : R.friendly(res.error)); return; }
       r.files = (r.files || []).filter(function (f) { return f.id !== id; }); shareFiles(r); part('sf-docs', filesHtml(r)); toast('Removed.');
+    }
+    else if (t.closest('#sf-supedit')) {
+      if (!window.RexiusSuppliers || !window.RexiusSuppliers.edit) { toast('The supplier form did not load. Reload the page.'); return; }
+      if ((await window.RexiusSuppliers.edit(r.supplier_id)) !== 'ok') toast('That supplier could not be opened.');
     }
     else if (t.closest('#sf-cancel')) close(false);
     else if (t.closest('#sf-save')) save(false, false);
@@ -372,7 +377,9 @@
   /* the next line down the list as it is showing */
   function nextKey(k) { var all = Array.prototype.map.call(view.querySelectorAll('[data-open]'), function (b) { return b.dataset.open; }), i = all.indexOf(k); return i === -1 ? (all[0] || '') : (all[i + 1] || ''); }
 
-  window.RexiusSourcing = { show: show };
+  /* a supplier's profile was saved elsewhere: re-read the list (a new name shows), keeping the line being filled in as typed */
+  async function refresh() { if (!S.loaded || !$('#s-count')) return; try { await load(); if (S.open && !rowOf(S.open)) { S.open = ''; S.draft = null; } draw(); } catch (e) { /* the list as it was */ } }
+  window.RexiusSourcing = { show: show, refresh: refresh };
   /* the tab switcher may have run before this file was read */
   if (location.hash === '#sourcing') setTimeout(function () { if (!view.hidden && !S.loaded) show(); }, 300);
 })();

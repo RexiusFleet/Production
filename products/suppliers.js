@@ -143,13 +143,17 @@
     S.loaded = true;
     view.innerHTML = '<p class="muted">Loading…</p>';
     try {
-      var res = await Promise.all([R.myHub(), core.rpc('can_count_fert'), core.rpc('can_see_costs')]);
-      S.me = res[0].me || {}; S.can = !res[1].error && res[1].data === true; S.canCost = !res[2].error && res[2].data === true;
+      var res = await Promise.all([R.myHub(), core.rpc('can_count_fert'), core.rpc('can_see_costs'), core.rpc('can_edit_sourcing')]);
+      /* the inventory team edits everything; the people filling in ingredient sourcing edit profiles too, but not which packaged items a supplier has */
+      S.me = res[0].me || {}; S.team = !res[1].error && res[1].data === true; S.can = S.team || (!res[3].error && res[3].data === true); S.canCost = !res[2].error && res[2].data === true;
       await load(); shell(); rows();
       if (S.openAfter) { var id = S.openAfter; S.openAfter = null; if (byId(id)) detail(byId(id)); }
     } catch (err) { S.loaded = false; fail(err); }
   }
-  async function reload(msg) { try { await load(); if ($('#s-rows')) rows(); if (msg) toast(msg); } catch (err) { toast(R.friendly(err)); } }
+  async function reload(msg) {
+    try { await load(); if ($('#s-rows')) rows(); if (msg) toast(msg); if (msg && window.RexiusSourcing && window.RexiusSourcing.refresh) window.RexiusSourcing.refresh(); }
+    catch (err) { toast(R.friendly(err)); }
+  }
   function fail(err) {
     var setup = err && (err.code === '42P01' || err.code === 'PGRST205' || err.code === 'PGRST202');
     view.innerHTML = '<div class="panel notice"><h2>' + (setup ? 'One-time setup needed' : 'Couldn\'t load suppliers') + '</h2>' +
@@ -333,7 +337,7 @@
       '<div class="field full"><span>Fertilizer items we buy from them <small>— an item has one supplier; ticking it here moves it from any other</small></span><div class="checks" id="e-ferts" style="max-height:220px">' +
       S.ferts.filter(function (f) { return f.active || f.supplier_id === s.id; }).map(function (f) {
         var other = f.supplier_id && f.supplier_id !== s.id ? byId(f.supplier_id) : null;
-        return '<label class="chk"><input type="checkbox" data-fert="' + esc(f.id) + '"' + (f.supplier_id === s.id ? ' checked' : '') + '> ' + esc(f.name) + (other ? ' <span class="muted">(' + esc(other.name) + ')</span>' : '') + '</label>';
+        return '<label class="chk"><input type="checkbox" data-fert="' + esc(f.id) + '"' + (f.supplier_id === s.id ? ' checked' : '') + (S.team ? '' : ' disabled title="Change a packaged item\'s supplier on its line under Sourcing by ingredient"') + '> ' + esc(f.name) + (other ? ' <span class="muted">(' + esc(other.name) + ')</span>' : '') + '</label>';
       }).join('') + '</div></div>' +
       '<label class="chk full" style="grid-column:1/-1"><input type="checkbox" id="e-active"' + (s.active ? ' checked' : '') + '> Active <span class="muted">— untick to hide the supplier without deleting it</span></label>' +
       '</form><div class="hint" id="e-hint" role="alert"></div>' +
@@ -422,6 +426,13 @@
   window.RexiusSuppliers = {
     show: show, reload: reload,
     /* Other tabs open a supplier by id (the Supplier column on Available Products). */
-    open: function (id) { if (S.loaded && byId(id)) detail(byId(id)); else { S.openAfter = id; show(); } }
+    open: function (id) { if (S.loaded && byId(id)) detail(byId(id)); else { S.openAfter = id; show(); } },
+    /* Sourcing by ingredient opens a supplier's edit window in place. */
+    edit: async function (id) {
+      if (!S.loaded) await show(); else { try { await load(); } catch (e) { /* what is loaded */ } }
+      var s = byId(id); if (!s) return 'missing';
+      if (S.can) editDialog(s); else detail(s);
+      return 'ok';
+    }
   };
 })();

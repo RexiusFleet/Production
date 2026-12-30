@@ -236,3 +236,19 @@ $function$;
 
 revoke all on function core.ingredient_sourcing_list(), core.save_sourcing(text, uuid, jsonb), core.add_sourcing_file(text, uuid, text, text, bigint), core.delete_sourcing_file(uuid), core.set_line_supplier(text, uuid, text) from public, anon;
 grant execute on function core.ingredient_sourcing_list(), core.save_sourcing(text, uuid, jsonb), core.add_sourcing_file(text, uuid, text, text, bigint), core.delete_sourcing_file(uuid), core.set_line_supplier(text, uuid, text) to authenticated;
+
+-- The people filling in ingredient sourcing can also edit supplier profiles, contacts and which products a
+-- supplier has (not delete a supplier; pricing terms only if they see costs).
+drop policy if exists suppliers_write on core.suppliers;
+drop policy if exists suppliers_add on core.suppliers;
+drop policy if exists suppliers_edit on core.suppliers;
+drop policy if exists suppliers_delete on core.suppliers;
+create policy suppliers_add on core.suppliers for insert to authenticated with check ((select core.can_edit_sourcing()));
+create policy suppliers_edit on core.suppliers for update to authenticated using ((select core.can_edit_sourcing())) with check ((select core.can_edit_sourcing()));
+create policy suppliers_delete on core.suppliers for delete to authenticated using ((select core.can_count_fert()));
+drop policy if exists supplier_contacts_write on core.supplier_contacts;
+create policy supplier_contacts_write on core.supplier_contacts for all to authenticated using ((select core.can_edit_sourcing())) with check ((select core.can_edit_sourcing()));
+drop policy if exists product_suppliers_write on core.product_suppliers;
+create policy product_suppliers_write on core.product_suppliers for all to authenticated using ((select core.can_edit_sourcing())) with check ((select core.can_edit_sourcing()));
+drop policy if exists supplier_pricing_write on core.supplier_pricing;
+create policy supplier_pricing_write on core.supplier_pricing for all to authenticated using ((select core.can_edit_sourcing() and core.can_see_costs())) with check ((select core.can_edit_sourcing() and core.can_see_costs()));
