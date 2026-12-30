@@ -632,7 +632,7 @@
       /* where each mix stands, as tabs: the count on each is for the whole list, whatever is searched */
       '<div class="subtabs" id="fstatus" role="tablist" aria-label="Mixes by status"></div><div id="boardNote"></div><div id="waitNote"></div>' +
       '<div class="scroll"><table><thead><tr><th>Mix</th><th>Customer</th><th class="n">Run sizes</th>' +
-      '<th>Status</th></tr></thead>' +
+      '<th>Status</th><th><span class="sr">Archive or delete</span></th></tr></thead>' +
       '<tbody id="rows"></tbody></table></div>';
     $('#q').value = S.q;
     $('#q').addEventListener('input', function (e) { S.q = e.target.value; mixRows(); });
@@ -683,10 +683,10 @@
         '<td class="n mono">' + (bstate[m.id] && bstate[m.id].sizes.length ? '<span class="rslist">' + bstate[m.id].sizes.map(function (z) {
             return '<span class="rs ' + z.state.key + '" title="' + esc(qty(z.yards) + ' yd, ' + unitsText(z.yards) + ': ' + z.state.label + (z.state.why ? '. ' + z.state.why : '')) + '">' + esc(qty(z.yards)) + ' yd' + (unitsNice(z.yards) ? ' <span class="rsu">' + esc(unitsNice(z.yards)) + '</span>' : '') + '</span>'; }).join('') + '</span>'
           : sized ? esc(qty(m.default_yards)) + ' yd' + (unitsNice(m.default_yards) ? '<span class="sub">' + esc(unitsNice(m.default_yards)) + '</span>' : '') : '<span class="tag">Not set</span>') + '</td>' +
-        '<td><div class="stcell"><span class="tag' + (m.status === 'active' ? ' ok' : m.status === 'pending' ? ' warn' : '') + '">' + esc(MIXST[m.status] || m.status) + '</span>' +
-          (m.status !== 'archived' ? ' <button type="button" class="btn sm rowact delmix" data-arch="' + esc(m.id) + '" title="Move this mix to the Archived tab">Archive</button>'
-            : S.can.first ? ' <button type="button" class="btn sm rowact delmix" data-delmix="' + esc(m.id) + '" title="Delete this archived mix for good">Delete</button>' : '') + '</div></td></tr>';
-    }).join('') : '<tr><td colspan="4" class="empty">' +
+        '<td><span class="tag sttag' + (m.status === 'active' ? ' ok' : m.status === 'pending' ? ' warn' : '') + '">' + esc(MIXST[m.status] || m.status) + '</span></td>' +
+        '<td class="actcol">' + (m.status !== 'archived' ? '<button type="button" class="btn sm rowact delmix" data-arch="' + esc(m.id) + '" title="Move this mix to the Archived tab">Archive</button>'
+            : S.can.first ? '<button type="button" class="btn sm rowact delmix" data-delmix="' + esc(m.id) + '" title="Delete this archived mix for good">Delete</button>' : '') + '</td></tr>';
+    }).join('') : '<tr><td colspan="5" class="empty">' +
       (S.mixes.length ? 'No mixes match.' : 'No mixes yet. Choose New mix to build the first one.') + '</td></tr>';
   }
 
