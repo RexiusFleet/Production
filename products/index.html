@@ -171,6 +171,18 @@ tr.subrow + tr:not(.subrow) td{border-top:1px solid var(--line)}
 .subtabs a{white-space:nowrap;padding:5px 11px;border:1px solid var(--line);border-radius:999px;font-size:.84rem;font-weight:600;color:var(--muted);text-decoration:none;background:var(--surface)}
 .subtabs a:hover{color:var(--ink);border-color:var(--ink)}
 .subtabs a[aria-current=page]{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+/* where an ingredient goes: sold (green), made into (amber), in mixes (blue) */
+.go{display:inline-block;border:1px solid var(--line);border-radius:3px;padding:1px 6px;margin:0 4px 3px 0;font:inherit;font-size:.78rem;white-space:nowrap;background:none}
+.go.sell{color:var(--ok);border-color:var(--ok)}.go.make{color:var(--warn);border-color:var(--warn)}.go.mix{color:var(--accent);border-color:var(--accent)}
+button.go{cursor:pointer}button.go:hover{background:color-mix(in srgb,var(--warn) 12%,transparent)}
+.namebtn{border:0;background:none;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}.namebtn:hover b{text-decoration:underline}
+.chain{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr) 20px minmax(0,1.2fr);gap:8px;align-items:start}
+.carrow{margin-top:34px;color:var(--muted);text-align:center}
+.clab{font-size:.76rem;color:var(--muted);margin-bottom:4px}
+.cbox{border:1px solid var(--line);border-radius:var(--r);padding:8px 10px;margin-bottom:6px;background:var(--bg);font-size:.88rem}
+.cbox.here{border:2px solid var(--accent)}
+.cgo{margin-top:5px}
+@media (max-width:640px){.chain{grid-template-columns:1fr}.carrow{margin:0;transform:rotate(90deg)}}
 /* inventory IDs typed on the ingredient rows */
 td.id{width:210px}
 .idin{width:180px;padding:6px 8px;background:var(--bg);border:1px solid var(--line);border-radius:4px;font-family:var(--f-mono);font-size:.9rem}
@@ -318,8 +330,8 @@ table.sheet8 td{vertical-align:top}
 <script src="sourcing.js?v=1"></script>
 <script src="receiving.js?v=2"></script>
 <script src="../inventory-ids/match.js?v=1"></script>
-<script src="../inventory-ids/flow.js?v=2"></script>
-<script src="ingredients.js?v=2"></script>
+<script src="../inventory-ids/flow.js?v=3"></script>
+<script src="ingredients.js?v=3"></script>
 <script src="weights.js?v=1"></script>
 <script src="testing.js?v=1"></script>
 <script src="listupload.js?v=5"></script>

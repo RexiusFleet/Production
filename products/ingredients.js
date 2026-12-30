@@ -25,8 +25,8 @@
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core'), M = window.RexiusInvMatch;
   var view = $('#ingredients'), idsView = $('#invids'), flowView = $('#prodflow'), modalRoot = $('#modalRoot');
-  var S = { rows: [], items: [], byId: {}, canId: false, admin: false, canRcv: false, costs: false, built: {}, q: '', f: '', by: 'line', iq: '', iff: '', fq: '', asOf: null };
-  try { S.by = window.localStorage.getItem('products.ing.by') === 'id' ? 'id' : 'line'; } catch (e) { /* no storage */ }
+  var S = { rows: [], items: [], byId: {}, canId: false, admin: false, canRcv: false, costs: false, built: {}, q: '', f: '', by: 'line', iq: '', iff: '', fq: '', asOf: null, cols: 'stock', into: {} };
+  try { S.by = window.localStorage.getItem('products.ing.by') === 'id' ? 'id' : 'line'; S.cols = window.localStorage.getItem('products.ing.cols') === 'goes' ? 'goes' : 'stock'; } catch (e) { /* no storage */ }
 
   function qty(v) { return v == null ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
   function money(v) { return v == null ? '' : '$' + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -37,6 +37,11 @@
   function unitOf(r) { return String(r.unit || '').toLowerCase(); }
   function inputsOf(r) { return (r.production && r.production.inputs) || []; }
   function rowOf(ref) { return S.rows.filter(function (r) { return r.ref === ref; })[0]; }
+  /* where a line goes: sold as is (sales channels), made into (lines that list it as a production input), in mixes (Mix Maker recipes) */
+  function link() { S.into = {}; S.rows.forEach(function (r) { inputsOf(r).forEach(function (i) { if (i.ref && i.ref !== r.ref) (S.into[i.ref] = S.into[i.ref] || []).push(r); }); }); }
+  function intoOf(r) { return S.into[r.ref] || []; }
+  function soldOf(r) { return (r.sold_in || []).map(function (n) { return n === 'Blower Scheduler' ? 'Blowers' : n; }); }
+  function mixesOf(r) { return r.mixes || []; }
 
   /* ---------- load (shared by the three views; re-read on each visit) ---------- */
   async function load() {
@@ -53,7 +58,7 @@
     }).sort(function (a, b) { return a.name.localeCompare(b.name) || String(a.unit).localeCompare(String(b.unit)); });
     S.costs = S.rows.some(function (x) { return x.cost != null || x.bought_cost != null; });
     S.asOf = new Date();
-    lists();
+    link(); lists();
   }
   /* the pick lists the ID boxes and the production window type against */
   function lists() {
@@ -71,7 +76,7 @@
   function redraw() { if (S.built.ing && !view.hidden) draw(); if (S.built.ids && !idsView.hidden) drawIds(); if (S.built.flow && !flowView.hidden) drawFlow(); }
 
   /* ================= All ingredients ================= */
-  function show() { return open(view, 'ing', shell, function () { $('#ig-q').value = S.q; $('#ig-by').value = S.by; draw(); }, 'the ingredients'); }
+  function show() { return open(view, 'ing', shell, function () { $('#ig-q').value = S.q; $('#ig-by').value = S.by; $('#ig-cols').value = S.cols; draw(); }, 'the ingredients'); }
   function shell() {
     view.innerHTML =
       '<div class="head"><h1>Ingredients</h1><span class="count" id="ig-count"></span></div>' +
@@ -79,19 +84,23 @@
       (S.canId ? 'Type an inventory ID in its box; it saves when you move on. ' : '') + 'What was bought comes from Receiving. Supplier, package and cost are changed under Packaged &amp; fertilizers or Bulk materials.</p>' +
       '<div class="tools"><input type="search" id="ig-q" placeholder="Search ingredient, supplier or inventory ID" aria-label="Search ingredients">' +
       '<select id="ig-f" aria-label="Show"><option value="">Everything</option><option value="packaged">Packaged</option><option value="bulk">Bulk</option>' +
-      '<option value="-noid">No inventory ID yet</option><option value="-nosup">No supplier yet</option><option value="-nowt">Bulk with no weight yet</option><option value="-made">Made from other products</option><option value="-bought">Has purchases recorded</option></select>' +
+      '<option value="-noid">No inventory ID yet</option><option value="-nosup">No supplier yet</option><option value="-nowt">Bulk with no weight yet</option><option value="-made">Made from other products</option><option value="-bought">Has purchases recorded</option>' +
+      '<optgroup label="Where it goes"><option value="-sold">Sold as is</option><option value="-sellmake">Sold as is and made into something</option><option value="-mixnosell">In mixes but not sold</option><option value="-nowhere">Goes nowhere yet</option></optgroup></select>' +
+      '<select id="ig-cols" aria-label="Columns"><option value="stock">Stock and cost</option><option value="goes">Where it goes</option></select>' +
       '<select id="ig-by" aria-label="Arrange"><option value="line">By ingredient line</option><option value="id">By inventory ID</option></select>' +
       '<span class="sp"></span>' + (S.canId && S.items.length && M ? '<button type="button" class="btn" id="ig-auto" title="Fill in the lines whose name matches exactly one item on the inventory list">Auto-match IDs</button>' : '') +
       (S.canRcv ? '<a class="btn" href="#receiving">Receive stock</a>' : '') + '</div><div id="ig-list"></div>';
     $('#ig-q').addEventListener('input', function (e) { S.q = e.target.value; draw(); });
     $('#ig-f').addEventListener('change', function (e) { S.f = e.target.value; draw(); });
     $('#ig-by').addEventListener('change', function (e) { S.by = e.target.value; try { window.localStorage.setItem('products.ing.by', S.by); } catch (x) { /* no storage */ } draw(); });
+    $('#ig-cols').addEventListener('change', function (e) { S.cols = e.target.value; try { window.localStorage.setItem('products.ing.cols', S.cols); } catch (x) { /* no storage */ } draw(); });
     if ($('#ig-auto')) $('#ig-auto').addEventListener('click', autoMatch);
     var list = $('#ig-list');
     list.addEventListener('change', function (e) { if (e.target.matches('.idin')) saveId(e.target); else if (e.target.matches('.wt')) saveWt(e.target); });
     list.addEventListener('click', function (e) {
-      var u = e.target.closest('[data-use]'), p = e.target.closest('[data-prod]');
-      if (u) { var box = list.querySelector('.idin[data-ref="' + u.dataset.ref + '"]'); if (box) { box.value = u.dataset.use; saveId(box); } }
+      var u = e.target.closest('[data-use]'), p = e.target.closest('[data-prod]'), c = e.target.closest('[data-chain]');
+      if (c) chain(rowOf(c.dataset.chain));
+      else if (u) { var box = list.querySelector('.idin[data-ref="' + u.dataset.ref + '"]'); if (box) { box.value = u.dataset.use; saveId(box); } }
       else if (p) prodDialog(rowOf(p.dataset.prod));
     });
     list.addEventListener('keydown', function (e) {
@@ -110,6 +119,10 @@
       else if (S.f === '-nowt') { if (r.kind !== 'bulk' || r.lbs_per_yard != null) return false; }
       else if (S.f === '-made') { if (!inputsOf(r).length) return false; }
       else if (S.f === '-bought') { if (!(Number(r.bought_qty) > 0)) return false; }
+      else if (S.f === '-sold') { if (!soldOf(r).length) return false; }
+      else if (S.f === '-sellmake') { if (!soldOf(r).length || !intoOf(r).length) return false; }
+      else if (S.f === '-mixnosell') { if (!mixesOf(r).length || soldOf(r).length) return false; }
+      else if (S.f === '-nowhere') { if (soldOf(r).length || intoOf(r).length || mixesOf(r).length) return false; }
       return !q || norm([r.name, r.supplier, r.inventory_id, r.inventory_name, r.unit, inputsOf(r).map(function (i) { return i.name + ' ' + i.inventory_id; }).join(' ')].join(' ')).indexOf(q) !== -1;
     });
   }
@@ -139,10 +152,16 @@
     return S.admin ? '<input class="wt" inputmode="decimal" autocomplete="off" data-ref="' + esc(r.ref) + '" value="' + esc(v) + '" aria-label="' + esc('Pounds per yard for ' + r.name) + '">'
       : (v === '' ? '<span class="warntext">None yet</span>' : '<span class="mono">' + esc(qty(v)) + '</span>');
   }
-  function cells(r) {
-    return '<td class="name"><b>' + esc(r.name) + '</b> <span class="muted">' + esc(r.unit || '') + '</span><span class="sub">' + tags(r) + '</span>' + madeFrom(r) + '</td>' +
-      '<td class="id">' + idInner(r) + '</td>' +
-      '<td>' + (r.supplier ? esc(r.supplier) : '<span class="warntext">None yet</span>') + '</td>' +
+  function chips(list, cls, none) { return list.length ? list.map(function (x) { return '<span class="go ' + cls + '">' + esc(x) + '</span>'; }).join('') : '<span class="muted">' + none + '</span>'; }
+  function intoChips(r, none) {
+    var l = intoOf(r); return l.length ? l.map(function (x) { return '<button type="button" class="go make" data-chain="' + esc(x.ref) + '" title="See where ' + esc(x.line) + ' goes">' + esc(x.line) + '</button>'; }).join('') : '<span class="muted">' + none + '</span>';
+  }
+  function mixChip(r, none) { var n = mixesOf(r).length; return n ? '<span class="go mix" title="' + esc(mixesOf(r).join(', ')) + '">' + n + (n === 1 ? ' recipe' : ' recipes') + '</span>' : '<span class="muted">' + none + '</span>'; }
+  function goesCells(r) {
+    return '<td>' + chips(soldOf(r), 'sell', 'Not sold') + '</td><td>' + intoChips(r, 'Nothing') + '</td><td>' + mixChip(r, r.in_mixes ? 'In no recipe yet' : 'Not used') + '</td>';
+  }
+  function stockCells(r) {
+    return '<td>' + (r.supplier ? esc(r.supplier) : '<span class="warntext">None yet</span>') + '</td>' +
       '<td class="n">' + (r.tracked ? '<span class="mono">' + esc(qty(r.on_hand)) + '</span> <span class="muted">' + esc(unitOf(r)) + '</span>' +
         (r.counted_on ? '<span class="sub">counted ' + esc(day(r.counted_on)) + (Number(r.received) > 0 ? ', +' + esc(qty(r.received)) + ' received' : '') + '</span>' : '<span class="sub">never counted</span>')
         : '<span class="muted" title="The volume of this material is not tracked">Not tracked</span>') + '</td>' +
@@ -150,6 +169,10 @@
       '<td class="n">' + (Number(r.bought_qty) > 0 ? '<span class="mono">' + esc(qty(r.bought_qty)) + '</span> <span class="muted">' + esc(unitOf(r)) + '</span><span class="sub">last ' + esc(day(r.last_received)) + '</span>' : '<span class="muted">—</span>') + '</td>' +
       (S.costs ? '<td class="n mono">' + esc(money(r.bought_cost)) + (r.last_cost_each != null ? '<span class="sub">last ' + esc(cost(r.last_cost_each)) + '</span>' : '') + '</td>' +
         '<td class="n mono">' + (r.cost != null ? esc(cost(r.cost)) + '<span class="sub">per ' + esc(r.cost_unit) + '</span>' : '<span class="muted">—</span>') + '</td>' : '');
+  }
+  function cells(r) {
+    return '<td class="name"><button type="button" class="namebtn" data-chain="' + esc(r.ref) + '" title="See where it comes from and where it goes"><b>' + esc(r.name) + '</b></button> <span class="muted">' + esc(r.unit || '') + '</span><span class="sub">' + tags(r) + '</span>' + madeFrom(r) + '</td>' +
+      '<td class="id">' + idInner(r) + '</td>' + (S.cols === 'goes' ? goesCells(r) : stockCells(r));
   }
   function count(n) {
     var ids = {}, none = 0; S.rows.forEach(function (r) { if (r.inventory_id) ids[r.inventory_id.toLowerCase()] = 1; else none++; });
@@ -161,7 +184,8 @@
     return { text: Object.keys(byUnit).map(function (u) { return qty(byUnit[u]) + ' ' + u; }).join(' + '), paid: any ? paid : null };
   }
   function draw() {
-    var rows = shown(), head = '<thead><tr><th>Ingredient</th><th>Inventory ID</th><th>Supplier</th><th class="n">On hand</th><th class="n">Lbs per yard</th><th class="n">Bought</th>' + (S.costs ? '<th class="n">Paid</th><th class="n">Cost on file</th>' : '') + '</tr></thead>';
+    var goes = S.cols === 'goes', rows = shown(), head = '<thead><tr><th>Ingredient</th><th>Inventory ID</th>' + (goes ? '<th>Sold as is</th><th>Made into</th><th>In mixes</th>'
+      : '<th>Supplier</th><th class="n">On hand</th><th class="n">Lbs per yard</th><th class="n">Bought</th>' + (S.costs ? '<th class="n">Paid</th><th class="n">Cost on file</th>' : '')) + '</tr></thead>';
     count(rows.length);
     if (!rows.length) { $('#ig-list').innerHTML = '<p class="muted">Nothing matches.</p>'; return; }
     if (S.by === 'line') { $('#ig-list').innerHTML = '<div class="scroll"><table>' + head + '<tbody>' + rows.map(function (r) { return '<tr>' + cells(r) + '</tr>'; }).join('') + '</tbody></table></div>'; return; }
@@ -171,8 +195,9 @@
     order.sort(function (a, b) { return (a === '') - (b === '') || a.localeCompare(b); });
     $('#ig-list').innerHTML = '<div class="scroll"><table>' + head + '<tbody>' + order.map(function (k) {
       var g = groups[k], b = bought(g), hit = S.byId[k];
-      return '<tr class="idgrp"><th colspan="5">' + (k ? '<span class="mono">' + esc(g[0].inventory_id) + '</span> ' + esc(hit ? hit.descr : g[0].inventory_name || '') : 'No inventory ID yet') + ' <span class="muted mono">' + g.length + (g.length === 1 ? ' line' : ' lines') + '</span></th>' +
-        '<th class="n mono">' + esc(b.text || '—') + '</th>' + (S.costs ? '<th class="n mono">' + (b.paid != null ? esc(money(b.paid)) : '') + '</th><th></th>' : '') + '</tr>' +
+      var label = (k ? '<span class="mono">' + esc(g[0].inventory_id) + '</span> ' + esc(hit ? hit.descr : g[0].inventory_name || '') : 'No inventory ID yet') + ' <span class="muted mono">' + g.length + (g.length === 1 ? ' line' : ' lines') + '</span>';
+      return '<tr class="idgrp">' + (goes ? '<th colspan="5">' + label + '</th>' : '<th colspan="5">' + label + '</th>' +
+        '<th class="n mono">' + esc(b.text || '—') + '</th>' + (S.costs ? '<th class="n mono">' + (b.paid != null ? esc(money(b.paid)) : '') + '</th><th></th>' : '')) + '</tr>' +
         g.map(function (r) { return '<tr class="idline">' + cells(r) + '</tr>'; }).join('');
     }).join('') + '</tbody></table></div>';
   }
@@ -268,6 +293,29 @@
     if (S.asOf) $('#pf-asof').textContent = 'Updated ' + S.asOf.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
 
+  /* ---------- the chain for one material: where it comes from, where it is sold, what it becomes ---------- */
+  function goesBox(r, here) {
+    return '<div class="cbox' + (here ? ' here' : '') + '">' + (here ? '<b>' + esc(r.line) + '</b>' : '<button type="button" class="namebtn" data-chain="' + esc(r.ref) + '"><b>' + esc(r.line) + '</b></button>') +
+      (r.inventory_id ? ' <span class="mono muted">' + esc(r.inventory_id) + '</span>' : '') +
+      '<div class="cgo">' + chips(soldOf(r), 'sell', 'Not sold as is') + ' ' + mixChip(r, 'In no recipe') + '</div></div>';
+  }
+  function chain(r) {
+    if (!r) return;
+    var ins = inputsOf(r), out = intoOf(r), mx = mixesOf(r);
+    var from = ins.length ? ins.map(function (i) { var x = i.ref && rowOf(i.ref); return x ? goesBox(x, false) : '<div class="cbox"><b>' + esc(i.name || i.inventory_id) + '</b>' + (i.inventory_id ? ' <span class="mono muted">' + esc(i.inventory_id) + '</span>' : '') + '<div class="cgo"><span class="muted">Not on the ingredient list</span></div></div>'; }).join('')
+      : '<div class="cbox">' + (r.supplier ? '<b>' + esc(r.supplier) + '</b>' : '<span class="warntext">No supplier yet</span>') + '<div class="cgo"><span class="muted">' + (r.source === 'produced' ? 'Produced here; what it is made from is not entered' : 'Bought by the ' + esc(unitOf(r).replace(/s$/, '') || 'unit')) + '</span></div></div>';
+    var m = openModal('<h2>' + esc(r.line) + '</h2>' +
+      '<div class="chain"><div><div class="clab">' + (ins.length ? 'Made from' : 'Comes from') + '</div>' + from + '</div><div class="carrow" aria-hidden="true">&rarr;</div>' +
+      '<div><div class="clab">This material</div>' + goesBox(r, true) + '</div><div class="carrow" aria-hidden="true">&rarr;</div>' +
+      '<div><div class="clab">Becomes</div>' + (out.length ? out.map(function (x) { return goesBox(x, false); }).join('') : '<div class="cbox"><span class="muted">Nothing: it is not run through production</span></div>') + '</div></div>' +
+      (mx.length ? '<div><div class="clab">Recipes that use it</div><div class="chips">' + mx.slice().sort().map(function (n) { return '<span class="go mix">' + esc(n) + '</span>'; }).join('') + '</div></div>' : '') +
+      '<div class="actions">' + (S.canId ? '<button type="button" class="btn" id="c-prod">' + (ins.length ? 'Change what it is made from' : 'It is made from other products') + '</button>' : '') + '<span class="sp"></span><button type="button" class="btn primary" id="c-close">Close</button></div>');
+    m.classList.add('wide');
+    m.addEventListener('click', function (e) { var b = e.target.closest('[data-chain]'); if (b) chain(rowOf(b.dataset.chain)); });
+    $('#c-close', m).addEventListener('click', closeModal);
+    if ($('#c-prod', m)) $('#c-prod', m).addEventListener('click', function () { prodDialog(r); });
+  }
+
   /* ---------- production: one or more products -> this product ---------- */
   function closeModal() { modalRoot.innerHTML = ''; document.removeEventListener('keydown', escClose); }
   function escClose(e) { if (e.key === 'Escape') closeModal(); }
@@ -279,8 +327,8 @@
     return $('.modal', modalRoot);
   }
   function inputRow(i) {
-    return '<div class="steprow"><input class="iid mono" maxlength="40" list="invList" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Inventory ID" value="' + esc(i.inventory_id || '') + '" aria-label="Inventory ID of this product">' +
-      '<input class="nm" maxlength="160" placeholder="Product name" value="' + esc(i.name || '') + '" aria-label="Name of this product">' +
+    return '<div class="steprow" data-ref="' + esc(i.ref || '') + '" data-was="' + esc(i.name || '') + '"><input class="iid mono" maxlength="40" list="invList" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Inventory ID" value="' + esc(i.inventory_id || '') + '" aria-label="Inventory ID of this product">' +
+      '<input class="nm" maxlength="160" list="igLines" placeholder="Product name: pick one from the list if it is on it" value="' + esc(i.name || '') + '" aria-label="Name of this product">' +
       '<button type="button" class="btn sm" data-rm aria-label="Remove this product">Remove</button></div>';
   }
   function prodDialog(row) {
@@ -301,27 +349,32 @@
     $('#p-ins', m).addEventListener('click', function (e) { if (e.target.closest('[data-rm]')) e.target.closest('.steprow').remove(); });
     $('#p-ins', m).addEventListener('change', function (e) {   /* an ID from the inventory list names the product */
       if (!e.target.matches('.iid')) return;
-      var hit = S.byId[e.target.value.trim().toLowerCase()], nm = $('.nm', e.target.closest('.steprow'));
-      if (hit && !nm.value.trim()) nm.value = hit.descr;
+      var k = e.target.value.trim().toLowerCase(), hit = S.byId[k], nm = $('.nm', e.target.closest('.steprow'));
+      var same = k ? S.rows.filter(function (r) { return r.inventory_id.toLowerCase() === k && r !== row; }) : [];
+      if (!nm.value.trim()) nm.value = same.length === 1 ? same[0].line : hit ? hit.descr : '';   /* the one line on that ID, else the item's name */
     });
     $('#p-cancel', m).addEventListener('click', closeModal);
     async function send(target, list) {
       var hint = $('#p-hint', m); hint.textContent = '';
       var r = await core.rpc('save_ingredient_production', { p_ref: target.ref, p_inputs: list });
       if (r.error) { hint.textContent = 'Not saved: ' + R.friendly(r.error); return; }
-      target.production = list.length ? { inputs: list } : null;
+      target.production = list.length ? { inputs: list } : null; link();
       closeModal(); redraw(); toast(list.length ? 'Production saved.' : 'Production removed.');
     }
     $('#p-save', m).addEventListener('click', function () {
       var target = row;
       if (!target) { var want = norm($('#p-line', m).value).trim(); target = S.rows.filter(function (r) { return norm(r.line) === want; })[0]; if (!target) { $('#p-hint', m).textContent = 'Pick the product it becomes from the list.'; return; } }
-      var list = Array.prototype.map.call(m.querySelectorAll('#p-ins .steprow'), function (el) { return { name: $('.nm', el).value.trim(), inventory_id: $('.iid', el).value.trim() }; })
+      var list = Array.prototype.map.call(m.querySelectorAll('#p-ins .steprow'), function (el) {
+        var name = $('.nm', el).value.trim(), on = S.rows.filter(function (r) { return norm(r.line) === norm(name); })[0];   /* a name from the ingredient list links to that line */
+        return { name: name, inventory_id: $('.iid', el).value.trim() || (on ? on.inventory_id : ''), ref: on ? on.ref : (name === el.dataset.was && el.dataset.ref) || null };
+      })
         .filter(function (i) { return i.name || i.inventory_id; });
       if (!list.length) { if (had) send(target, []); else closeModal(); return; }
       /* an input may carry the same inventory ID as the finished product: some items keep their ID through processing */
       var seen = {}, twice = false;
       list.forEach(function (i) { var k = i.inventory_id.toLowerCase(); if (k) { if (seen[k]) twice = true; seen[k] = 1; } });
       if (twice) { $('#p-hint', m).textContent = 'The same inventory ID is listed twice.'; return; }
+      if (list.some(function (i) { return i.ref === target.ref; })) { $('#p-hint', m).textContent = 'A product cannot be made from itself.'; return; }
       send(target, list);
     });
     if (had) $('#p-clear', m).addEventListener('click', function () { send(row, []); });

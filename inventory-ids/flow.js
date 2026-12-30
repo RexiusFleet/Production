@@ -20,16 +20,18 @@
   /* rows -> { nodes: { id: node }, edges: [[from, to]] } */
   function graph(rows, byId) {
     var made = rows.filter(function (r) { return inputsOf(r).length; }), byInv = {}, nodes = {}, edges = [], seen = {};
+    var byRef = {}; rows.forEach(function (r) { byRef[r.ref] = r; });
     made.forEach(function (r) { var k = (r.inventory_id || '').toLowerCase(); if (k) (byInv[k] = byInv[k] || []).push(r); });
     made.forEach(function (r) { nodes['o:' + r.ref] = { id: 'o:' + r.ref, kind: 'out', name: r.line, inv: r.inventory_id || '', row: r, ins: [], outs: [] }; });
     made.forEach(function (r) {
       inputsOf(r).forEach(function (i) {
         var k = (i.inventory_id || '').toLowerCase(), hit = k && byId && byId[k];
         var other = (byInv[k] || []).filter(function (x) { return x !== r; }), id;
-        if (other.length === 1) id = 'o:' + other[0].ref;          /* made here too: the flow chains */
+        if (i.ref && nodes['o:' + i.ref] && i.ref !== r.ref) id = 'o:' + i.ref;   /* linked to a line that is itself made: the flow chains */
+        else if (!i.ref && other.length === 1) id = 'o:' + other[0].ref;          /* not linked: made here too if one other line has that ID */
         else {
-          id = 'r:' + (k || 'n:' + norm(i.name));
-          if (!nodes[id]) nodes[id] = { id: id, kind: 'raw', name: i.name || (hit ? hit.descr : '') || 'Not named', inv: i.inventory_id || '', ins: [], outs: [] };
+          id = 'r:' + (i.ref || k || 'n:' + norm(i.name));
+          if (!nodes[id]) nodes[id] = { id: id, kind: 'raw', name: (i.ref && byRef[i.ref] ? byRef[i.ref].line : i.name) || (hit ? hit.descr : '') || 'Not named', inv: (i.ref && byRef[i.ref] ? byRef[i.ref].inventory_id : '') || i.inventory_id || '', ins: [], outs: [] };
         }
         var e = id + '>' + 'o:' + r.ref; if (seen[e]) return; seen[e] = 1;
         edges.push([id, 'o:' + r.ref]);
