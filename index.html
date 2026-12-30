@@ -147,6 +147,9 @@ button{cursor:pointer}
 .card .tag{display:inline-block;font-family:var(--font-display);font-weight:600;font-size:10px;letter-spacing:.06em;text-transform:uppercase;border-radius:3px;padding:1px 4px;margin-right:3px;vertical-align:1px}
 .card .tag.tent{background:var(--surface-2);color:var(--muted);border:1px solid var(--line-strong)}
 .card .tag.need{background:var(--lmix-soft);color:var(--lmix)}
+.card .tag.org{background:transparent;color:var(--confirm-bg);border:1px solid var(--confirm-bg)}
+.card .tag.nonorg{background:var(--surface-2);color:var(--fg);border:1px solid var(--line-strong)}
+.card.job.confirmed .tag.org,.card.job.confirmed .tag.nonorg{background:rgba(255,255,255,.2);color:var(--confirm-ink);border-color:transparent}
 .card .tag.late{background:var(--danger);color:#fff}
 .card .tag.scr{background:var(--l384-soft);color:var(--l384);border:1px solid var(--l384)}
 .card.job.confirmed .tag.scr{background:rgba(255,255,255,.2);color:var(--confirm-ink);border-color:transparent}
@@ -631,7 +634,7 @@ function cardHtml(b){
   let batches='';
   if(nBatch>0){ const bq=batchQty(b,nBatch); const u=b.unit==='unit'?'units':'yd'; batches='<div class="batches">'; for(let i=0;i<nBatch;i++){ const t=b.start+b.prep+i*.5; batches+=`<div class="batch num"><b><span class="bw">batch </span><span class="bh">#</span>${i+1}</b><span class="bl">${fmtT(t)}</span>${bq!=null?`<span class="bq">${bq}<span class="bw"> ${u}</span><span class="bh">${b.unit==='unit'?'un':'yd'}</span></span>`:''}</div>`; } batches+='</div>'; }
   const pl=projLabel(b);
-  const late=isLate(b); const mp=b.product_id?prodById(b.product_id):null; const tags=`${mp&&mp.mm_state==='needs_mike'?'<span class="tag need" title="Approved in Mix Maker, waiting for Mike">Needs Mike</span>':''}${mp&&mp.mm_state&&!mmReady(mp)?'<span class="tag late" title="No longer approved in Mix Maker">Not approved</span>':''}${b.notes?`<span class="tag notef" title="${esc(b.notes)}">⚑</span>`:''}${b.screen?`<span class="tag scr" title="Screen ${esc(b.screen)}">${esc(b.screen)}</span>`:''}${b.tentative?'<span class="tag tent">Tentative</span>':''}${b.need_by?`<span class="tag ${late?'late':'need'}" title="Need by ${fmtNeed(b)}">${late?'Late · ':'Need '}${fmtNeed(b)}</span>`:''}`;
+  const late=isLate(b); const mp=b.product_id?prodById(b.product_id):null; const tags=`${mp&&mp.mm_organic?`<span class="tag ${mp.mm_organic==='non_organic'?'nonorg':'org'}" title="${mp.mm_organic==='non_organic'?'Non-Organic':'Natural &amp; Organic'} in Mix Maker">${mp.mm_organic==='non_organic'?'Non-Organic':'Organic'}</span>`:''}${mp&&mp.mm_state==='needs_mike'?'<span class="tag need" title="Approved in Mix Maker, waiting for Mike">Needs Mike</span>':''}${mp&&mp.mm_state&&!mmReady(mp)?'<span class="tag late" title="No longer approved in Mix Maker">Not approved</span>':''}${b.notes?`<span class="tag notef" title="${esc(b.notes)}">⚑</span>`:''}${b.screen?`<span class="tag scr" title="Screen ${esc(b.screen)}">${esc(b.screen)}</span>`:''}${b.tentative?'<span class="tag tent">Tentative</span>':''}${b.need_by?`<span class="tag ${late?'late':'need'}" title="Need by ${fmtNeed(b)}">${late?'Late · ':'Need '}${fmtNeed(b)}</span>`:''}`;
   return `<div class="card job${b.confirmed?' confirmed':''}${b.tentative?' tentative':''}${canTouch(b)?'':' locked'}${prepRows<=2?' short':''}" data-id="${b.id}" data-line="${b.line}" draggable="${canTouch(b)?'true':'false'}" style="${style};--head-h:calc(var(--slot-h) * ${prepRows} - 3px)" title="${esc(b.product)}${pl?' '+pl:''}${b.tentative?' · tentative request':''}${b.need_by?' · need by '+fmtNeed(b):''} — ${esc(b.notes||'')}">
     <div class="head">
       <div class="p">${tags}${pl?`<span class="badge num">${esc(pl)}</span>`:''}${esc(b.product)}</div>
