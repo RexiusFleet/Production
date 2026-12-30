@@ -765,6 +765,7 @@
       bagSize: mix && Number(mix.bag_size_cf) ? Number(mix.bag_size_cf) : 1.5,
       toteSize: mix && Number(mix.tote_size_yd) ? Number(mix.tote_size_yd) : 2,
       notes: mix ? mix.notes : '',
+      blenderNotes: mix ? mix.blender_notes || '' : '',
       lines: src.map(function (l) { return lineOf(l, l.amount == null ? '' : String(Number(l.amount))); })
     };
     /* Reopen on the run size that was on screen when this mix was last saved here, so the numbers read as they were left. */
@@ -1065,6 +1066,10 @@
       '<label class="field">Status<select id="status"></select><small>Approval is given with the buttons at the bottom of the page.</small></label>' +
       '</div></div>' +
 
+      '<div class="panel"><div class="sect"><h2>Notes for the blender operator</h2><span class="muted">How to make this mix: loading order, blending time, anything to watch for. Printed on the order sheet.</span></div>' +
+      '<label class="field"><span class="sr">Notes for the blender operator</span><textarea id="blenderNotes" rows="3" maxlength="4000" placeholder="e.g. Load the bark first. Wet the peat before it goes in. Blend 4 minutes."></textarea>' +
+      '<small id="blenderState">' + (E.id ? 'Saved when you leave the box. Changing these notes does not affect approval.' : 'Saved with the mix.') + '</small></label></div>' +
+
       '<div class="panel" data-sec="size"><div class="sect"><h2>Run size</h2><span class="muted">The yards and batches of the run size being worked on. Choose or add run sizes under Run sizes.</span></div>' +
       '<div class="grid2 sizegrid"><label class="field">Finished yards<input id="yards" inputmode="decimal" autocomplete="off" placeholder="e.g. 40"><small id="yardUnits"></small></label>' +
       '<div class="field"><label for="batches">Batches</label><input id="batches" inputmode="numeric" autocomplete="off" aria-describedby="batchHelp"><small id="batchHelp"></small></div>' +
@@ -1194,6 +1199,16 @@
       }
     });
     $('#notes').addEventListener('input', function (e) { E.notes = e.target.value; });
+    $('#blenderNotes').value = E.blenderNotes || '';
+    $('#blenderNotes').addEventListener('input', function (e) { E.blenderNotes = e.target.value; });
+    /* the operator's notes save on their own, so they can be changed on an approved mix without a full save */
+    $('#blenderNotes').addEventListener('change', async function () {
+      if (!E || !E.id) return;
+      var id = E.id, text = (E.blenderNotes || '').trim(), st = $('#blenderState'), mix = mixById(id);
+      if (mix && (mix.blender_notes || '') === text) return;
+      try { must(await db.from('mixes').update({ blender_notes: text }).eq('id', id)); if (mix) mix.blender_notes = text; if (st) st.textContent = 'Saved.'; }
+      catch (err) { if (st) st.innerHTML = '<span class="badtext">Not saved: ' + esc(friendly(err)) + '</span>'; }
+    });
     $('#status').addEventListener('change', function (e) { E.status = e.target.value; renderEditor(); });
     $('#yards').addEventListener('input', function (e) { if (E.runId) return; E.yards = e.target.value; drawProc(); drawCalc(); });
     /* on a run size the box is that size's yards: a new number changes the run size, once it is typed */
@@ -2555,7 +2570,7 @@
     var wasStatus = E.status, btns = auto ? [] : [$('#save'), $('#saveOrder'), $('#approve1'), $('#approve2'), $('#barSave')].filter(Boolean); btns.forEach(function (b) { b.disabled = true; });
     try {
       var row = { customer_id: E.customer_id, name: name, description: E.description.trim(), status: E.status,
-                  price_per_yard: price, notes: E.notes.trim(), default_yards: yards, batches: Math.round(num(E.batches)) >= 1 ? Math.round(num(E.batches)) : null, multiplier: mult, target_margin: margin,
+                  price_per_yard: price, notes: E.notes.trim(), blender_notes: (E.blenderNotes || '').trim(), default_yards: yards, batches: Math.round(num(E.batches)) >= 1 ? Math.round(num(E.batches)) : null, multiplier: mult, target_margin: margin,
                   processing: E.processing.filter(function (id) { return activeOptions().some(function (o) { return o.id === id; }); }),
                   freight: freight, other_charges: cleanOther(E.other), organic_status: E.organic || null, purpose: (E.purpose || '').trim(), uses: Object.keys(MIXTYPE).filter(function (k) { return E.uses.indexOf(k) !== -1; }),
                   price_per_bag: priceBag, price_per_tote: priceTote, bag_size_cf: E.bagSize, tote_size_yd: E.toteSize };
@@ -2733,6 +2748,7 @@
       '<div class="grid2">' + (draft ? '<div class="stack" id="oPass">' + passHtml(O.freight) + '</div>' : '<div class="stack" id="oPassOut"></div>') +
       (draft ? priceBoxHtml('o') : '<div class="pricebox"><dl class="break" id="oBreak"></dl><div id="oPriceOut"></div></div>') + '</div></div>' +
 
+      (function () { var bn = ((mixById(O.mix_id) || {}).blender_notes || '').trim(); return bn ? '<div class="blendnote"><b>Notes for the blender operator</b><p>' + esc(bn) + '</p></div>' : ''; })() +
       '<label class="field noprint">Notes for the crew<textarea id="oNotes" rows="2" maxlength="2000"></textarea></label>' +
       '<div class="hint noprint" id="hint" role="alert"></div><div class="actions noprint" id="oActions"></div></div>';
 
