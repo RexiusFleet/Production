@@ -78,7 +78,7 @@ begin
                  when m.organic_status = 'non_organic' then '384'
                  when m.organic_status is not null then '386' end;
   v_screen := case when v_type in ('B/S Mix', 'Screen Only') then case v_line when '386' then '305' when '384' then '383' end end;
-  v_name := coalesce(nullif(btrim(m.board_name), ''), m.name);
+  v_name := m.name;                                    -- the board uses Mix Maker's names
   -- a mix the board counts in units (7.5 yd) stays in units wherever a size comes to whole or half units
   v_units := exists (select 1 from mixmaker.mix_sizes s where s.mix_id = m.id and s.board_unit = 'unit');
 
