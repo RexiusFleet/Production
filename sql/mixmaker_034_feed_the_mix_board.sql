@@ -20,7 +20,8 @@ alter table public.mix_products
   add column if not exists mm_batches integer,
   add column if not exists mm_yards numeric,
   add column if not exists mm_organic text,
-  add column if not exists mm_sheet jsonb;
+  add column if not exists mm_sheet jsonb,
+  add column if not exists mm_made text;
 alter table public.mix_products drop constraint if exists mix_products_name_qty_unit_key;
 create unique index if not exists mix_products_mix_size_key on public.mix_products (mix_size_id) where mix_size_id is not null;
 
@@ -43,6 +44,21 @@ language sql stable set search_path = '' as $$
   end
   from mixmaker.processing_options o where o.id = any (p);
 $$;
+
+-- Which of Mix Maker's five ways of making a mix this is. The board's four types cannot tell
+-- "bucket blend and screen" from "screen only"; mix_products.mm_made can (set in mix_products_guard).
+create or replace function mixmaker.board_made(p_mix uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select case
+    when bool_or(o.name ~* '^blender$') and bool_or(o.name ~* 'screen from blender') then 'blender_screen'
+    when bool_or(o.name ~* '^blender$') then 'blender'
+    when bool_or(o.name ~* 'screen from bucket') then 'bucket_screen'
+    when bool_or(o.name ~* '^screen only') then 'screen'
+    when bool_or(o.name ~* '^bucket') then 'bucket'
+  end
+  from mixmaker.mixes m join mixmaker.processing_options o on o.id = any (m.processing) where m.id = p_mix;
+$$;
+revoke all on function mixmaker.board_made(uuid) from public, anon;
 
 -- 4. One mix's run sizes onto the board.
 create or replace function mixmaker.sync_board(p_mix uuid) returns void
@@ -163,6 +179,7 @@ declare v_prep numeric;
 begin
   if coalesce(current_setting('mixmaker.syncing', true), '') = '1' then
     if tg_op = 'DELETE' then return old; end if;
+    if new.mix_id is not null then new.mm_made := mixmaker.board_made(new.mix_id); end if;
     return new;
   end if;
   if tg_op = 'INSERT' then
