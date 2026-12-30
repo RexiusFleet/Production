@@ -375,9 +375,9 @@ table.flow tr.opthead .opth{white-space:nowrap}
 table.flow>tbody>tr.sizerow:not(.notesrow):not(.gdetail)>td,#bulkBody tr.sizerow:hover>td{background-color:var(--surface)}
 table.flow>tbody>tr.ingrow+tr.sizerow>td{border-top:2px dashed var(--muted)}
 table.flow>tbody>tr.ingrow.dopen>td{background-color:var(--surface)}
-/* the sticky batch bar is gold, so it reads as the running summary and not as part of the table */
-.batchbar{background:#E9B93A;color:#1C1A10}
-.batchbar .badtext{color:#9A1F17;font-weight:700}.batchbar .muted{opacity:.75}
+/* the sticky batch bar is Rexius bright green, so it reads as the running summary and not as part of the table */
+.batchbar{background:#76BC21;color:#fff;font-weight:600;text-shadow:0 1px 1px rgba(16,33,10,.45)}
+.batchbar .badtext{color:#7A1410;font-weight:700;text-shadow:none}.batchbar .muted{opacity:.92}.batchbar .barsave,.batchbar .barstate.dirty,.batchbar .barsize{text-shadow:none}
 /* removing a line: a red X that asks before it acts */
 .recipe table [data-rm]{color:var(--bad);border-color:var(--bad);font-weight:700}
 .recipe table [data-rm].armed{background:var(--bad);color:#fff;display:block;width:100%;margin-bottom:4px}
@@ -386,7 +386,7 @@ table.flow>tbody>tr.ingrow.dopen>td{background-color:var(--surface)}
 table.flow>tfoot>tr>td{background:#111 !important;background-image:none !important;color:#fff !important;border-bottom:0}
 table.flow>tfoot>tr>td:nth-child(4),table.flow>tfoot>tr>td:nth-child(6){border-color:#111}
 table.flow>tfoot>tr>td:nth-child(n+4):nth-child(-n+6){border-bottom:2px solid #111}
-.batchbar .barsave{margin-left:auto;background:#fff;color:#1C1A10;border-color:#1C1A10;font-weight:700;padding:5px 14px;font-size:.8rem}
+.batchbar .barsave{margin-left:auto;background:#fff;color:#10210A;border-color:#10210A;font-weight:700;padding:5px 14px;font-size:.8rem}
 /* package options: how many a batch, how many in all, then what */
 .optq.optqt{background:transparent;color:var(--optink);box-shadow:inset 0 0 0 1.5px var(--optink)}
 .optcols{display:grid;grid-template-columns:48px 48px 1fr;gap:0 10px;margin:8px 0 0 39px;font-family:var(--f-mono);font-size:.6rem;letter-spacing:.06em;text-transform:uppercase;opacity:.8;white-space:nowrap}
@@ -408,13 +408,13 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 .recipe .numin.calcnum{font-style:italic;color:var(--muted);border-style:dashed}
 .recipe td.calcnum{font-style:italic;color:var(--muted)}
 .batchbar .barstate{margin-left:auto;font-size:.8rem;font-weight:600;opacity:.8}.batchbar .barstate:empty{display:none}
-.batchbar .barstate.dirty{opacity:1;background:#1C1A10;color:#E9B93A;padding:2px 9px;border-radius:999px}
+.batchbar .barstate.dirty{opacity:1;background:#10210A;color:#B4EA6C;padding:2px 9px;border-radius:999px}
 .batchbar .barstate:not(:empty)+.barsave{margin-left:10px}
 .recipe .recalc{display:block;margin:3px 0 0 auto;font-size:.72rem;white-space:nowrap}
 /* a volume not typed yet: the suggestion shows grey in the empty box */
 .recipe .numin::placeholder{color:var(--muted);opacity:.8;font-style:italic}
 .unit[data-src="suggested"]{color:#9A6408;font-weight:600}
-.batchbar .barsize{background:#1C1A10;color:#fff;padding:2px 10px;border-radius:999px}.batchbar .barsize b{color:#E9B93A}
+.batchbar .barsize{background:#10210A;color:#fff;padding:2px 10px;border-radius:999px}.batchbar .barsize b{color:#B4EA6C}
 /* the size on screen is the black card; its left edge keeps the status colour */
 .runstrip .runpill.on{background:#111;color:#fff;border-color:#111}.runstrip .runpill.on .runb{color:#fff;opacity:.75}.runstrip .runpill.on .runs{color:#E9B93A}
 .runstrip .runpill.on.ok{border-left-color:#3FA066}.runstrip .runpill.on.wait,.runstrip .runpill.on.second{border-left-color:#F5CF45}.runstrip .runpill.on.draft,.runstrip .runpill.on.review{border-left-color:#B9BFB9}
@@ -428,7 +428,8 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 .btn.danger{background:#B3261E;border-color:#B3261E;color:#fff}
 .btn.delmix{color:#B3261E;border-color:#B3261E;background:#fff}
 .blendfield{margin-top:14px}
-.blendnote{border:1px solid #C9C4B8;border-left:4px solid #1F1F1F;border-radius:6px;padding:10px 14px;margin:12px 0}.blendnote p{margin:6px 0 0;white-space:pre-wrap}
+.blendnote{border:2px solid #B3261E;border-left-width:10px;border-radius:6px;padding:10px 14px;margin:12px 0;background:#FDF1F0;color:#17201A;-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid}
+.blendnote b{color:#B3261E;text-transform:uppercase;letter-spacing:.04em}.blendnote p{margin:6px 0 0;white-space:pre-wrap;font-weight:600}
 .sttag{white-space:nowrap}.actcol{white-space:nowrap;text-align:right;width:1%}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .btn.rowact{margin:0;padding:2px 8px;font-size:.78rem}
@@ -503,6 +504,6 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=28"></script>
-<script src="mix-maker.js?v=139"></script>
+<script src="mix-maker.js?v=141"></script>
 </body>
 </html>
