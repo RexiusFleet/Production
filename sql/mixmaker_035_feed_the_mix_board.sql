@@ -291,3 +291,49 @@ $function$;
 
 -- 9. Every run size onto the board now.
 select mixmaker.sync_board(id) from mixmaker.mixes;
+
+-- 10. The production manager approves from the Mix Board (added later the same day).
+-- mix_products.mm_mix_status carries the mix's own status (set in mix_products_guard beside mm_made), so the board can
+-- tell a recipe waiting for the second approval from a run size waiting on its own. mix_blocks_guard refuses to
+-- confirm a job whose run size is still waiting. Both guards were changed in place; see the live functions.
+alter table public.mix_products add column if not exists mm_mix_status text;
+
+create or replace function mixmaker.board_approve(p_kind text, p_id uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v_mix uuid; v_sig text; v_status text;
+begin
+  -- the Mix Board's production manager need not have Mix Maker itself: the second approval right is what counts
+  if not mixmaker.can_approve('second') then
+    raise exception 'Your sign-in is not set up to give this approval. An admin can add you in Mix Maker, on the Settings tab.' using errcode = 'P0001';
+  end if;
+  if p_kind = 'mix' then
+    v_mix := p_id;
+    perform mixmaker.approve_mix(p_id, 'second', '[]'::jsonb, false);
+  elsif p_kind = 'size' then
+    select z.mix_id, coalesce(z.board_sheet ->> 'sig', '') into v_mix, v_sig from mixmaker.mix_sizes z where z.id = p_id;
+    if v_mix is null then raise exception 'That run size could not be found. Reload the page.' using errcode = 'P0001'; end if;
+    if v_sig = '' then raise exception 'Open this mix in Mix Maker once, then approve it here.' using errcode = 'P0001'; end if;
+    perform mixmaker.confirm_mix_size(p_id, v_sig, 'second');
+    update mixmaker.mix_sizes set board_sheet = board_sheet || '{"needsSize": false}'::jsonb where id = p_id;
+  else
+    raise exception 'Unknown approval.' using errcode = 'P0001';
+  end if;
+  select m.status into v_status from mixmaker.mixes m where m.id = v_mix;
+  update mixmaker.mix_sizes z set board_state = 'approved'
+   where z.mix_id = v_mix and z.board_state = 'needs_mike' and v_status = 'active'
+     and not coalesce((z.board_sheet ->> 'needsSize')::boolean, false);
+  return v_status;
+end; $$;
+revoke all on function mixmaker.board_approve(text, uuid) from public, anon;
+grant execute on function mixmaker.board_approve(text, uuid) to authenticated;
+
+create or replace function mixmaker.board_send_back(p_mix uuid, p_note text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not mixmaker.can_approve('second') then
+    raise exception 'Your sign-in is not set up to send a mix back. An admin can add you in Mix Maker, on the Settings tab.' using errcode = 'P0001';
+  end if;
+  perform mixmaker.send_back_mix(p_mix, p_note);
+end; $$;
+revoke all on function mixmaker.board_send_back(uuid, text) from public, anon;
+grant execute on function mixmaker.board_send_back(uuid, text) to authenticated;

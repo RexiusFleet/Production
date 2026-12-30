@@ -205,6 +205,14 @@ dialog.wide{width:min(960px,calc(100vw - 32px))}
 .mmtag.ok{color:var(--confirm-bg);border-color:var(--confirm-bg);background:transparent}
 .mmtag.warn{color:var(--lmix);border-color:var(--lmix);background:var(--lmix-soft)}
 .needt{color:var(--danger);font-weight:600}
+.btn.attn{border-color:var(--run);color:var(--run);font-weight:600}
+.apprstrip{display:flex;gap:10px;align-items:center;padding:8px 14px;background:var(--lmix-soft);color:var(--fg);border-bottom:1px solid var(--line);font-size:13px}
+.apprstrip b{color:var(--run)}
+.apprsec{border:1.5px solid var(--run);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.apprsec h4{margin:0;font-family:var(--font-display);font-size:18px}
+.apprrow{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line-soft);font-size:13px}
+.apprrow .what{flex:1 1 260px}.apprrow .what b{display:block}.apprrow .what span{color:var(--muted)}
+.apprrow input{flex:1 1 220px;padding:6px 8px}
 .prod-form .what{grid-column:1/-1;font-weight:600}
 .sheet-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 18px;font-size:13px}
 .sheet-meta b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
@@ -278,6 +286,7 @@ dialog::backdrop{background:rgba(10,14,10,.45)}
   <button class="btn" id="productsBtn" title="Mixes from Mix Maker: status, timing and batch sheets">Mixes</button>
   <button class="btn" id="signOut" hidden>Sign out</button>
 </header>
+<div class="apprstrip" id="apprStrip" hidden></div>
 <div class="login" id="login" hidden>
   <form class="login-card" id="loginForm">
     <h2>Mix Board</h2>
@@ -372,6 +381,7 @@ dialog::backdrop{background:rgba(10,14,10,.45)}
       <div class="field" style="grid-column:span 2"><label>On the board</label><div class="hint" id="pfSum" style="padding-top:8px"></div></div>
       <div class="field" style="grid-column:1/-1;flex-direction:row;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="pfCancel">Cancel</button><button type="submit" class="btn primary">Save timing</button></div>
     </form>
+    <section class="apprsec" id="apprSec" hidden></section>
     <div class="tablewrap"><table class="prodtable" id="prodTable"></table></div>
     <section class="assign" id="assignSec" hidden>
       <h4>Who can request what</h4>
@@ -472,7 +482,7 @@ const store={mode:'connecting',
         render();
       }).subscribe(status=>{ setSync(status==='SUBSCRIBED'?'live':'local', status==='SUBSCRIBED'?'Live · shared board':'Connected · refresh to sync'); if(status==='SUBSCRIBED'&&this.subscribedOnce) this.loadAll(); if(status==='SUBSCRIBED') this.subscribedOnce=true; });
       // safety net: re-fetch when the tab wakes up, the network returns, or every 60 s
-      const refetch=()=>{ if(me&&document.visibilityState==='visible') this.loadAll(); };
+      const refetch=()=>{ if(me&&document.visibilityState==='visible'){ this.loadAll(); this.loadCatalog(); } };
       document.addEventListener('visibilitychange',refetch); window.addEventListener('online',refetch); window.addEventListener('focus',refetch);
       setInterval(refetch,60000);
     }
@@ -483,7 +493,7 @@ const store={mode:'connecting',
       products=(pr||[]).map(normProduct); productAccess=ac||[];
       if(canConfirm){ const {data:us}=await sb.rpc('mix_list_users'); boardUsers=us||[]; }
     }catch(e){ console.warn('catalog',e); }
-    fillProductSelect();
+    fillProductSelect(); showApprovals(); if(prodDlg.open&&$('#prodForm').hidden&&!apprBack) renderProducts();
   },
   async loadAll(){
     const {data,error}=await sb.from('mix_blocks').select('*');
@@ -524,7 +534,11 @@ function weekDates(){ return DAY_NAMES.map((_,i)=>iso(addDays(weekStart,i))); }
 function blocksFor(date,line){ return [...blocks.values()].filter(b=>b.date===date&&b.line===line).sort((a,b)=>a.start-b.start); }
 function conflict(date,line,start,hours,excludeId){ const e=start+hours; return [...blocks.values()].find(o=>o.id!==excludeId&&o.date===date&&o.line===line&&o.start<e&&o.start+o.hours>start)||null; }
 function batchQty(b,n){ if(b.bqty!=null&&b.bqty!=='') return Number(b.bqty); if(b.qty!=null&&b.qty!==''&&n>0){ const v=Number(b.qty)/n; return Math.round(v*10)/10; } return null; }
-async function confirmMix(b,on){ if(!canConfirm){ toast('Only the production manager (Editor access) can confirm mixes.'); return false; } const nb={...b,confirmed:on}; if(on) nb.tentative=false; const ok=await store.save(nb); if(ok) toast(on?`${describe(b)} confirmed`:`${describe(b)} set back to unconfirmed`); return ok; }
+async function confirmMix(b,on){ if(!canConfirm){ toast('Only the production manager (Editor access) can confirm mixes.'); return false; }
+  if(on&&b.product_id){ const p=prodById(b.product_id); if(p&&p.mm_state==='needs_mike'){ const items=approvals().filter(a=>a.kind==='mix'?a.id===p.mix_id:a.p.id===p.id);
+    const yes=await confirmBox('Needs your approval first',`${p.name} (${p.qty} ${p.unit==='unit'?'units':'yd'}) is waiting for your approval:\n${items.map(a=>'• '+a.why).join('\n')||'• Approved by Dan, waiting for you'}\n\nApprove it and confirm this job?`,{yes:'Approve and confirm'}); if(!yes) return false;
+    for(const a of items){ if(!(await approveItem(a))) return false; } await store.loadCatalog(); } }
+  const nb={...b,confirmed:on}; if(on) nb.tentative=false; const ok=await store.save(nb); if(ok) toast(on?`${describe(b)} confirmed`:`${describe(b)} set back to unconfirmed`); return ok; }
 function canTouch(b){ if(!isRequestor) return true; return !!(b.kind==='job'&&b.tentative&&me&&b.requested_by===me.id); }
 function isLate(b,date,start,hours){ date=date??b.date; start=start??b.start; hours=hours??b.hours; if(!b.need_by) return false; if(date>b.need_by) return true; return date===b.need_by&&b.need_by_time!=null&&(start+hours)>b.need_by_time+1e-9; }
 function fmtNeed(b){ return b.need_by?fmtDate(fromIso(b.need_by))+(b.need_by_time!=null?' '+fmtT(b.need_by_time):''):''; }
@@ -861,8 +875,36 @@ const prodDlg=$('#prodDlg');
 $('#productsBtn').onclick=async()=>{ if(store.mode==='live') await store.loadCatalog(); renderProducts(); prodDlg.showModal(); };
 $('#prodClose').onclick=()=>prodDlg.close();
 function fmtProdTiming(p){ if(p.hours==null) return '—'; return isBatchType(p.type)?`${p.prep} hr + ${p.batches} × 30 min = ${p.hours} hr`:`${p.hours} hr`; }
+// ---------- waiting for the production manager's approval ----------
+// A new recipe (approved by Dan, waiting for Mike) or a run size outside the preapproved bounds (batch over the screen,
+// partial packages). It shows here as soon as Mix Maker has it, whether or not anyone has asked for the mix yet.
+let apprBack=null;
+function approvals(){ if(!canConfirm) return []; const out=[], seen={};
+  products.filter(p=>p.active!==false&&p.mm_state==='needs_mike').forEach(p=>{ const sh=p.mm_sheet||{}; let any=false;
+    if(p.mm_mix_status==='pending'){ any=true; if(!seen[p.mix_id]){ seen[p.mix_id]=1; const sizes=products.filter(q=>q.mix_id===p.mix_id&&q.active!==false&&mmReady(q)).map(q=>`${q.qty} ${q.unit==='unit'?'units':'yd'}`); out.push({kind:'mix',id:p.mix_id,p,title:p.name,sub:`New recipe · run sizes: ${sizes.join(', ')}`,why:'New recipe, approved by Dan'}); } }
+    if(sh.needsSize){ any=true; const why=[sh.over,(sh.partials||[]).length?'Partial packages: '+sh.partials.join(', '):''].filter(Boolean).join(' · ')||sh.why||'Outside the preapproved sizes'; out.push({kind:'size',id:p.mix_size_id,p,title:`${p.name} — ${p.qty} ${p.unit==='unit'?'units':'yd'}`,sub:why,why}); }
+    if(!any) out.push({kind:'open',id:p.id,p,title:`${p.name} — ${p.qty} ${p.unit==='unit'?'units':'yd'}`,sub:'Open Mix Maker once to bring this one up to date',why:'Waiting for your approval in Mix Maker'});
+  }); return out; }
+function showApprovals(){ const n=approvals().length; const btn=$('#productsBtn'); btn.textContent=n?`Mixes · ${n} to approve`:'Mixes'; btn.classList.toggle('attn',!!n);
+  const st=$('#apprStrip'); st.hidden=!n; if(n) st.innerHTML=`<span><b>${n} ${n===1?'mix is':'mixes are'} waiting for your approval</b> from Mix Maker.</span><button type="button" class="btn" id="apprOpen">Review</button>`; }
+document.addEventListener('click',e=>{ if(e.target.id==='apprOpen') $('#productsBtn').click(); });
+async function approveItem(a){ if(a.kind==='open'){ toast('Open Mix Maker to approve this one'); return false; } if(!sb) return false;
+  const {error}=await sb.schema('mixmaker').rpc('board_approve',{p_kind:a.kind,p_id:a.id}); if(error){ toast('Could not approve: '+error.message); return false; } return true; }
+function renderApprovals(){ const sec=$('#apprSec'), list=approvals(); sec.hidden=!list.length; if(!list.length){ sec.innerHTML=''; return; }
+  sec.innerHTML=`<h4>Waiting for your approval</h4>`+list.map((a,i)=>`<div class="apprrow"><div class="what"><b>${esc(a.title)}</b><span>${esc(a.sub)}</span></div>`+
+    (apprBack===i?`<input id="apprNote" maxlength="500" placeholder="Note for Dan: what needs to change"><button type="button" class="btn danger" data-backgo="${i}">Send back</button><button type="button" class="btn" data-backno="1">Cancel</button>`
+      :`${a.p.mm_sheet?`<button type="button" class="btn" data-asheet="${i}">Batch sheet</button>`:''}${a.kind==='open'?'<a class="btn" href="mix-maker/" target="_blank" rel="noopener">Open Mix Maker</a>':`<button type="button" class="btn primary" data-appr="${i}">Approve</button><button type="button" class="btn" data-back="${i}">Send back</button>`}`)+`</div>`).join(''); }
+$('#apprSec').addEventListener('click',async e=>{ const t=e.target.closest('button'); if(!t) return; const list=approvals(), d=t.dataset;
+  if(d.asheet!=null){ const a=list[d.asheet]; if(a) openSheet(a.p,null); return; }
+  if(d.back!=null){ apprBack=Number(d.back); renderApprovals(); const n=$('#apprNote'); if(n) n.focus(); return; }
+  if(d.backno){ apprBack=null; renderApprovals(); return; }
+  if(d.backgo!=null){ const a=list[d.backgo]; if(!a||!sb) return; const note=$('#apprNote').value.trim(); if(!note){ toast('Say what needs to change, so Dan knows'); return; }
+    const {error}=await sb.schema('mixmaker').rpc('board_send_back',{p_mix:a.p.mix_id,p_note:note}); if(error){ toast('Could not send it back: '+error.message); return; }
+    apprBack=null; await store.loadCatalog(); renderProducts(); toast(`${a.p.name} sent back to Dan`); return; }
+  if(d.appr!=null){ const a=list[d.appr]; if(!a) return; t.disabled=true; if(await approveItem(a)){ await store.loadCatalog(); renderProducts(); toast(`${a.title} approved`); } else t.disabled=false; }
+});
 function renderProducts(){
-  const mgr=canConfirm; $('#assignSec').hidden=!mgr;
+  const mgr=canConfirm; $('#assignSec').hidden=!mgr; renderApprovals();
   const ready=products.filter(schedulable).length, waiting=products.filter(p=>p.active!==false&&mmReady(p)&&p.hours==null).length;
   $('#prodHint').textContent=mgr?`${ready} ready to schedule${waiting?` · ${waiting} waiting for timing`:''} · mixes are added and changed in Mix Maker`:(isRequestor?'Mixes you can request are marked':'Read-only · fed by Mix Maker');
   const mine=me?productAccess.filter(a=>a.user_id===me.id).map(a=>a.product_id):[];

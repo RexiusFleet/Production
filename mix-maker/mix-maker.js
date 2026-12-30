@@ -334,6 +334,8 @@
       lbsPerBatch: w.man.lbsKnown ? Math.round(w.man.lbsPerBatch) : null,
       production: prodLabel(m.processing), organic: ORGANIC[m.organic_status] || '', screen: sc.set && !sc.none ? sc.name : '',
       status: st.label, why: st.why || '', over: w.over || '',
+      /* what the Mix Board needs to offer Mike's approval of this size: whether it is his to give, and the fingerprint it covers */
+      needsSize: !!(c.needs && st.second), sig: c.needs && st.second ? c.sig : '', partials: c.partials.map(function (r) { return r.name; }),
       rows: w.man.rows.map(function (r) { var t = rowText(r, w.batches); return { name: r.name, note: r.note || '', share: t.share, total: t.total, perBatch: t.perBatch }; }) } };
   }
   /* The database stores the sheet with its keys in its own order, so compare by sorted keys. */
