@@ -91,7 +91,7 @@
     var outs = 0, raws = 0; gs.forEach(function (l) { l.forEach(function (n) { if (n.kind === 'out') outs++; else raws++; }); });
     if (!gs.length) {
       el.innerHTML = '<div class="panel notice"><h2>' + (q ? 'Nothing matches' : 'No production entered yet') + '</h2><p>' +
-        (q ? 'No flow has a product with that name or inventory ID.' : 'Add production to a product on the Inventory IDs tab and its flow shows here.') + '</p></div>';
+        (q ? 'No flow has a product with that name or inventory ID.' : 'Add production to a product and its flow shows here.') + '</p></div>';
       return { outs: 0, raws: 0 };
     }
     var y = PAD, maxCols = 1, bands = [], shown = {};

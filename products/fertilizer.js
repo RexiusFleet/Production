@@ -9,7 +9,7 @@
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core');
   var view = $('#fert'), histView = $('#ferthist'), bulkView = $('#bulk'), supView = $('#suppliers'), mapView = $('#map'), mixView = $('#mixing'), srcView = $('#sourcing'), rcvView = $('#receiving'), catalog = $('#app'), tabs = $('#tabs'), modalRoot = $('#modalRoot');
-  var costView = $('#cost'), admin = false, canSrc = false, canRcv = false;   /* Ingredient Sourcing: its own picked people, plus the team */   /* Cost & Pricing is for hub admins only */
+  var costView = $('#cost'), admin = false, canSrc = false, canRcv = false, canId = false;   /* Ingredient Sourcing: its own picked people, plus the team */   /* Cost & Pricing is for hub admins only */
   var team = null;   /* the inventory team (admins + picked people) sees Bulk Inventory and Fertilizers */
   var H = { counts: [], cells: {}, items: [], q: '', grp: '', showOff: false, seq: 0 };
   var S = { loaded: false, me: {}, can: false, items: [], q: '', grp: '', showOff: false, counting: false };
@@ -67,24 +67,25 @@
   /* The tool is laid out by what it is for. Each section (top row) holds one or more views (second row);
      every view keeps the address it always had, so old links and bookmarks still land in the right place. */
   var ingView = $('#ingredients'), idsView = $('#invids'), flowView = $('#prodflow'), wtView = $('#weights'), testView = $('#testing'), subtabs = $('#subtabs');
-  function frame(el, src) { return function () { if (!el.firstChild) el.innerHTML = '<iframe class="embed" title="' + esc(el.getAttribute('aria-label')) + '" src="' + src + '"></iframe>'; }; }
+  function ing(fn) { return function () { if (window.RexiusIngredients) window.RexiusIngredients[fn](); }; }
+  function idTeam() { return team || canId; }   /* people ticked for Inventory IDs reach the ingredient list too */
   function call(name) { return function () { if (window[name]) window[name].show(); }; }
-  var TOPS = [['ing', 'Ingredients'], ['prod', 'Production'], ['sale', 'For sale'], ['sup', 'Suppliers'], ['wt', 'Weights'], ['test', 'Testing']];
+  var TOPS = [['ing', 'Ingredients'], ['prod', 'Production'], ['sale', 'For sale'], ['sup', 'Suppliers'], ['test', 'Testing']];
   var VIEWS = [
-    { h: '#ingredients', top: 'ing', label: 'All ingredients', el: ingView, can: function () { return team; }, show: call('RexiusIngredients') },
+    { h: '#ingredients', top: 'ing', label: 'All ingredients', el: ingView, can: idTeam, show: ing('show') },
     { h: '#fertilizer', top: 'ing', label: 'Packaged & fertilizers', el: view, can: function () { return team; }, show: function () { if (!S.loaded) start(); } },
     { h: '#bulk', top: 'ing', label: 'Bulk materials', el: bulkView, can: function () { return team; }, show: call('RexiusBulk') },
     { h: '#mix', top: 'ing', label: 'In Mix Maker', el: mixView, can: function () { return team; }, show: call('RexiusMixing') },
     { h: '#receiving', top: 'ing', label: 'Receiving', el: rcvView, can: function () { return canRcv; }, show: call('RexiusReceiving') },
     { h: '#fertilizer-history', top: 'ing', label: 'Count history', el: histView, can: function () { return team; }, show: function () { historyTab(); } },   /* re-read each visit so a count just saved shows up */
-    { h: '#inventory-ids', top: 'ing', label: 'Inventory IDs', el: idsView, can: function () { return team; }, show: frame(idsView, '../inventory-ids/?embed=1#list') },
-    { h: '#production', top: 'prod', label: 'Production flow', el: flowView, can: function () { return team; }, show: frame(flowView, '../inventory-ids/?embed=1#flow') },
+    { h: '#inventory-ids', top: 'ing', label: 'Inventory IDs', el: idsView, can: idTeam, show: ing('showIds') },
+    { h: '#weights', top: 'ing', label: 'Weights', el: wtView, can: function () { return true; }, show: call('RexiusWeights') },
+    { h: '#production', top: 'prod', label: 'Production flow', el: flowView, can: idTeam, show: ing('showFlow') },
     { h: '#products', top: 'sale', label: 'By sales channel', el: catalog, can: function () { return true; }, show: function () {} },
     { h: '#all', top: 'sale', label: 'All products', el: mapView, can: function () { return team; }, show: call('RexiusOverview') },
     { h: '#cost', top: 'sale', label: 'Costs', el: costView, can: function () { return admin; }, show: call('RexiusCost') },
     { h: '#suppliers', top: 'sup', label: 'Suppliers', el: supView, can: function () { return true; }, show: call('RexiusSuppliers') },
     { h: '#sourcing', top: 'sup', label: 'Sourcing by ingredient', el: srcView, can: function () { return canSrc; }, show: call('RexiusSourcing') },
-    { h: '#weights', top: 'wt', label: 'Weights', el: wtView, can: function () { return true; }, show: call('RexiusWeights') },
     { h: '#testing', top: 'test', label: 'Testing', el: testView, can: function () { return true; }, show: call('RexiusTesting') }
   ];
   function showTab() {
@@ -107,6 +108,7 @@
     try { var ad = await core.rpc('is_admin'); admin = !ad.error && ad.data === true; } catch (e) { admin = false; }
     try { var sr = await core.rpc('can_edit_sourcing'); canSrc = !sr.error && sr.data === true; } catch (e) { canSrc = false; }
     try { var rv = await core.rpc('can_receive'); canRcv = !rv.error && rv.data === true; } catch (e) { canRcv = false; }
+    try { var iv = await core.rpc('can_edit_inventory_ids'); canId = !iv.error && iv.data === true; } catch (e) { canId = false; }
     tabs.hidden = false;
     window.addEventListener('hashchange', showTab);
     showTab();
