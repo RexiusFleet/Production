@@ -1066,10 +1066,6 @@
       '<label class="field">Status<select id="status"></select><small>Approval is given with the buttons at the bottom of the page.</small></label>' +
       '</div></div>' +
 
-      '<div class="panel"><div class="sect"><h2>Notes for the blender operator</h2><span class="muted">How to make this mix: loading order, blending time, anything to watch for. Printed on the order sheet.</span></div>' +
-      '<label class="field"><span class="sr">Notes for the blender operator</span><textarea id="blenderNotes" rows="3" maxlength="4000" placeholder="e.g. Load the bark first. Wet the peat before it goes in. Blend 4 minutes."></textarea>' +
-      '<small id="blenderState">' + (E.id ? 'Saved when you leave the box. Changing these notes does not affect approval.' : 'Saved with the mix.') + '</small></label></div>' +
-
       '<div class="panel" data-sec="size"><div class="sect"><h2>Run size</h2><span class="muted">The yards and batches of the run size being worked on. Choose or add run sizes under Run sizes.</span></div>' +
       '<div class="grid2 sizegrid"><label class="field">Finished yards<input id="yards" inputmode="decimal" autocomplete="off" placeholder="e.g. 40"><small id="yardUnits"></small></label>' +
       '<div class="field"><label for="batches">Batches</label><input id="batches" inputmode="numeric" autocomplete="off" aria-describedby="batchHelp"><small id="batchHelp"></small></div>' +
@@ -1081,7 +1077,9 @@
       '<div class="scroll"><table><thead><tr><th class="n">Run size</th><th>Batches</th><th>Partial packages at this size</th><th>Status</th><th></th></tr></thead><tbody id="sizeRows"></tbody></table></div>' +
       '<div class="addbar"><label class="inline">Add a run size <input class="numin" id="sizeNew" inputmode="decimal" autocomplete="off"> yd</label><button class="btn sm" id="sizeAdd">Add</button><span class="hint" id="sizeHint" role="alert"></span></div></div>' +
       '<div class="panel" data-sec="prod"><div class="sect"><h2>Production</h2><span class="muted">How the mix is made, and where it can be made.</span></div>' +
-      '<fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset></div>' +
+      '<fieldset class="choices"><legend>How it is made</legend><div id="procList"></div><small id="procNote"></small></fieldset>' +
+      '<label class="field blendfield">Notes for the blender operator<textarea id="blenderNotes" rows="3" maxlength="4000" placeholder="e.g. Load the bark first. Wet the peat before it goes in. Blend 4 minutes."></textarea>' +
+      '<small id="blenderState">' + (E.id ? 'Printed on the order sheet. Saved when you leave the box; changing these notes does not affect approval.' : 'Printed on the order sheet. Saved with the mix.') + '</small></label></div>' +
 
       /* Bulk materials and additives: two parts of one recipe, in one frame. */
       '<div class="panel recipe"><div class="batchbar" id="batchBar" aria-live="polite"></div><div class="part" data-sec="bulk"><div class="sect"><h2>Bulk materials</h2>' +
