@@ -172,6 +172,13 @@ tr.subrow + tr:not(.subrow) td{border-top:1px solid var(--line)}
 .subtabs a:hover{color:var(--ink);border-color:var(--ink)}
 .subtabs a[aria-current=page]{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
 /* the sourcing form: one numbered question per block */
+tr.srcopen td{background:color-mix(in srgb,var(--accent) 8%,transparent);border-bottom:0}
+tr.srcform>td{padding:0 10px 14px;background:color-mix(in srgb,var(--accent) 4%,transparent);border-bottom:2px solid var(--accent)}
+.srcbox{display:grid;gap:12px;padding-top:4px}
+.srcgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:0 28px;align-items:start}
+.srcgrid .stage{margin-top:12px}
+.madebox{border:1px dashed var(--warn);border-radius:var(--r);padding:8px 10px;font-size:.88rem;display:grid;gap:6px}
+.xbtn{border:0;background:none;padding:0 2px;font:inherit;color:inherit;cursor:pointer;line-height:1}.xbtn:hover{color:var(--bad)}
 .srcq{display:grid;gap:8px;margin-top:8px}
 .srcq .row{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:.9rem}
 .srcq input,.srcq select,.srcq textarea{padding:7px 9px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);font:inherit;font-size:.9rem}
@@ -335,7 +342,7 @@ table.sheet8 td{vertical-align:top}
 <script src="suppliers.js?v=2"></script>
 <script src="overview.js?v=1"></script>
 <script src="mixing.js?v=3"></script>
-<script src="sourcing.js?v=2"></script>
+<script src="sourcing.js?v=3"></script>
 <script src="receiving.js?v=2"></script>
 <script src="../inventory-ids/match.js?v=1"></script>
 <script src="../inventory-ids/flow.js?v=3"></script>
