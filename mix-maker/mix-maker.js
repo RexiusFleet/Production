@@ -775,7 +775,7 @@
       var tw = sizesOf(E.id).filter(function (z) { return num(E.yards) > 0 && Math.abs(Number(z.yards) - num(E.yards)) < 0.005 && Number(z.batches) >= 1; })[0];
       if (tw) E.batches = String(tw.batches);
     }
-    swapIn();
+    swapIn(); refreshLock();
     var fresh = !!copy;
     O = null; render(); window.scrollTo(0, 0);
     if (E) E.savedSig = fresh ? '' : editSig();           /* taken once the page has drawn, so nothing the draw fills in counts as a change */
@@ -919,7 +919,57 @@
     releaseHold(l); drawCalc();
   });
   /* Work on another size (or '' for the mix's own): what is on screen is filed first. */
-  function setRun(id) { stash(); E.runId = id || ''; swapIn(); }
+  function setRun(id) { stash(); E.runId = id || ''; swapIn(); refreshLock(); }
+  /* A confirmed run size is locked: its numbers, and the recipe behind them, cannot be changed while it is on screen.
+     Unlocking clears the confirmation (for the size the recipe is approved at, the approval), so it is a draft again.
+     Worked out when a size comes on screen and after a save, a confirmation or an unlock: never while typing. */
+  function refreshLock() {
+    if (!E) return;
+    E.lockStale = false; E.lock = null;
+    if (!E.id) return;
+    var mix = mixById(E.id) || {}, z = E.runId ? S.sizes.find(function (x) { return x.id === E.runId; }) : null, baseY = num(E.yards);
+    var onBase = !z || (baseY > 0 && Math.abs(Number(z.yards) - baseY) < 0.005);
+    if (onBase) {
+      if (mix.status === 'active' || mix.status === 'pending') E.lock = { base: true, yards: baseY, label: mix.status === 'active' ? 'Approved' : 'Approved, waiting for ' + STEP.second };
+    } else if (z.confirmed_at && sizeCheck(editorRecipe(), baseY, z).done) E.lock = { base: false, id: z.id, yards: Number(z.yards), label: 'Confirmed' };
+  }
+  function applyLock() {
+    var on = !!(E && E.lock), root = $('#view') || document.body;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lk]'), function (x) { if (!on) { x.disabled = false; x.removeAttribute('data-lk'); } });
+    Array.prototype.forEach.call(document.querySelectorAll('.lockable'), function (x) { x.classList.toggle('islocked', on); });
+    if (!on) return;
+    var sel = '[data-sec="bulk"] input,[data-sec="bulk"] select,[data-sec="bulk"] button,[data-sec="adds"] input,[data-sec="adds"] select,[data-sec="adds"] button,' +
+      '[data-sec="size"] input,[data-sec="prod"] input,[data-sec="org"] input,[data-sec="org"] select,#runStrip [data-zedit],#runStrip [data-zsave]';
+    Array.prototype.forEach.call(document.querySelectorAll(sel), function (x) {
+      if (x.closest('.nbar') || x.closest('.notesrow') || x.closest('.sect') || x.matches('[data-ntoggle],[data-nhist],[data-dtoggle],[data-szshow]')) return;   /* notes can still be read and written */
+      if (x.disabled && !x.hasAttribute('data-lk')) return;
+      x.disabled = true; x.setAttribute('data-lk', '1');
+    });
+  }
+  function unlockDialog() {
+    if (!E || !E.lock) return;
+    var lk = E.lock, id = E.id, can = S.can.first || S.can.second;
+    var m = openModal('<h2>Unlock this run size</h2><p style="margin:0"><b>Unlock the ' + esc(qty(lk.yards)) + ' yd run size?</b> ' +
+      (lk.base ? 'The recipe is approved at this size, so unlocking sends the mix back to draft. It has to be approved again after the edits' + ((mixById(id) || {}).second_approved_by ? ', and ' + esc(STEP.second) + '\'s approval is cleared' : '') + '.'
+        : 'It goes back to draft and has to be confirmed again after the edits. The other run sizes stay as they are.') + '</p>' +
+      '<div class="hint" id="ul-hint" role="alert">' + (can ? '' : 'Your sign-in is not set up to unlock a run size.') + '</div>' +
+      '<div class="actions">' + (can ? '<button class="btn primary" id="ul-ok">Unlock to edit</button>' : '') + '<button class="btn" id="ul-cancel">Keep it locked</button></div>');
+    $('#ul-cancel', m).addEventListener('click', closeModal);
+    if (can) $('#ul-ok', m).addEventListener('click', async function () {
+      this.disabled = true;
+      try {
+        if (isDirty()) { this.disabled = false; $('#ul-hint', m).textContent = 'Save your other changes first, then unlock.'; return; }
+        if (lk.base) {
+          must(await db.from('mixes').update({ status: 'draft' }).eq('id', id));
+          closeModal(); E = null; await load(); openEditor(mixById(id)); toast('Unlocked. The mix is a draft again: approve it after the edits.');
+        } else {
+          must(await db.rpc('unconfirm_mix_size', { p_size: lk.id }));
+          S.sizes = must(await db.from('mix_sizes').select('*').order('sort'));
+          closeModal(); refreshLock(); drawLines(); drawCalc(); toast('Unlocked. The ' + qty(lk.yards) + ' yd run size is a draft again: confirm it after the edits.');
+        }
+      } catch (err) { this.disabled = false; $('#ul-hint', m).textContent = friendly(err); }
+    });
+  }
   function baseLine(l) { return Object.assign({}, l, { factor: l.baseF, amount: l.baseA }); }
   function cleanLines() {
     stash();
@@ -1227,6 +1277,7 @@
     $('#batches').addEventListener('input', function (e) { var v = e.target.value.trim(), okB = v === '' || (Math.round(num(v)) >= 1 && Math.round(num(v)) <= 50); e.target.classList.toggle('err', !okB); if (okB) setBatches(v); });
     $('#batchHelp').addEventListener('click', function (e) { var b = e.target.closest('[data-usebatch]'); if (b) { e.preventDefault(); setBatches(b.dataset.usebatch); } });
     $('#batchBar').addEventListener('click', function (e) {
+      if (e.target.closest('[data-zunlock]')) { unlockDialog(); return; }
       if (!e.target.closest('#barSave')) return;
       $('#save').click();
       /* anything the save needs first is said at the bottom of the page: bring it up here too */
@@ -2033,8 +2084,10 @@
           esc(w.man.rows.length ? money((w.man.cost + w.prod.cost) / Y) + (w.man.complete ? '' : ' +') : '—') + '</b> per finished yard' +
           (w.man.rows.length ? ' <span class="muted">' + (E.processing.length ? 'with production' : 'no production chosen') + '</span>' : '') + '</span>';
     /* Save is always within reach in the bar; it presses the same Save as the bottom of the page. */
-    if (bb && $('#save')) bb.insertAdjacentHTML('beforeend', '<span class="barstate" id="barState" aria-live="polite"></span><button type="button" class="btn sm barsave" id="barSave">' + esc($('#save').textContent) + '</button>');
-    barState();
+    if (E.lockStale) refreshLock();
+    if (bb && E.lock) bb.insertAdjacentHTML('beforeend', '<span class="barlock" title="This run size is locked so its numbers cannot be changed by accident">&#128274; ' + esc(qty(E.lock.yards)) + ' yd locked · ' + esc(E.lock.label) + '</span><button type="button" class="btn sm barsave barunlock" data-zunlock="1">Unlock to edit</button>');
+    if (bb && $('#save')) bb.insertAdjacentHTML('beforeend', '<span class="barstate" id="barState" aria-live="polite"></span><button type="button" class="btn sm barsave" id="barSave"' + (E.lock ? ' style="margin-left:0"' : '') + '>' + esc($('#save').textContent) + '</button>');
+    barState(); applyLock();
     /* the bar wraps onto a second line when it has to, and the column titles stick just under it */
     if (bb) document.documentElement.style.setProperty('--barh', (bb.offsetHeight || 38) + 'px');
   }
@@ -2170,6 +2223,10 @@
     if (!(y > 0)) { hint.textContent = 'Enter the run size in yards.'; return false; }
     if (Math.abs(Number(z.yards) - y) < 0.005) { E.sizeEdit = ''; drawCalc(); return true; }
     if (sizesOf(E.id).some(function (x) { return x.id !== id && Math.abs(Number(x.yards) - y) < 0.005; })) { hint.textContent = 'That size is already listed.'; return false; }
+    var zb = isBaseSize(z), mst = (mixById(E.id) || {}).status;
+    if (zb ? (mst === 'active' || mst === 'pending') : (z.confirmed_at && sizeCheck(editorRecipe(), num(E.yards), z).done)) {
+      hint.textContent = 'The ' + qty(z.yards) + ' yd run size is locked. Work on it and press Unlock to edit before changing its yards.'; E.sizeEdit = ''; drawCalc(); return false;
+    }
     if (num(E.yards) > 0 && Math.abs(Number(z.yards) - num(E.yards)) < 0.005) {      /* the size the recipe is kept at */
       if (E.runId) setRun('');
       E.yards = qty(y); E.sizeEdit = ''; $('#yards').value = E.yards; drawProc(); drawLines(); drawCalc(); checkDirty(); touched();
@@ -2232,7 +2289,7 @@
         /* over the screen or using partial packages: the second approver's to confirm */
         var zSecond = !!zc && zc.second;
         if (zSecond && !S.can.second) { hint.textContent = 'This size is outside the preapproved bounds, so ' + STEP.second + ' confirms it.'; return; }
-        okb.disabled = true; must(await db.rpc('confirm_mix_size', { p_size: okb.dataset.zok, p_sig: okb.dataset.sig, p_step: zSecond ? 'second' : 'first' }));
+        okb.disabled = true; must(await db.rpc('confirm_mix_size', { p_size: okb.dataset.zok, p_sig: okb.dataset.sig, p_step: zSecond ? 'second' : 'first' })); E.lockStale = true;
       } else if (rm) {
         var rz = S.sizes.find(function (x) { return x.id === rm.dataset.zrm; });
         if (isBaseSize(rz)) { var to = takeOverSize(rz); if (!to.keep) { hint.textContent = to.why; return; } }
@@ -2574,7 +2631,7 @@
                   price_per_bag: priceBag, price_per_tote: priceTote, bag_size_cf: E.bagSize, tote_size_yd: E.toteSize };
       var saved = E.id ? must(await db.from('mixes').update(row).eq('id', E.id).select().single())
                        : must(await db.from('mixes').insert(row).select().single());
-      E.id = saved.id;
+      E.id = saved.id; E.lockStale = true;
       try { window.localStorage.setItem('mm.run.' + saved.id, E.runId || ''); } catch (e) { /* no storage */ }
       /* every size is a run size: the one the recipe is kept at gets a row like the others, and follows its yards */
       if (yards > 0) {

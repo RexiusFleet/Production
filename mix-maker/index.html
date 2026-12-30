@@ -378,6 +378,12 @@ table.flow>tbody>tr.ingrow.dopen>td{background-color:var(--surface)}
 /* the sticky batch bar is Rexius bright green, so it reads as the running summary and not as part of the table */
 .batchbar{background:#74C167;color:#fff;font-weight:600;text-shadow:0 1px 1px rgba(16,33,10,.45)}
 .batchbar .badtext{color:#7A1410;font-weight:700;text-shadow:none}.batchbar .muted{opacity:.92}.batchbar .barsave,.batchbar .barstate.dirty,.batchbar .barsize{text-shadow:none}
+/* a locked run size: said in the bar, and its boxes go quiet */
+.batchbar .barlock{margin-left:auto;background:#10210A;color:#fff;padding:3px 12px;border-radius:999px;font-weight:700;text-shadow:none;white-space:nowrap}
+.batchbar .barunlock{margin-left:0;text-shadow:none}
+.batchbar .barlock~.barstate{margin-left:0}
+[data-lk]{cursor:not-allowed}input[data-lk],select[data-lk]{background:var(--sunken) !important;color:var(--ink);opacity:.85;-webkit-text-fill-color:currentColor}
+button[data-lk]{opacity:.45}
 /* removing a line: a red X that asks before it acts */
 .recipe table [data-rm]{color:var(--bad);border-color:var(--bad);font-weight:700}
 .recipe table [data-rm].armed{background:var(--bad);color:#fff;display:block;width:100%;margin-bottom:4px}
@@ -504,6 +510,6 @@ tr.optrow .unit{color:var(--optink);opacity:.7}
 <div id="modalRoot"></div>
 <noscript><p style="padding:16px">This page needs JavaScript turned on.</p></noscript>
 <script src="mix-math.js?v=28"></script>
-<script src="mix-maker.js?v=142"></script>
+<script src="mix-maker.js?v=143"></script>
 </body>
 </html>
