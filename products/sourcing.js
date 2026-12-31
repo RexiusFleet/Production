@@ -2,15 +2,14 @@
    The team goes through the Mix Maker ingredients one line at a time (a line is an ingredient and the
    supplier we buy it from; an ingredient bought from two suppliers is two lines) and answers the same
    questions for each:
-     1. Who the supplier is            typed or picked; a new name is added as a supplier. When Rexius is the
-                                       supplier the line is made here, and the form says what it is made from
-     2. Why we buy from them
-     3. When and how often we buy      order every N days/weeks/months, lead time, typical order, order type
-     4. How much we should have on hand  reorder at, fill back up to
-     5. How we receive pricing         how it arrives, how often it changes, delivered or FOB
-     6. What it costs                  the cost with its unit and date, smallest order, price breaks
-     7. Special notes                  freight, certificates, customs paperwork, anything else
-     8. Documents                      price sheets, quotes, certificates… attached to the ingredient line
+     1. Supplier relationship   Why do we buy from this supplier? The supplier (typed or picked; a new name is
+                                added as a supplier; its profile opens from here), primary or secondary, the reasons
+                                ticked, the story. When Rexius is the supplier the line is made here and says from what.
+     2. Purchasing patterns     When and how much do we purchase? Preseason buying, the in-season rhythm, lead time,
+                                most common and smallest order, the on-hand levels to reorder at and fill back to.
+     3. Pricing                 What does pricing look like? How we receive it, how often, who gets it, delivered or
+                                FOB, today's cost with its unit and date, price breaks.
+     4. What else               Customs, certifications, testing, freight, anything else, and documents.
    The form opens under the line, one line at a time, and "Save and open the next line" walks down the list.
    The numbers are kept as numbers so a purchase schedule can be worked out from them later; every
    section also has a notes box. The list shows how far each line is, who touched it last and whether
@@ -28,17 +27,22 @@
   var esc = R.esc, core = R.client.schema('core'), view = $('#sourcing');
   var S = { loaded: false, rows: [], sups: [], q: '', sup: '', show: '', open: '', draft: null, first: '', busy: false };
   var SECT = [['bulk', 'Bulk Materials'], ['adds', 'Additives']];
-  var TEXT = ['why', 'ordering', 'order_type', 'freight', 'pricing', 'on_hand_notes', 'certificates', 'customs', 'notes', 'order_every_unit', 'order_unit', 'on_hand_unit', 'price_how', 'price_changes', 'price_terms'];
-  var NUM = ['order_every', 'lead_days', 'order_qty', 'min_order', 'on_hand_min', 'on_hand_target'];
+  var TEXT = ['why', 'ordering', 'order_type', 'freight', 'pricing', 'on_hand_notes', 'certificates', 'customs', 'notes', 'order_every_unit', 'order_unit', 'on_hand_unit', 'price_how', 'price_changes', 'price_terms',
+    'reasons', 'role', 'preseason', 'preseason_when', 'price_who', 'testing'];
+  var NUM = ['order_every', 'lead_days', 'order_qty', 'min_order', 'on_hand_min', 'on_hand_target', 'preseason_qty'];
   /* answers about the supplier, not the ingredient: safe to copy to that supplier's other lines */
-  var SHARED = ['why', 'order_type', 'freight', 'price_how', 'price_changes', 'price_terms', 'pricing', 'certificates', 'customs'];
+  var SHARED = ['why', 'reasons', 'order_type', 'freight', 'price_how', 'price_changes', 'price_terms', 'price_who', 'pricing', 'certificates', 'customs'];
+  var REASONS = ['Price', 'Quality', 'Only source', 'Secondary option', 'Certifications', 'Relationship', 'Location or freight', 'Reliable supply'];
+  var ROLES = ['Primary supplier', 'Secondary (backup) supplier', 'One of several we split between', 'Only supplier'];
+  var PRE = ['buy ahead', 'do not buy ahead', 'sometimes buy ahead'];
   var HOW = ['Email', 'PDF price sheet', 'Phone call', 'Supplier website or portal', 'Contract', 'Sales rep visit', 'Quote on request', 'Other'];
   var CHANGES = ['Every order', 'Monthly', 'Quarterly', 'Twice a year', 'Yearly', 'Contract term', 'No pattern'];
   var TERMS = ['Delivered (freight included)', 'FOB (we pay the freight)', 'We haul it ourselves', 'Varies'];
   /* the questions a line is measured against */
-  var PARTS = [['Supplier', function (r) { return !!r.supplier; }], ['Why', function (r) { return !!r.why; }],
-    ['How often', function (r) { return r.order_every != null || !!r.ordering; }], ['On hand', function (r) { return r.on_hand_min != null || r.on_hand_target != null || !!r.on_hand_notes; }],
-    ['Pricing', function (r) { return !!r.price_how || !!r.pricing; }], ['Cost', function (r) { return r.cost != null; }]];
+  var PARTS = [['Relationship', function (r) { return !!r.supplier && (!!r.why || !!r.reasons); }],
+    ['Purchasing', function (r) { return r.order_every != null || r.order_qty != null || !!r.preseason || !!r.ordering; }],
+    ['Pricing', function (r) { return !!r.price_how || r.cost != null || !!r.pricing; }],
+    ['What else', function (r) { return !!(r.customs || r.certificates || r.testing || r.freight || r.notes) || (r.files || []).length > 0; }]];
 
   function norm(s) { return String(s == null ? '' : s).toLowerCase().replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
   function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3200); }
@@ -65,7 +69,7 @@
   function shell() {
     view.innerHTML =
       '<div class="head"><h1>Sourcing by ingredient</h1><span class="count" id="s-count"></span></div>' +
-      '<p class="muted" style="margin:0 0 10px">Go through the Mix Maker ingredients one line at a time: who we buy it from and why, how often we buy, how much we should keep on hand, how pricing reaches us, and anything special about it. ' +
+      '<p class="muted" style="margin:0 0 10px">Go through the Mix Maker ingredients one line at a time: the supplier relationship, our purchasing patterns, what pricing looks like, and what else we need to know. ' +
       'Open a line and it expands right there: answer what you know, attach any documents, and tick it done when it is complete. Many ingredients share a supplier, so a filled line can be copied to that supplier\'s other lines.</p>' +
       '<div class="tools"><input type="search" id="s-q" placeholder="Search ingredient or supplier" aria-label="Search ingredient sourcing">' +
       '<select id="s-sup" aria-label="Supplier"></select>' +
@@ -94,6 +98,7 @@
     var bits = [];
     if (r.order_every != null) bits.push('Every ' + n(r.order_every) + ' ' + (r.order_every_unit || 'weeks'));
     if (r.lead_days != null) bits.push(n(r.lead_days) + ' day lead');
+    if (r.preseason) bits.push('Preseason: ' + (r.preseason === 'buy ahead' ? 'yes' : r.preseason === 'do not buy ahead' ? 'no' : 'sometimes'));
     return bits.length ? esc(bits.join(' · ')) : r.ordering ? '<span class="muted">In notes</span>' : '<span class="muted">—</span>';
   }
   function costCell(r) { return r.cost != null ? '$' + esc(Number(r.cost).toFixed(4).replace(/(\.\d\d)0+$/, '$1')) + (r.cost_unit ? ' / ' + esc(r.cost_unit) : '') : ''; }
@@ -195,54 +200,65 @@
     return (fs.length ? '<div class="chips">' + fs.map(function (f) { return '<span class="go"><button type="button" class="namebtn" data-file="' + esc(f.path) + '" title="Open ' + esc(f.name) + (f.by ? ', added by ' + esc(f.by) : '') + '">' + esc(f.name.length > 34 ? f.name.slice(0, 32) + '…' : f.name) + '</button> <button type="button" class="xbtn" data-frm="' + esc(f.id) + '" aria-label="' + esc('Remove ' + f.name) + '">&times;</button></span>'; }).join('') + '</div>' : '') +
       '<div class="row"><input type="file" id="sf-files" multiple aria-label="Attach documents"><span class="muted" id="sf-fstat" role="status">Price sheets, quotes, emails saved as PDF, certificates, photos… up to 15 MB each. They attach straight away.</span></div>';
   }
+  function reasonsHtml(v) {
+    var have = String(v.reasons || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    return REASONS.map(function (x) { return '<label class="chk"><input type="checkbox" data-reason="' + esc(x) + '"' + (have.indexOf(x) !== -1 ? ' checked' : '') + '> ' + esc(x) + '</label>'; }).join('');
+  }
+  function sect(nr, title, ask, body) { return '<div class="stage"><span class="num">' + nr + '</span><b>' + title + '</b><span class="muted" style="font-size:.84rem"> ' + ask + '</span><div class="srcq">' + body + '</div></div>'; }
   function formHtml(r, v) {
     var same = r.supplier ? S.rows.filter(function (x) { return x !== r && x.supplier === r.supplier; }).length : 0;
     var made = isRexius(v.supplier) || r.produced || v.made.length;
     return '<div class="srcbox" role="group" aria-label="' + esc('Sourcing for ' + r.line) + '"><div class="srcgrid">' +
-      q(1, 'Who is the supplier', '<div class="row">' + txt('supplier', v.supplier, 'Supplier', 'flex:1;min-width:200px', 'Type or pick the supplier', 'srcSups') +
+      sect(1, 'Supplier relationship', 'Why do we buy from this supplier?',
+        '<div class="row"><span>Supplier</span>' + txt('supplier', v.supplier, 'Supplier', 'flex:1;min-width:200px', 'Type or pick the supplier', 'srcSups') +
         (r.supplier_id && norm(v.supplier) === norm(r.supplier) ? '<button type="button" class="btn sm" id="sf-supedit" title="Contacts, address, terms, logistics and the rest of this supplier\'s profile">Edit ' + esc(r.supplier) + '\'s profile</button>' : '') + '</div>' +
         '<span class="muted" style="font-size:.8rem">To change the supplier, type or pick another name and save. A name that is not on the list is added as a new supplier.</span>' +
-        (made ? '<div class="madebox"><b>' + (isRexius(v.supplier) ? 'Rexius is the supplier because we make it here.' : 'This one is made here.') + '</b> It is made from:<div id="sf-made">' + madeHtml(v) + '</div></div>' : '')) +
-      q(2, 'Why we buy from them', area('why', v.why, made ? 'Why we make it ourselves, or why we buy what goes into it where we do' : 'Price, quality, the only source, a long relationship, they deliver…')) +
-      q(3, 'When and how often we buy',
-        '<div class="row"><span>We order about every</span>' + num('order_every', v.order_every, 'Order every', 64) +
+        (made ? '<div class="madebox"><b>' + (isRexius(v.supplier) ? 'Rexius is the supplier because we make it here.' : 'This one is made here.') + '</b> It is made from:<div id="sf-made">' + madeHtml(v) + '</div></div>' : '') +
+        '<div class="row"><span>For this ingredient they are our</span>' + sel('role', ROLES, v.role, 'Pick one') + '</div>' +
+        '<div class="row" id="sf-reasons" style="gap:4px 16px"><span>We buy from them for</span>' + reasonsHtml(v) + '</div>' +
+        area('why', v.why, made ? 'Why we make it ourselves, or why we buy what goes into it where we do' : 'The story behind it: how long we have bought from them, who the backup is, what would make us switch', 3)) +
+      sect(2, 'Purchasing patterns', 'When and how much do we purchase?',
+        '<div class="row"><span>Before the season we</span>' + sel('preseason', PRE, v.preseason, 'Pick one') + '<span>about</span>' + num('preseason_qty', v.preseason_qty, 'Preseason quantity', 80) +
+        txt('order_unit', v.order_unit, 'Order unit', 'width:100px', 'unit') + '<span>ordered in</span>' + txt('preseason_when', v.preseason_when, 'When the preseason order is placed', 'width:130px', 'January') + '</div>' +
+        '<div class="row"><span>In season we order about every</span>' + num('order_every', v.order_every, 'Order every', 64) +
         '<select id="sf-order_every_unit" data-sf="order_every_unit" aria-label="Days, weeks or months">' + ['weeks', 'days', 'months'].map(function (u) { return '<option' + (v.order_every_unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select>' +
-        '<span>and it arrives</span>' + num('lead_days', v.lead_days, 'Lead time in days', 64) + '<span>days after we order.</span></div>' +
-        '<div class="row"><span>A typical order is</span>' + num('order_qty', v.order_qty, 'Typical order quantity', 80) + txt('order_unit', v.order_unit, 'Order unit', 'width:100px', 'unit') +
-        '<span>as</span>' + txt('order_type', v.order_type, 'Order type', 'flex:1;min-width:150px', 'Full truckload, pallets, bulk…', 'orderTypes') + '</div>' +
-        area('ordering', v.ordering, 'Anything else about when we buy: season, how we decide how much, who places the order')) +
-      q(4, 'How much we should have on hand',
-        '<div class="row"><span>Reorder when we are down to</span>' + num('on_hand_min', v.on_hand_min, 'Reorder at', 80) + '<span>and fill back up to</span>' + num('on_hand_target', v.on_hand_target, 'Fill back up to', 80) +
+        '<span>and it takes</span>' + num('lead_days', v.lead_days, 'Lead time in days', 64) + '<span>days to arrive.</span></div>' +
+        '<div class="row"><span>Our most common order is</span>' + num('order_qty', v.order_qty, 'Most common order quantity', 80) + '<span>' + esc(v.order_unit || 'in that unit') + ', as</span>' +
+        txt('order_type', v.order_type, 'Order type', 'flex:1;min-width:150px', 'Full truckload, pallets, bulk…', 'orderTypes') + '</div>' +
+        '<div class="row"><span>The smallest order they take is</span>' + num('min_order', v.min_order, 'Smallest order', 80) + '<span class="muted">Leave blank if there is none.</span></div>' +
+        '<div class="row"><span>We should reorder when we are down to</span>' + num('on_hand_min', v.on_hand_min, 'Reorder at', 80) + '<span>and fill back up to</span>' + num('on_hand_target', v.on_hand_target, 'Fill back up to', 80) +
         txt('on_hand_unit', v.on_hand_unit, 'On-hand unit', 'width:100px', 'unit') + '</div>' +
-        area('on_hand_notes', v.on_hand_notes, 'Why that much: storage space, shelf life, busy season, how long we could go without it')) +
-      q(5, 'How we receive pricing',
-        '<div class="row"><span>It reaches us by</span>' + sel('price_how', HOW, v.price_how, 'Pick one') + '<span>and changes</span>' + sel('price_changes', CHANGES, v.price_changes, 'Pick one') + '</div>' +
-        '<div class="row"><span>The price is</span>' + sel('price_terms', TERMS, v.price_terms, 'Pick one') + '</div>' +
-        area('pricing', v.pricing, 'Who sends it and to whom, how much notice we get of an increase, surcharges')) +
-      q(6, 'What it costs, order minimums and price breaks',
-        '<div class="row"><span>It costs $</span>' + num('cost', v.cost, 'Cost', 100) + '<span>per</span>' + txt('cost_unit', v.cost_unit, 'Cost unit', 'width:110px', 'lb, yd, bag…') +
+        area('ordering', v.ordering, 'Anything else about when and how much: busy months, how we decide the amount, who places the order, storage limits', 3) +
+        (v.on_hand_notes ? area('on_hand_notes', v.on_hand_notes, 'On-hand notes') : '')) +
+      sect(3, 'Pricing', 'What does pricing look like?',
+        '<div class="row"><span>We receive it by</span>' + sel('price_how', HOW, v.price_how, 'Pick one') + '<span>and it changes</span>' + sel('price_changes', CHANGES, v.price_changes, 'Pick one') + '</div>' +
+        '<div class="row"><span>It goes to</span><input id="sf-price_who" data-sf="price_who" maxlength="200" autocomplete="off" value="' + esc(v.price_who) + '" placeholder="Who gets the pricing: a name, or a shared inbox" aria-label="Who gets the pricing" style="flex:1;min-width:200px">' +
+        '<span>and the price is</span>' + sel('price_terms', TERMS, v.price_terms, 'Pick one') + '</div>' +
+        '<div class="row"><span>Right now it costs $</span>' + num('cost', v.cost, 'Cost', 100) + '<span>per</span>' + txt('cost_unit', v.cost_unit, 'Cost unit', 'width:110px', 'lb, yd, bag…') +
         '<span>as of</span><input type="date" id="sf-cost_date" data-sf="cost_date" value="' + esc(v.cost_date) + '" max="' + today() + '" aria-label="Date of this cost"></div>' +
         (r.cost_on_file != null ? '<span class="muted" style="font-size:.8rem">Cost on file, which Mix Maker prices from: $' + esc(Number(r.cost_on_file).toFixed(4).replace(/(\.\d\d)0+$/, '$1')) + ' per ' + esc(r.cost_on_file_unit) + '. The cost typed here is kept with this line and does not change it.</span>'
           : '<span class="muted" style="font-size:.8rem">The cost typed here is kept with this line. It does not change the cost Mix Maker prices from.</span>') +
-        '<div class="row"><span>The smallest order they take is</span>' + num('min_order', v.min_order, 'Smallest order', 80) + '<span>' + esc(v.order_unit || 'in the order unit') + '. Leave blank if there is none.</span></div>' +
         '<div id="sf-breaks">' + breaksHtml(v) + '</div>' +
-        area('cost_note', v.cost_note, 'Where this cost came from, what it includes (freight, fuel surcharge), when it is expected to change')) +
-      q(7, 'Special notes',
+        area('pricing', v.pricing, 'Anything else about pricing: how much notice we get of an increase, surcharges, what the price includes', 3) +
+        (v.cost_note ? area('cost_note', v.cost_note, 'Cost notes') : '')) +
+      sect(4, 'What else do we need to know?', 'About this product or this supplier.',
+        '<label class="field"><span>Customs and international paperwork</span>' + area('customs', v.customs, 'Country it ships from, broker, duties, documents needed. Leave blank if domestic') + '</label>' +
+        '<label class="field"><span>Certifications</span>' + area('certificates', v.certificates, 'Organic certificate, OMRI, what we need from them and how often it renews') + '</label>' +
+        '<label class="field"><span>Testing</span>' + area('testing', v.testing, 'Lab analysis they send or we run, how often, what we check on arrival') + '</label>' +
         '<label class="field"><span>Freight</span>' + area('freight', v.freight, 'Who hauls it. Do we backhaul? Carrier, typical freight cost') + '</label>' +
-        '<label class="field"><span>Certificates</span>' + area('certificates', v.certificates, 'Organic certificate, OMRI, analysis sheets: what we need from them and how often') + '</label>' +
-        '<label class="field"><span>International and customs paperwork</span>' + area('customs', v.customs, 'Country it ships from, broker, duties, documents needed. Leave blank if domestic') + '</label>' +
-        '<label class="field"><span>Anything else</span>' + area('notes', v.notes, 'Substitutes, a backup supplier, known problems') + '</label>') +
-      q(8, 'Documents', '<div id="sf-docs">' + filesHtml(r) + '</div>') +
+        '<label class="field"><span>Anything else</span>' + area('notes', v.notes, 'Substitutes, known problems, things the next person should know') + '</label>' +
+        '<div class="field"><span>Documents</span><div id="sf-docs">' + filesHtml(r) + '</div></div>') +
       '</div><p class="hint" id="sf-hint" role="alert"></p>' +
       '<div class="actions"><label class="chk"><input type="checkbox" id="sf-done" data-sf="done"' + (v.done ? ' checked' : '') + '> This line is done</label>' +
       (r.done && r.done_by ? '<span class="muted" style="font-size:.8rem">by ' + esc(r.done_by) + ', ' + esc(when(r.done_at)) + '</span>' : '') + '<span class="sp"></span>' +
-      (same ? '<button type="button" class="btn" id="sf-copy" title="Also fills the blank answers on this supplier\'s other lines with the supplier answers typed here: why, order type, freight, pricing, certificates and customs">Save and copy to ' + esc(r.supplier) + '\'s other ' + same + '</button>' : '') +
+      (same ? '<button type="button" class="btn" id="sf-copy" title="Also fills the blank answers on this supplier\'s other lines with the answers that are about the supplier: reasons, why, order type, how pricing arrives and who gets it, customs, certifications and freight">Save and copy to ' + esc(r.supplier) + '\'s other ' + same + '</button>' : '') +
       '<button type="button" class="btn" id="sf-cancel">Close</button><button type="button" class="btn" id="sf-save">Save</button><button type="button" class="btn primary" id="sf-next">Save and open the next line</button></div></div>';
   }
   /* typing goes into the draft as it happens, so a redraw (search, filter) never loses it */
   function onInput(e) {
     var t = e.target, v = S.draft; if (!v) return;
-    if (t.dataset.sf) { v[t.dataset.sf] = t.type === 'checkbox' ? t.checked : t.value; if (t.dataset.sf === 'supplier' && e.type === 'change') redrawForm(); }
+    if (t.dataset.reason) { v.reasons = Array.prototype.map.call(view.querySelectorAll('[data-reason]:checked'), function (c) { return c.dataset.reason; }).join(', '); }
+    else if (t.dataset.sf) { v[t.dataset.sf] = t.type === 'checkbox' ? t.checked : t.value; if ((t.dataset.sf === 'supplier' || t.dataset.sf === 'order_unit') && e.type === 'change') redrawForm(); }
     else if (t.dataset.bf && v.breaks[+t.dataset.b]) v.breaks[+t.dataset.b][t.dataset.bf] = t.value;
   }
   function redrawForm() { var r = rowOf(S.open), cell = view.querySelector('tr.srcform td'); if (r && cell) cell.innerHTML = formHtml(r, S.draft); }
@@ -318,7 +334,7 @@
     var p = { done: !!v.done, price_breaks: v.price_breaks, cost: v.cost, cost_unit: v.cost === '' ? '' : String(v.cost_unit || '').trim(), cost_date: v.cost === '' ? '' : (v.cost_date || today()), cost_note: String(v.cost_note || '').trim() };
     TEXT.forEach(function (f) { p[f] = String(v[f] || '').trim(); }); NUM.forEach(function (f) { p[f] = v[f]; });
     if (p.order_every === '') p.order_every_unit = '';
-    if (p.order_qty === '' && p.min_order === '' && !p.price_breaks.length) p.order_unit = '';
+    if (p.order_qty === '' && p.min_order === '' && p.preseason_qty === '' && !p.price_breaks.length) p.order_unit = '';
     if (p.on_hand_min === '' && p.on_hand_target === '') p.on_hand_unit = '';
     return p;
   }
