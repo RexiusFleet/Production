@@ -11,8 +11,8 @@
                                 FOB, today's cost with its unit and date, price breaks.
      4. What else               Customs, certifications, testing, freight, anything else, and documents.
    The form opens under the line, one line at a time, and "Save and open the next line" walks down the list.
-   The numbers are kept as numbers so a purchase schedule can be worked out from them later; every
-   section also has a notes box. The list shows how far each line is, who touched it last and whether
+   The specifics take whatever is typed (a number, a range, a dash, a word); a plain number can still be
+   read as one when a purchase schedule is built. Every section leads with a notes box. The list shows how far each line is, who touched it last and whether
    it has been marked done. "Copy to the supplier's other lines" fills blanks on that supplier's other
    lines with the answers that are about the supplier, not the ingredient.
    Filled in by the people in core.sourcing_editors, plus admins and the inventory team; only they see
@@ -44,7 +44,7 @@
     ['Pricing', function (r) { return !!r.price_how || r.cost != null || !!r.pricing; }],
     ['What else', function (r) { return !!(r.customs || r.certificates || r.testing || r.freight || r.notes) || (r.files || []).length > 0; }]];
   /* a line that has only been talked through: notes, but none of the numbers a schedule would use */
-  function notesOnly(r) { return started(r) && !NUM.concat(['cost']).some(function (f) { return r[f] != null; }); }
+  function notesOnly(r) { return started(r) && !NUM.concat(['cost']).some(function (f) { return isNum(r[f]); }); }
 
   function norm(s) { return String(s == null ? '' : s).toLowerCase().replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
   function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3200); }
@@ -53,7 +53,9 @@
   function answered(r) { return PARTS.filter(function (p) { return p[1](r); }).length; }
   function started(r) { return r.cost != null || (r.price_breaks || []).length > 0 || (r.files || []).length > 0 || TEXT.some(function (f) { return f !== 'on_hand_unit' && f !== 'order_unit' && f !== 'order_every_unit' && r[f]; }) || NUM.some(function (f) { return r[f] != null; }); }
   function when(d) { return d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; }
-  function n(v) { return v == null ? '' : String(Number(v)); }
+  /* the specifics are kept as typed: a number, a range, a dash, a word */
+  function n(v) { return v == null ? '' : String(v).trim(); }
+  function isNum(v) { return v != null && /^\d+(\.\d+)?$/.test(String(v).replace(/[$,\s]/g, '')); }
 
   async function show() {
     if (S.loaded) return;
@@ -104,7 +106,7 @@
     if (r.preseason) bits.push('Preseason: ' + (r.preseason === 'buy ahead' ? 'yes' : r.preseason === 'do not buy ahead' ? 'no' : 'sometimes'));
     return bits.length ? esc(bits.join(' · ')) : r.ordering ? '<span class="muted">In notes</span>' : '<span class="muted">—</span>';
   }
-  function costCell(r) { return r.cost != null ? '$' + esc(Number(r.cost).toFixed(4).replace(/(\.\d\d)0+$/, '$1')) + (r.cost_unit ? ' / ' + esc(r.cost_unit) : '') : ''; }
+  function costCell(r) { return r.cost != null && r.cost !== '' ? (isNum(r.cost) ? '$' + esc(Number(String(r.cost).replace(/[$,\s]/g, '')).toFixed(4).replace(/(\.\d\d)0+$/, '$1')) : esc(r.cost)) + (r.cost_unit ? ' / ' + esc(r.cost_unit) : '') : ''; }
   function keep(r) {
     var u = r.on_hand_unit ? ' ' + r.on_hand_unit : '';
     if (r.on_hand_min != null || r.on_hand_target != null) return esc((r.on_hand_min != null ? 'Reorder at ' + n(r.on_hand_min) + u : '') + (r.on_hand_min != null && r.on_hand_target != null ? ' · ' : '') + (r.on_hand_target != null ? 'up to ' + n(r.on_hand_target) + u : ''));
@@ -182,14 +184,14 @@
     var opts = list.slice(); if (cur && opts.indexOf(cur) === -1) opts.push(cur);
     return '<select id="sf-' + id + '" data-sf="' + id + '"><option value="">' + blank + '</option>' + opts.map(function (o) { return '<option' + (o === cur ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
   }
-  function num(id, v, label, w) { return '<input id="sf-' + id + '" data-sf="' + id + '" inputmode="decimal" autocomplete="off" value="' + esc(v) + '" aria-label="' + esc(label) + '" style="width:' + (w || 90) + 'px">'; }
+  function num(id, v, label, w) { return '<input id="sf-' + id + '" data-sf="' + id + '" maxlength="60" autocomplete="off" value="' + esc(v) + '" aria-label="' + esc(label) + '" style="width:' + ((w || 90) + 20) + 'px">'; }
   function txt(id, v, label, w, ph, list) { return '<input id="sf-' + id + '" data-sf="' + id + '" maxlength="' + (id === 'order_type' ? 200 : id === 'supplier' ? 160 : 20) + '" autocomplete="off"' + (list ? ' list="' + list + '"' : '') + ' value="' + esc(v) + '" placeholder="' + esc(ph || '') + '" aria-label="' + esc(label) + '" style="' + w + '">'; }
   function area(id, v, ph, rows) { return '<textarea id="sf-' + id + '" data-sf="' + id + '" rows="' + (rows || 2) + '" maxlength="2000" placeholder="' + esc(ph) + '">' + esc(v || '') + '</textarea>'; }
   function q(nr, title, body) { return '<div class="stage"><span class="num">' + nr + '</span><b>' + title + '</b><div class="srcq">' + body + '</div></div>'; }
   function breaksHtml(v) {
     return v.breaks.map(function (b, i) {
-      return '<div class="row"><span>Order at least</span><input data-b="' + i + '" data-bf="qty" inputmode="decimal" value="' + esc(b.qty) + '" aria-label="Quantity for this price" style="width:80px">' +
-        '<span>' + esc(v.order_unit || 'units') + ' and the price is $</span><input data-b="' + i + '" data-bf="price" inputmode="decimal" value="' + esc(b.price) + '" aria-label="Price at this quantity" style="width:90px">' +
+      return '<div class="row"><span>Order at least</span><input data-b="' + i + '" data-bf="qty" maxlength="60" value="' + esc(b.qty) + '" aria-label="Quantity for this price" style="width:80px">' +
+        '<span>' + esc(v.order_unit || 'units') + ' and the price is $</span><input data-b="' + i + '" data-bf="price" maxlength="60" value="' + esc(b.price) + '" aria-label="Price at this quantity" style="width:90px">' +
         '<input data-b="' + i + '" data-bf="note" maxlength="200" value="' + esc(b.note) + '" placeholder="Note (optional)" aria-label="Note for this price break" style="flex:1;min-width:120px">' +
         '<button type="button" class="btn sm" data-brm="' + i + '" aria-label="Remove this price break">Remove</button></div>';
     }).join('') + '<div><button type="button" class="btn sm" id="sf-badd">+ Add a price break</button></div>';
@@ -327,21 +329,16 @@
   }
   function reveal(el) { if (!el) return; var d = el.closest('details'); if (d) { d.open = true; S.spec[d.dataset.spec] = true; } el.focus(); }
   function check(v) {
-    var nums = NUM.concat(['cost']);
-    for (var i = 0; i < nums.length; i++) {
-      var t = v[nums[i]] = String(v[nums[i]] || '').replace(/[$,\s]/g, '');
-      if (t !== '' && !/^\d{1,9}(\.\d{1,4})?$/.test(t)) { var el = $('#sf-' + nums[i]); reveal(el); return 'That box takes a number only. Put the rest in the notes underneath.'; }
-    }
-    if (v.on_hand_min !== '' && v.on_hand_target !== '' && Number(v.on_hand_target) < Number(v.on_hand_min)) { reveal($('#sf-on_hand_target')); return '"Fill back up to" should be more than "reorder when we are down to".'; }
+    NUM.concat(['cost']).forEach(function (f) { v[f] = String(v[f] == null ? '' : v[f]).trim(); });   /* kept as typed: "6", "2-3", "varies", "-" */
+    if (isNum(v.on_hand_min) && isNum(v.on_hand_target) && Number(v.on_hand_target.replace(/,/g, '')) < Number(v.on_hand_min.replace(/,/g, ''))) { reveal($('#sf-on_hand_target')); return '"Fill back up to" should be more than "reorder when we are down to".'; }
     var breaks = [];
     for (var b = 0; b < v.breaks.length; b++) {
-      var x = v.breaks[b], qy = String(x.qty || '').replace(/[,\s]/g, ''), pr = String(x.price || '').replace(/[$,\s]/g, ''), note = String(x.note || '').trim();
+      var x = v.breaks[b], qy = String(x.qty || '').trim(), pr = String(x.price || '').trim(), note = String(x.note || '').trim();
       if (qy === '' && pr === '' && !note) continue;
-      if ((qy !== '' && !/^\d{1,9}(\.\d{1,4})?$/.test(qy)) || (pr !== '' && !/^\d{1,9}(\.\d{1,4})?$/.test(pr))) return 'A price break needs a number for the quantity and for the price.';
-      breaks.push({ qty: qy === '' ? null : Number(qy), price: pr === '' ? null : Number(pr), note: note });
+      breaks.push({ qty: qy === '' ? null : qy, price: pr === '' ? null : pr, note: note });
     }
     if (breaks.length > 12) return 'Twelve price breaks at most. Put the rest in the notes.';
-    v.price_breaks = breaks.sort(function (a, c) { return (a.qty || 0) - (c.qty || 0); });
+    v.price_breaks = breaks;
     if (!String(v.supplier || '').trim() && rowOf(S.open).supplier) return 'A line keeps a supplier once it has one. Type the supplier\'s name.';
     return '';
   }
@@ -354,7 +351,7 @@
     return p;
   }
   function take(row, p) {
-    TEXT.forEach(function (f) { row[f] = p[f]; }); NUM.concat(['cost']).forEach(function (f) { row[f] = p[f] === '' ? null : Number(p[f]); });
+    TEXT.forEach(function (f) { row[f] = p[f]; }); NUM.concat(['cost']).forEach(function (f) { row[f] = p[f] === '' ? null : p[f]; });
     row.cost_unit = p.cost_unit; row.cost_date = p.cost_date || null; row.cost_note = p.cost_note; row.price_breaks = p.price_breaks;
     if (p.done && !row.done) { row.done_by = 'you'; row.done_at = new Date().toISOString(); }
     row.done = !!p.done; row.updated_by = 'you'; row.updated_at = new Date().toISOString(); row.touched = true;
