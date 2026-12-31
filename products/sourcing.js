@@ -25,7 +25,7 @@
   if (!R || R.problem) return;
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var esc = R.esc, core = R.client.schema('core'), view = $('#sourcing');
-  var S = { loaded: false, rows: [], sups: [], q: '', sup: '', show: '', open: '', draft: null, first: '', busy: false };
+  var S = { loaded: false, rows: [], sups: [], q: '', sup: '', show: '', open: '', draft: null, first: '', busy: false, spec: {} };
   var SECT = [['bulk', 'Bulk Materials'], ['adds', 'Additives']];
   var TEXT = ['why', 'ordering', 'order_type', 'freight', 'pricing', 'on_hand_notes', 'certificates', 'customs', 'notes', 'order_every_unit', 'order_unit', 'on_hand_unit', 'price_how', 'price_changes', 'price_terms',
     'reasons', 'role', 'preseason', 'preseason_when', 'price_who', 'testing'];
@@ -43,6 +43,8 @@
     ['Purchasing', function (r) { return r.order_every != null || r.order_qty != null || !!r.preseason || !!r.ordering; }],
     ['Pricing', function (r) { return !!r.price_how || r.cost != null || !!r.pricing; }],
     ['What else', function (r) { return !!(r.customs || r.certificates || r.testing || r.freight || r.notes) || (r.files || []).length > 0; }]];
+  /* a line that has only been talked through: notes, but none of the numbers a schedule would use */
+  function notesOnly(r) { return started(r) && !NUM.concat(['cost']).some(function (f) { return r[f] != null; }); }
 
   function norm(s) { return String(s == null ? '' : s).toLowerCase().replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
   function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3200); }
@@ -70,7 +72,7 @@
     view.innerHTML =
       '<div class="head"><h1>Sourcing by ingredient</h1><span class="count" id="s-count"></span></div>' +
       '<p class="muted" style="margin:0 0 10px">Go through the Mix Maker ingredients one line at a time: the supplier relationship, our purchasing patterns, what pricing looks like, and what else we need to know. ' +
-      'Open a line and it expands right there: answer what you know, attach any documents, and tick it done when it is complete. Many ingredients share a supplier, so a filled line can be copied to that supplier\'s other lines.</p>' +
+      'Open a line and it expands right there. Each section has one box for typing what is said; the numbers and pick lists are under "Add the specifics" for when you have them. Tick the line done when it is complete. Many ingredients share a supplier, so a filled line can be copied to that supplier\'s other lines.</p>' +
       '<div class="tools"><input type="search" id="s-q" placeholder="Search ingredient or supplier" aria-label="Search ingredient sourcing">' +
       '<select id="s-sup" aria-label="Supplier"></select>' +
       '<select id="s-show" aria-label="Show"><option value="">Every line</option><option value="todo">Not done yet</option><option value="new">Not started</option><option value="part">Started, not done</option><option value="done">Done</option></select>' +
@@ -89,6 +91,7 @@
       if (b) { if (S.open === b.dataset.open) close(false); else open(b.dataset.open); return; }
       if (e.target.closest('.srcbox')) onFormClick(e);
     });
+    view.addEventListener('toggle', function (e) { if (e.target.dataset && e.target.dataset.spec) S.spec[e.target.dataset.spec] = e.target.open; }, true);   /* which specifics are open survives a redraw */
     view.addEventListener('input', onInput); view.addEventListener('change', function (e) { if (e.target.id === 'sf-files') upload(e.target); else onInput(e); });
     view.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'sf-madein') { e.preventDefault(); addMade(); } });
     window.addEventListener('beforeunload', function (e) { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
@@ -137,7 +140,8 @@
           '<td>' + (r.supplier ? (T ? T.tag({ id: r.supplier_id, name: r.supplier }) : esc(r.supplier)) : '<span class="tag bad">No supplier</span>') +
             (isRexius(r.supplier) || r.produced ? '<span class="sub">' + ((r.made_from || []).length ? 'Made from ' + esc(r.made_from.map(function (x) { return x.name; }).join(', ')) : 'Made here; from what is not entered') + '</span>' : '') + '</td>' +
           '<td style="white-space:nowrap">' + (r.done ? '<span class="tag ok">Done</span>' : '<span class="tag' + (a ? ' warn' : '') + '">' + a + ' of ' + PARTS.length + '</span>') +
-          (!r.done && miss.length && a ? '<span class="sub" style="white-space:normal">Still needs: ' + esc(miss.join(', ').toLowerCase()) + '</span>' : '') + '</td>' +
+          (!r.done && miss.length && a ? '<span class="sub" style="white-space:normal">Still needs: ' + esc(miss.join(', ').toLowerCase()) + '</span>' : '') +
+          (notesOnly(r) ? '<span class="sub">Notes only, no numbers yet</span>' : '') + '</td>' +
           '<td>' + rhythm(r) + '</td><td>' + keep(r) + (costCell(r) ? '<span class="sub mono">' + costCell(r) + (r.cost_date ? ' · ' + esc(when(r.cost_date + 'T12:00:00')) : '') + '</span>' : '') +
             ((r.files || []).length ? '<span class="sub">' + r.files.length + (r.files.length === 1 ? ' document' : ' documents') + '</span>' : '') + '</td>' +
           '<td>' + (r.updated_by && started(r) || r.done ? esc(r.updated_by || r.done_by || '') + '<span class="sub">' + esc(when(r.updated_at)) + '</span>' : '<span class="muted">—</span>') + '</td>' +
@@ -168,7 +172,7 @@
   function open(k) {
     if (S.open && S.open !== k && dirty() && !confirm('Close the line you have open without saving what you typed?')) return;
     var r = rowOf(k); if (!r) return;
-    S.open = k; S.draft = draftOf(r); S.first = JSON.stringify(S.draft); draw();
+    S.open = k; S.draft = draftOf(r); S.first = JSON.stringify(S.draft); S.spec = {}; draw();
     var el = view.querySelector('tr.srcform'); if (el && el.previousElementSibling) el.previousElementSibling.scrollIntoView({ block: 'start', behavior: 'smooth' });
     var w = $('#sf-why'); if (w) w.focus({ preventScroll: true });
   }
@@ -208,45 +212,55 @@
   function formHtml(r, v) {
     var same = r.supplier ? S.rows.filter(function (x) { return x !== r && x.supplier === r.supplier; }).length : 0;
     var made = isRexius(v.supplier) || r.produced || v.made.length;
+    /* each section leads with one large box for what is said; the numbers and pick lists sit underneath, closed until wanted */
+    function spec(k, fields, body) {
+      var has = fields.some(function (f) { return f === 'breaks' ? v.breaks.length : (v[f] !== '' && v[f] != null && !(f === 'order_every_unit' || f === 'order_unit' || f === 'on_hand_unit' || f === 'cost_unit')); });
+      if (S.spec[k] == null) S.spec[k] = !!has;
+      return '<details class="spec" data-spec="' + k + '"' + (S.spec[k] ? ' open' : '') + '><summary>' + (has ? 'The specifics' : 'Add the specifics') + ' <span class="muted">(optional)</span></summary><div class="srcq">' + body + '</div></details>';
+    }
     return '<div class="srcbox" role="group" aria-label="' + esc('Sourcing for ' + r.line) + '"><div class="srcgrid">' +
       sect(1, 'Supplier relationship', 'Why do we buy from this supplier?',
         '<div class="row"><span>Supplier</span>' + txt('supplier', v.supplier, 'Supplier', 'flex:1;min-width:200px', 'Type or pick the supplier', 'srcSups') +
         (r.supplier_id && norm(v.supplier) === norm(r.supplier) ? '<button type="button" class="btn sm" id="sf-supedit" title="Contacts, address, terms, logistics and the rest of this supplier\'s profile">Edit ' + esc(r.supplier) + '\'s profile</button>' : '') + '</div>' +
-        '<span class="muted" style="font-size:.8rem">To change the supplier, type or pick another name and save. A name that is not on the list is added as a new supplier.</span>' +
         (made ? '<div class="madebox"><b>' + (isRexius(v.supplier) ? 'Rexius is the supplier because we make it here.' : 'This one is made here.') + '</b> It is made from:<div id="sf-made">' + madeHtml(v) + '</div></div>' : '') +
-        '<div class="row"><span>For this ingredient they are our</span>' + sel('role', ROLES, v.role, 'Pick one') + '</div>' +
-        '<div class="row" id="sf-reasons" style="gap:4px 16px"><span>We buy from them for</span>' + reasonsHtml(v) + '</div>' +
-        area('why', v.why, made ? 'Why we make it ourselves, or why we buy what goes into it where we do' : 'The story behind it: how long we have bought from them, who the backup is, what would make us switch', 3)) +
+        area('why', v.why, made ? 'Why we make it ourselves, or why we buy what goes into it where we do' : 'Price, a secondary option, certifications, the relationship… type it as it is said', 6) +
+        spec('rel', ['role', 'reasons'],
+          '<div class="row"><span>For this ingredient they are our</span>' + sel('role', ROLES, v.role, 'Pick one') + '</div>' +
+          '<div class="row" id="sf-reasons" style="gap:4px 16px"><span>We buy from them for</span>' + reasonsHtml(v) + '</div>' +
+          '<span class="muted" style="font-size:.8rem">To change the supplier, type or pick another name above and save. A name that is not on the list is added as a new supplier.</span>')) +
       sect(2, 'Purchasing patterns', 'When and how much do we purchase?',
-        '<div class="row"><span>Before the season we</span>' + sel('preseason', PRE, v.preseason, 'Pick one') + '<span>about</span>' + num('preseason_qty', v.preseason_qty, 'Preseason quantity', 80) +
-        txt('order_unit', v.order_unit, 'Order unit', 'width:100px', 'unit') + '<span>ordered in</span>' + txt('preseason_when', v.preseason_when, 'When the preseason order is placed', 'width:130px', 'January') + '</div>' +
-        '<div class="row"><span>In season we order about every</span>' + num('order_every', v.order_every, 'Order every', 64) +
-        '<select id="sf-order_every_unit" data-sf="order_every_unit" aria-label="Days, weeks or months">' + ['weeks', 'days', 'months'].map(function (u) { return '<option' + (v.order_every_unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select>' +
-        '<span>and it takes</span>' + num('lead_days', v.lead_days, 'Lead time in days', 64) + '<span>days to arrive.</span></div>' +
-        '<div class="row"><span>Our most common order is</span>' + num('order_qty', v.order_qty, 'Most common order quantity', 80) + '<span>' + esc(v.order_unit || 'in that unit') + ', as</span>' +
-        txt('order_type', v.order_type, 'Order type', 'flex:1;min-width:150px', 'Full truckload, pallets, bulk…', 'orderTypes') + '</div>' +
-        '<div class="row"><span>The smallest order they take is</span>' + num('min_order', v.min_order, 'Smallest order', 80) + '<span class="muted">Leave blank if there is none.</span></div>' +
-        '<div class="row"><span>We should reorder when we are down to</span>' + num('on_hand_min', v.on_hand_min, 'Reorder at', 80) + '<span>and fill back up to</span>' + num('on_hand_target', v.on_hand_target, 'Fill back up to', 80) +
-        txt('on_hand_unit', v.on_hand_unit, 'On-hand unit', 'width:100px', 'unit') + '</div>' +
-        area('ordering', v.ordering, 'Anything else about when and how much: busy months, how we decide the amount, who places the order, storage limits', 3) +
-        (v.on_hand_notes ? area('on_hand_notes', v.on_hand_notes, 'On-hand notes') : '')) +
+        area('ordering', v.ordering, 'Do we buy it preseason, and how much? In season? What is the lead time? What are the minimum or most common order quantities for us?', 6) +
+        spec('buy', ['preseason', 'preseason_qty', 'preseason_when', 'order_every', 'lead_days', 'order_qty', 'order_type', 'min_order', 'on_hand_min', 'on_hand_target'],
+          '<div class="row"><span>Before the season we</span>' + sel('preseason', PRE, v.preseason, 'Pick one') + '<span>about</span>' + num('preseason_qty', v.preseason_qty, 'Preseason quantity', 80) +
+          txt('order_unit', v.order_unit, 'Order unit', 'width:100px', 'unit') + '<span>ordered in</span>' + txt('preseason_when', v.preseason_when, 'When the preseason order is placed', 'width:130px', 'January') + '</div>' +
+          '<div class="row"><span>In season we order about every</span>' + num('order_every', v.order_every, 'Order every', 64) +
+          '<select id="sf-order_every_unit" data-sf="order_every_unit" aria-label="Days, weeks or months">' + ['weeks', 'days', 'months'].map(function (u) { return '<option' + (v.order_every_unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select>' +
+          '<span>and it takes</span>' + num('lead_days', v.lead_days, 'Lead time in days', 64) + '<span>days to arrive.</span></div>' +
+          '<div class="row"><span>Our most common order is</span>' + num('order_qty', v.order_qty, 'Most common order quantity', 80) + '<span>' + esc(v.order_unit || 'in that unit') + ', as</span>' +
+          txt('order_type', v.order_type, 'Order type', 'flex:1;min-width:150px', 'Full truckload, pallets, bulk…', 'orderTypes') + '</div>' +
+          '<div class="row"><span>The smallest order they take is</span>' + num('min_order', v.min_order, 'Smallest order', 80) + '</div>' +
+          '<div class="row"><span>Reorder when we are down to</span>' + num('on_hand_min', v.on_hand_min, 'Reorder at', 80) + '<span>and fill back up to</span>' + num('on_hand_target', v.on_hand_target, 'Fill back up to', 80) +
+          txt('on_hand_unit', v.on_hand_unit, 'On-hand unit', 'width:100px', 'unit') + '</div>' +
+          (v.on_hand_notes ? area('on_hand_notes', v.on_hand_notes, 'On-hand notes') : ''))) +
       sect(3, 'Pricing', 'What does pricing look like?',
-        '<div class="row"><span>We receive it by</span>' + sel('price_how', HOW, v.price_how, 'Pick one') + '<span>and it changes</span>' + sel('price_changes', CHANGES, v.price_changes, 'Pick one') + '</div>' +
-        '<div class="row"><span>It goes to</span><input id="sf-price_who" data-sf="price_who" maxlength="200" autocomplete="off" value="' + esc(v.price_who) + '" placeholder="Who gets the pricing: a name, or a shared inbox" aria-label="Who gets the pricing" style="flex:1;min-width:200px">' +
-        '<span>and the price is</span>' + sel('price_terms', TERMS, v.price_terms, 'Pick one') + '</div>' +
-        '<div class="row"><span>Right now it costs $</span>' + num('cost', v.cost, 'Cost', 100) + '<span>per</span>' + txt('cost_unit', v.cost_unit, 'Cost unit', 'width:110px', 'lb, yd, bag…') +
-        '<span>as of</span><input type="date" id="sf-cost_date" data-sf="cost_date" value="' + esc(v.cost_date) + '" max="' + today() + '" aria-label="Date of this cost"></div>' +
-        (r.cost_on_file != null ? '<span class="muted" style="font-size:.8rem">Cost on file, which Mix Maker prices from: $' + esc(Number(r.cost_on_file).toFixed(4).replace(/(\.\d\d)0+$/, '$1')) + ' per ' + esc(r.cost_on_file_unit) + '. The cost typed here is kept with this line and does not change it.</span>'
-          : '<span class="muted" style="font-size:.8rem">The cost typed here is kept with this line. It does not change the cost Mix Maker prices from.</span>') +
-        '<div id="sf-breaks">' + breaksHtml(v) + '</div>' +
-        area('pricing', v.pricing, 'Anything else about pricing: how much notice we get of an increase, surcharges, what the price includes', 3) +
-        (v.cost_note ? area('cost_note', v.cost_note, 'Cost notes') : '')) +
+        area('pricing', v.pricing, 'How do we receive it? How often does it change? Who gets the pricing?', 6) +
+        spec('price', ['price_how', 'price_changes', 'price_who', 'price_terms', 'cost', 'breaks'],
+          '<div class="row"><span>We receive it by</span>' + sel('price_how', HOW, v.price_how, 'Pick one') + '<span>and it changes</span>' + sel('price_changes', CHANGES, v.price_changes, 'Pick one') + '</div>' +
+          '<div class="row"><span>It goes to</span><input id="sf-price_who" data-sf="price_who" maxlength="200" autocomplete="off" value="' + esc(v.price_who) + '" placeholder="A name, or a shared inbox" aria-label="Who gets the pricing" style="flex:1;min-width:200px">' +
+          '<span>and the price is</span>' + sel('price_terms', TERMS, v.price_terms, 'Pick one') + '</div>' +
+          '<div class="row"><span>Right now it costs $</span>' + num('cost', v.cost, 'Cost', 100) + '<span>per</span>' + txt('cost_unit', v.cost_unit, 'Cost unit', 'width:110px', 'lb, yd, bag…') +
+          '<span>as of</span><input type="date" id="sf-cost_date" data-sf="cost_date" value="' + esc(v.cost_date) + '" max="' + today() + '" aria-label="Date of this cost"></div>' +
+          (r.cost_on_file != null ? '<span class="muted" style="font-size:.8rem">Cost on file, which Mix Maker prices from: $' + esc(Number(r.cost_on_file).toFixed(4).replace(/(\.\d\d)0+$/, '$1')) + ' per ' + esc(r.cost_on_file_unit) + '. The cost typed here is kept with this line and does not change it.</span>'
+            : '<span class="muted" style="font-size:.8rem">The cost typed here is kept with this line. It does not change the cost Mix Maker prices from.</span>') +
+          '<div id="sf-breaks">' + breaksHtml(v) + '</div>' +
+          (v.cost_note ? area('cost_note', v.cost_note, 'Cost notes') : ''))) +
       sect(4, 'What else do we need to know?', 'About this product or this supplier.',
-        '<label class="field"><span>Customs and international paperwork</span>' + area('customs', v.customs, 'Country it ships from, broker, duties, documents needed. Leave blank if domestic') + '</label>' +
-        '<label class="field"><span>Certifications</span>' + area('certificates', v.certificates, 'Organic certificate, OMRI, what we need from them and how often it renews') + '</label>' +
-        '<label class="field"><span>Testing</span>' + area('testing', v.testing, 'Lab analysis they send or we run, how often, what we check on arrival') + '</label>' +
-        '<label class="field"><span>Freight</span>' + area('freight', v.freight, 'Who hauls it. Do we backhaul? Carrier, typical freight cost') + '</label>' +
-        '<label class="field"><span>Anything else</span>' + area('notes', v.notes, 'Substitutes, known problems, things the next person should know') + '</label>' +
+        area('notes', v.notes, 'Customs process, certifications, testing, freight, substitutes, known problems…', 6) +
+        spec('else', ['customs', 'certificates', 'testing', 'freight'],
+          '<label class="field"><span>Customs and international paperwork</span>' + area('customs', v.customs, 'Country it ships from, broker, duties, documents needed') + '</label>' +
+          '<label class="field"><span>Certifications</span>' + area('certificates', v.certificates, 'Organic certificate, OMRI, what we need from them and how often it renews') + '</label>' +
+          '<label class="field"><span>Testing</span>' + area('testing', v.testing, 'Lab analysis they send or we run, how often, what we check on arrival') + '</label>' +
+          '<label class="field"><span>Freight</span>' + area('freight', v.freight, 'Who hauls it. Do we backhaul? Carrier, typical freight cost') + '</label>') +
         '<div class="field"><span>Documents</span><div id="sf-docs">' + filesHtml(r) + '</div></div>') +
       '</div><p class="hint" id="sf-hint" role="alert"></p>' +
       '<div class="actions"><label class="chk"><input type="checkbox" id="sf-done" data-sf="done"' + (v.done ? ' checked' : '') + '> This line is done</label>' +
@@ -311,13 +325,14 @@
     shareFiles(r); part('sf-docs', filesHtml(r));
     toast(ok ? ok + (ok === 1 ? ' document attached.' : ' documents attached.') + (bad ? ' Some were not: ' + bad : '') : 'Not attached: ' + bad);
   }
+  function reveal(el) { if (!el) return; var d = el.closest('details'); if (d) { d.open = true; S.spec[d.dataset.spec] = true; } el.focus(); }
   function check(v) {
     var nums = NUM.concat(['cost']);
     for (var i = 0; i < nums.length; i++) {
       var t = v[nums[i]] = String(v[nums[i]] || '').replace(/[$,\s]/g, '');
-      if (t !== '' && !/^\d{1,9}(\.\d{1,4})?$/.test(t)) { var el = $('#sf-' + nums[i]); if (el) el.focus(); return 'That box takes a number only. Put the rest in the notes underneath.'; }
+      if (t !== '' && !/^\d{1,9}(\.\d{1,4})?$/.test(t)) { var el = $('#sf-' + nums[i]); reveal(el); return 'That box takes a number only. Put the rest in the notes underneath.'; }
     }
-    if (v.on_hand_min !== '' && v.on_hand_target !== '' && Number(v.on_hand_target) < Number(v.on_hand_min)) { $('#sf-on_hand_target').focus(); return '"Fill back up to" should be more than "reorder when we are down to".'; }
+    if (v.on_hand_min !== '' && v.on_hand_target !== '' && Number(v.on_hand_target) < Number(v.on_hand_min)) { reveal($('#sf-on_hand_target')); return '"Fill back up to" should be more than "reorder when we are down to".'; }
     var breaks = [];
     for (var b = 0; b < v.breaks.length; b++) {
       var x = v.breaks[b], qy = String(x.qty || '').replace(/[,\s]/g, ''), pr = String(x.price || '').replace(/[$,\s]/g, ''), note = String(x.note || '').trim();

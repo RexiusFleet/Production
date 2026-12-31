@@ -178,6 +178,9 @@ tr.srcform>td{padding:0 10px 14px;background:color-mix(in srgb,var(--accent) 4%,
 .srcgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;align-items:start}
 @media (max-width:860px){.srcgrid{grid-template-columns:minmax(0,1fr)}}
 .srcgrid .stage{margin-top:12px}
+details.spec{border-top:1px dashed var(--line);padding-top:6px}
+details.spec>summary{cursor:pointer;font-size:.84rem;font-weight:600;color:var(--accent);list-style-position:inside}
+details.spec[open]>summary{margin-bottom:8px}
 .madebox{border:1px dashed var(--warn);border-radius:var(--r);padding:8px 10px;font-size:.88rem;display:grid;gap:6px}
 .xbtn{border:0;background:none;padding:0 2px;font:inherit;color:inherit;cursor:pointer;line-height:1}.xbtn:hover{color:var(--bad)}
 .srcq{display:grid;gap:8px;margin-top:8px}
@@ -343,7 +346,7 @@ table.sheet8 td{vertical-align:top}
 <script src="suppliers.js?v=3"></script>
 <script src="overview.js?v=1"></script>
 <script src="mixing.js?v=3"></script>
-<script src="sourcing.js?v=5"></script>
+<script src="sourcing.js?v=6"></script>
 <script src="receiving.js?v=2"></script>
 <script src="../inventory-ids/match.js?v=1"></script>
 <script src="../inventory-ids/flow.js?v=3"></script>
