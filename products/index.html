@@ -175,7 +175,8 @@ tr.subrow + tr:not(.subrow) td{border-top:1px solid var(--line)}
 tr.srcopen td{background:color-mix(in srgb,var(--accent) 8%,transparent);border-bottom:0}
 tr.srcform>td{padding:0 10px 14px;background:color-mix(in srgb,var(--accent) 4%,transparent);border-bottom:2px solid var(--accent)}
 .srcbox{display:grid;gap:12px;padding-top:4px}
-.srcgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:0 28px;align-items:start}
+.srcgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;align-items:start}
+@media (max-width:860px){.srcgrid{grid-template-columns:minmax(0,1fr)}}
 .srcgrid .stage{margin-top:12px}
 .madebox{border:1px dashed var(--warn);border-radius:var(--r);padding:8px 10px;font-size:.88rem;display:grid;gap:6px}
 .xbtn{border:0;background:none;padding:0 2px;font:inherit;color:inherit;cursor:pointer;line-height:1}.xbtn:hover{color:var(--bad)}
